@@ -26,6 +26,24 @@ from dataclasses import dataclass, field
 
 import markdown
 
+from fastprompter.core import native_backend
+from fastprompter.core.link_tokens import tokenize_block
+
+
+def _rp_native_text_reason(text) -> str | None:
+    """Classify text the native rich-preview contract cannot represent.
+
+    PyO3 cannot pass a Python lone-surrogate string as a Rust ``str``; such a
+    call is an unsupported input, never native coverage.
+    """
+    if not isinstance(text, str):
+        return "rich_preview.text"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "rich_preview.lone_surrogate"
+    return None
+
 # --------------------------------------------------------------------------
 # public vocabulary
 # --------------------------------------------------------------------------
@@ -157,7 +175,7 @@ _BBCODE_BLOCK_RE = re.compile(r"\[/?(?:table|list|quote|code|center|h[1-4])\b[^\
                               re.IGNORECASE)
 
 
-def detect_syntax(text: str) -> str:
+def _py_detect_syntax(text: str) -> str:
     """Return ``BBCode``, ``Markdown`` or ``Plain`` for a source document.
 
     A single pair of brackets is prose (``[1]``, ``[note]``); BBCode has to show
@@ -171,6 +189,15 @@ def detect_syntax(text: str) -> str:
     if tags and _BBCODE_BLOCK_RE.search(text):
         return SYNTAX_BBCODE
     return SYNTAX_MARKDOWN
+
+
+def detect_syntax(text: str) -> str:
+    return native_backend.dispatch(
+        'rich_preview.detect_syntax',
+        lambda: _py_detect_syntax(text),
+        lambda native: native.rich_preview_detect_syntax(text),
+        unsupported_probe=lambda: _rp_native_text_reason(text),
+    )
 
 
 # --------------------------------------------------------------------------
@@ -212,6 +239,11 @@ def parse_bbcode(source: str) -> _Node:
     root = _Node("root")
     stack: list[_Node] = [root]
     pos = 0
+    # PERF-002: the case-folded source is a loop invariant, but it used to be
+    # rebuilt by ``source.lower()`` for every opening ``[code]`` -- O(N^2) on a
+    # document of N code blocks. Built once, lazily, so a document with no code
+    # tags allocates nothing extra.
+    lowered: str | None = None
     for match in _TOKEN_RE.finditer(source):
         if match.start() < pos:
             continue          # already consumed as part of a [code] block
@@ -252,7 +284,9 @@ def parse_bbcode(source: str) -> _Node:
             continue
         if name == "code":
             # [code] content is literal until the matching [/code]
-            end = source.lower().find("[/code]", pos)
+            if lowered is None:
+                lowered = source.lower()
+            end = lowered.find("[/code]", pos)
             if end < 0:
                 _append_text(stack[-1], source[match.start():])
                 pos = len(source)
@@ -285,19 +319,49 @@ _RE_MD_BOLD = re.compile(r"\*\*(.+?)\*\*", re.S)
 _RE_MD_ITALIC = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
 _RE_MD_STRIKE = re.compile(r"~~(.+?)~~", re.S)
 _RE_MD_CODE = re.compile(r"`([^`\n]+)`")
-_RE_AUTOLINK = re.compile(r"(?<![\w(\"'=>])(https?://[^\s<>\"]+[^\s<>\".,;:!?)\]}])")
+
+
+def _py_escape_and_linkify(text: str) -> str:
+    """Escape a text run and turn recognised bare links into anchors.
+
+    T-1494: the link shapes come from the ONE shared tokenizer
+    (``core.link_tokens``) -- the same authority the Source editor and the
+    Live Preview use -- so Reading mode recognises the same URLs and no
+    second, drifting link parser exists.
+
+    The destination is escaped exactly ONCE.  The old order (escape the
+    text, then run a regex over the ESCAPED text) turned ``?a=1&b=2`` into
+    ``?a=1&amp;amp;b=2`` inside the href, which the reader then saw as a
+    literal ``&amp;``.  Tokenising the RAW text and escaping each piece
+    keeps the query and the fragment intact.
+    """
+    pieces: list[str] = []
+    cursor = 0
+    for token in tokenize_block(text):
+        # Markdown and BBCode links become anchors in their own parsers
+        # upstream; only a BARE link is linkified here.
+        if token.kind != "autolink" or not token.is_supported:
+            continue
+        start, end = token.span
+        pieces.append(html.escape(text[cursor:start], quote=False))
+        pieces.append(f'<a href="{html.escape(token.normalized, quote=True)}">'
+                      f'{html.escape(token.destination, quote=False)}</a>')
+        cursor = end
+    pieces.append(html.escape(text[cursor:], quote=False))
+    return ''.join(pieces)
 
 
 def _escape_and_linkify(text: str) -> str:
-    out = html.escape(text, quote=False)
-    out = _RE_AUTOLINK.sub(
-        lambda m: f'<a href="{html.escape(m.group(1), quote=True)}">{m.group(1)}</a>',
-        out,
+    return native_backend.dispatch(
+        'rich_preview._escape_and_linkify',
+        lambda: _py_escape_and_linkify(text),
+        lambda native: native.rich_preview_escape_and_linkify(text),
+        unsupported_probe=lambda: _rp_native_text_reason(text),
     )
-    return out
 
 
-def _inline_markdown(text: str) -> str:
+
+def _py_inline_markdown(text: str) -> str:
     """Light Markdown pass over a BBCode text run.
 
     Only inline emphasis and code spans: block Markdown inside a BBCode document
@@ -305,7 +369,7 @@ def _inline_markdown(text: str) -> str:
     ``[code]``.  The pass runs on ESCAPED text, so it can only ever emit the
     four inline tags it knows.
     """
-    escaped = _escape_and_linkify(text)
+    escaped = _py_escape_and_linkify(text)
     escaped = _RE_MD_CODE.sub(
         lambda m: f"<code>{m.group(1)}</code>", escaped)
     escaped = _RE_MD_BOLD.sub(r"<b>\1</b>", escaped)
@@ -313,6 +377,15 @@ def _inline_markdown(text: str) -> str:
     escaped = _RE_MD_ITALIC.sub(r"<i>\1</i>", escaped)
     # an autolink produced above must not be re-emphasised
     return escaped
+
+
+def _inline_markdown(text: str) -> str:
+    return native_backend.dispatch(
+        'rich_preview._inline_markdown',
+        lambda: _py_inline_markdown(text),
+        lambda native: native.rich_preview_inline_markdown(text),
+        unsupported_probe=lambda: _rp_native_text_reason(text),
+    )
 
 
 _SAFE_COLOR = re.compile(r"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$")
@@ -456,7 +529,7 @@ _VOID_TAGS = {"br", "hr"}
 # BBCode emits b/i, and the preview should not care which produced the run.
 _TAG_ALIASES = {"strong": "b", "em": "i", "del": "s", "ins": "u",
                 "thead": "thead", "tbody": "tbody"}
-_SAFE_SCHEMES = ("http", "https", "mailto", "file")
+_SAFE_SCHEMES = ("http", "https", "ftp", "mailto", "file")
 
 _STYLE_PROP_RE = re.compile(
     r"^(color|font-size|text-align|font-weight|font-style|text-decoration|"
@@ -703,6 +776,15 @@ def sanitize(raw_html: str, allow_remote: bool = False) -> tuple[str, list[Media
 # --------------------------------------------------------------------------
 
 
+def _bbcode_raw_html(text: str) -> str:
+    return native_backend.dispatch(
+        'rich_preview.bbcode_html',
+        lambda: _blocks(parse_bbcode(text)),
+        lambda native: native.rich_preview_bbcode_html(text),
+        unsupported_probe=lambda: _rp_native_text_reason(text),
+    )
+
+
 def render(source: str, syntax: str = SYNTAX_AUTO, allow_remote: bool = False,
            tokens: dict[str, str] | None = None) -> RenderedDocument:
     """Render ``source`` into a ``RenderedDocument``.
@@ -714,7 +796,7 @@ def render(source: str, syntax: str = SYNTAX_AUTO, allow_remote: bool = False,
     requested = syntax if syntax in SYNTAXES else SYNTAX_AUTO
     resolved = detect_syntax(text) if requested == SYNTAX_AUTO else requested
     if resolved == SYNTAX_BBCODE:
-        raw = _blocks(parse_bbcode(text))
+        raw = _bbcode_raw_html(text)
     elif resolved == SYNTAX_MARKDOWN:
         try:
             raw = _markdown_html(text)

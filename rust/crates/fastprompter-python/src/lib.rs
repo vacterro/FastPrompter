@@ -1,0 +1,574 @@
+//! PyO3 boundary for the FastPrompter incremental Rust migration.
+//!
+//! Only pure functions are exposed here. The Python package imports this
+//! module lazily and never requires it for the Python-only build.
+
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PyString};
+
+use fastprompter_core::clipboard_tsv as tsv;
+use fastprompter_core::code_detection as cdet;
+use fastprompter_core::hashtags as core;
+use fastprompter_core::identity as ident;
+use fastprompter_core::link_tokens as lt;
+use fastprompter_core::markdown_refs as md;
+use fastprompter_core::qt_text_coords as qt;
+use fastprompter_core::rich_preview as rp;
+use fastprompter_core::silo_bundle as sbundle;
+use fastprompter_core::silo_index as sidx;
+use fastprompter_core::silo_kanban as kanban;
+use fastprompter_core::silo_region as region;
+use fastprompter_core::silo_table as table;
+use fastprompter_core::typecheck as tc;
+
+/// Compile-time build provenance as
+/// `(source_sha256, cargo_lock_sha256, toolchain_id, profile)`.
+///
+/// Empty strings mean the artifact was built without `tools/native_build.py`
+/// and cannot support a packaging manifest.
+#[pyfunction]
+fn native_build_provenance() -> (String, String, String, String) {
+    (
+        fastprompter_core::BUILD_SOURCE_SHA256.to_string(),
+        fastprompter_core::BUILD_CARGO_LOCK_SHA256.to_string(),
+        fastprompter_core::BUILD_TOOLCHAIN_ID.to_string(),
+        fastprompter_core::BUILD_PROFILE_ID.to_string(),
+    )
+}
+
+/// The ABI baseline this extension declares to the Python admission check.
+const NATIVE_ABI: &str = "abi3-py312";
+
+/// `(kind, label, destination, start, end, target_start, target_end, action,
+/// normalized)` — one native link token.
+type LinkTokenRow = (
+    String,
+    String,
+    String,
+    usize,
+    usize,
+    usize,
+    usize,
+    String,
+    String,
+);
+
+/// `(first, last, text, done)` — one native Kanban card.
+type KanbanCardRow = (usize, usize, String, bool);
+
+/// `(heading, name, end, cards)` — one native Kanban column.
+type KanbanColumnRow = (usize, String, usize, Vec<KanbanCardRow>);
+
+type CodeCandidateRow = (String, String, usize, usize, f64, String, bool);
+
+/// `(raw, path_or_none, kind, is_image, doc_index, link_start, link_end,
+/// target_start, target_end, needs_fragment_check, fragment_candidate)`
+/// — one resolved local ref (pure part; the fragment `os.path.exists`
+/// branch stays Python-side).
+type LocalRefRow = (
+    String,
+    Option<String>,
+    String,
+    bool,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    bool,
+    Option<String>,
+);
+
+/// `(first_block, last_block, rows, aligns, has_header)` — one parsed table.
+type SiloTableRow = (usize, usize, Vec<Vec<String>>, Vec<String>, bool);
+
+/// The profile this extension was compiled with. A packaged application
+/// requires `release`; a development checkout accepts either.
+const BUILD_PROFILE: &str = if cfg!(debug_assertions) {
+    "debug"
+} else {
+    "release"
+};
+
+/// Distinct tags in first-seen order, lowercased.
+#[pyfunction]
+fn extract_tags(text: Option<String>) -> Vec<String> {
+    core::extract_tags(text.as_deref())
+}
+
+/// `[(lowercase tag, start, end)]` on one line, char offsets.
+#[pyfunction]
+fn tags_in_line(line: Option<String>) -> Vec<(String, usize, usize)> {
+    core::tags_in_line(line.as_deref().unwrap_or(""))
+}
+
+/// The tag under a cursor column (inclusive of `#` and the end), or None.
+#[pyfunction]
+fn tag_at(line: Option<String>, column: i64) -> Option<String> {
+    core::tag_at(line.as_deref(), column)
+}
+
+/// Every line carrying `tag` across silos, as dicts with `silo/name/line/text`.
+#[pyfunction]
+fn find_occurrences<'py>(
+    py: Python<'py>,
+    tag: Option<String>,
+    silos: Vec<Option<String>>,
+    names: Option<Vec<Option<String>>>,
+) -> PyResult<Bound<'py, PyList>> {
+    let silo_refs: Vec<Option<&str>> = silos.iter().map(|value| value.as_deref()).collect();
+    let name_refs: Option<Vec<Option<&str>>> = names
+        .as_ref()
+        .map(|values| values.iter().map(|value| value.as_deref()).collect());
+    let hits = core::find_occurrences(tag.as_deref(), &silo_refs, name_refs.as_deref());
+    let out = PyList::empty(py);
+    for hit in hits {
+        let entry = PyDict::new(py);
+        entry.set_item("silo", hit.silo)?;
+        entry.set_item("name", hit.name)?;
+        entry.set_item("line", hit.line)?;
+        entry.set_item("text", hit.text)?;
+        out.append(entry)?;
+    }
+    Ok(out)
+}
+
+/// `{tag: number of lines carrying it}` across every silo.
+#[pyfunction]
+fn collect_all<'py>(py: Python<'py>, silos: Vec<Option<String>>) -> PyResult<Bound<'py, PyDict>> {
+    let silo_refs: Vec<Option<&str>> = silos.iter().map(|value| value.as_deref()).collect();
+    let out = PyDict::new(py);
+    for (tag, count) in core::collect_all(&silo_refs) {
+        out.set_item(tag, count)?;
+    }
+    Ok(out)
+}
+
+/// Encode one TSV cell (quoted only when required).
+#[pyfunction]
+fn encode_cell(cell: Option<String>) -> String {
+    tsv::encode_cell(cell.as_deref())
+}
+
+/// Encode a grid as a TSV payload.
+#[pyfunction]
+fn encode_grid(rows: Vec<Vec<Option<String>>>) -> String {
+    tsv::encode_grid(&rows)
+}
+
+/// `(rows, columns)` of a TSV payload without materialising cells.
+#[pyfunction]
+fn scan_shape(payload: String) -> (usize, usize) {
+    tsv::scan_shape(&payload)
+}
+
+/// The rectangular grid a TSV payload describes.
+#[pyfunction]
+fn decode_grid(payload: String) -> Vec<Vec<String>> {
+    tsv::decode_grid(&payload)
+}
+
+/// True when any cell holds a line break.
+#[pyfunction]
+fn has_multiline_cell(grid: Vec<Vec<String>>) -> bool {
+    tsv::has_multiline_cell(&grid)
+}
+
+/// Every Markdown link/image reference as
+/// `(is_image, link_start, link_end, target_start, target_end, doc_index)`.
+/// Spans are Python `str` (Unicode scalar) indices.
+#[pyfunction]
+fn find_markdown_refs(text: &str) -> Vec<(bool, usize, usize, usize, usize, usize)> {
+    md::find_markdown_refs(text)
+        .into_iter()
+        .map(|r| {
+            (
+                r.is_image,
+                r.link_start,
+                r.link_end,
+                r.target_start,
+                r.target_end,
+                r.doc_index,
+            )
+        })
+        .collect()
+}
+
+/// Every link token in one block as
+/// `(kind, label, destination, start, end, target_start, target_end, action,
+/// normalized)`. Spans are Python `str` (Unicode scalar) indices.
+#[pyfunction]
+fn link_tokens_tokenize_block(text: &str, in_code: bool) -> Vec<LinkTokenRow> {
+    lt::tokenize_block(text, in_code)
+        .into_iter()
+        .map(|token| {
+            (
+                token.kind.to_string(),
+                token.label,
+                token.destination,
+                token.span.0,
+                token.span.1,
+                token.target_span.0,
+                token.target_span.1,
+                token.action.to_string(),
+                token.normalized,
+            )
+        })
+        .collect()
+}
+
+/// The parsed SiloKanban board as
+/// `(heading, name, end, [(card_first, card_last, text, done)])` per column.
+#[pyfunction]
+fn silo_kanban_parse(lines: Vec<String>) -> Vec<KanbanColumnRow> {
+    kanban::parse(&lines)
+        .columns
+        .into_iter()
+        .map(|column| {
+            (
+                column.heading,
+                column.name,
+                column.end,
+                column
+                    .cards
+                    .into_iter()
+                    .map(|card| (card.first, card.last, card.text, card.done))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The table containing `index`, or None, as
+/// `(first_block, last_block, rows, aligns, has_header)`.
+#[pyfunction]
+fn silo_table_parse(
+    lines: Vec<String>,
+    index: i64,
+    mask: Option<Vec<bool>>,
+) -> Option<SiloTableRow> {
+    table::parse(&lines, index, mask.as_deref()).map(|parsed| {
+        (
+            parsed.first_block,
+            parsed.last_block,
+            parsed.rows,
+            parsed.aligns,
+            parsed.has_header,
+        )
+    })
+}
+
+/// `(first, last)` of the first markdown table, or None.
+#[pyfunction]
+fn silo_region_table(lines: Vec<String>) -> Option<(usize, usize)> {
+    region::table_region(&lines)
+}
+
+/// `(first, last)` of the kanban board, or None.
+#[pyfunction]
+fn silo_region_board(lines: Vec<String>) -> Option<(usize, usize)> {
+    region::board_span(&lines)
+}
+
+/// UTF-16 code units in `text` (Qt's idea of its length).
+#[pyfunction]
+fn qt_units(text: &str) -> usize {
+    qt::qt_units(text)
+}
+
+/// Python code-point index -> Qt UTF-16 position.
+#[pyfunction]
+fn py_to_qt(text: &str, index: i64) -> usize {
+    qt::py_to_qt(text, index)
+}
+
+/// Qt UTF-16 position -> Python code-point index (mid-pair maps to the char).
+#[pyfunction]
+fn qt_to_py(text: &str, position: i64) -> usize {
+    qt::qt_to_py(text, position)
+}
+
+/// Convert a complete list of Python code-point spans into Qt UTF-16 spans.
+#[pyfunction]
+fn convert_spans_py_to_qt(text: &str, spans: Vec<(i64, i64)>) -> Vec<(usize, usize)> {
+    qt::convert_spans(text, &spans)
+}
+
+/// The verified, normalized provider fingerprint or "".
+#[pyfunction]
+fn identity_fingerprint(value: Option<String>, verified: bool) -> String {
+    ident::fingerprint(value.as_deref(), verified)
+}
+
+/// True when a provider identity provably moved between two verified readings.
+#[pyfunction]
+fn identity_changed(
+    old_value: Option<String>,
+    old_verified: bool,
+    new_value: Option<String>,
+    new_verified: bool,
+) -> bool {
+    ident::identity_changed(
+        old_value.as_deref(),
+        old_verified,
+        new_value.as_deref(),
+        new_verified,
+    )
+}
+
+/// `[(fingerprint, [cache_key, ...])]` in first-occurrence order.
+#[pyfunction]
+fn identity_groups(entries: Vec<(String, Option<String>, bool)>) -> Vec<(String, Vec<String>)> {
+    ident::group_by_identity(&entries)
+}
+
+/// Distinct proven identities plus one per unresolved entry.
+#[pyfunction]
+fn identity_unique_count(entries: Vec<(String, Option<String>, bool)>) -> usize {
+    ident::unique_identity_count(&entries)
+}
+
+/// `[(cache_key, canonical cache key)]` for proven shared identities.
+#[pyfunction]
+fn identity_duplicates(entries: Vec<(String, Option<String>, bool)>) -> Vec<(String, String)> {
+    ident::duplicate_report(&entries)
+}
+
+/// The logical identity of one cached reading.
+#[pyfunction]
+fn identity_scope_key(
+    provider_id: String,
+    account_key: String,
+    value: Option<String>,
+    verified: bool,
+) -> String {
+    ident::cache_scope_key(&provider_id, &account_key, value.as_deref(), verified)
+}
+
+/// Flagged typo spans `[(word, start, end)]` for a whole document, from a
+/// dictionary-pool snapshot (`pool` words + cached `script_counts`).
+/// Pool words cross as borrowed `&str` (no per-word allocation/copy on
+/// the Rust side); the core builds a `HashSet<&str>` over them.
+#[pyfunction]
+fn typecheck_find_unknown<'py>(
+    text: &str,
+    pool: Vec<Bound<'py, PyString>>,
+    script_counts: Vec<(String, i64)>,
+    limit: i64,
+) -> PyResult<Vec<(String, usize, usize)>> {
+    let words: Vec<std::borrow::Cow<'_, str>> = pool
+        .iter()
+        .map(|word| word.to_str().map(std::borrow::Cow::Borrowed))
+        .collect::<Result<_, _>>()?;
+    let pool: Vec<&str> = words.iter().map(|word| word.as_ref()).collect();
+    Ok(tc::find_unknown(text, &pool, &script_counts, limit))
+}
+
+/// Every detected code candidate in one `detect_all` batch crossing as
+/// `(language, source, start, end, confidence, reason, ambiguous)`. Spans
+/// are Python `str` (Unicode scalar) indices.
+#[pyfunction]
+fn code_detection_detect_all(
+    text: &str,
+    caret_pos: Option<i64>,
+    sel_start: Option<i64>,
+    sel_end: Option<i64>,
+) -> Vec<CodeCandidateRow> {
+    cdet::detect_all(text, caret_pos, sel_start, sel_end)
+        .into_iter()
+        .map(|c| {
+            (
+                c.language,
+                c.source,
+                c.start,
+                c.end,
+                c.confidence,
+                c.reason,
+                c.ambiguous,
+            )
+        })
+        .collect()
+}
+
+/// Diagnostic: the Unicode data version the parity tables were generated from.
+#[pyfunction]
+fn unicode_data_version() -> &'static str {
+    fastprompter_core::unicode_compat::PYTHON_UNICODE_VERSION
+}
+
+/// Diagnostic: Python-regex `\w` membership for one scalar value.
+#[pyfunction]
+fn is_word_codepoint(codepoint: u32) -> bool {
+    char::from_u32(codepoint).is_some_and(fastprompter_core::unicode_compat::is_word)
+}
+
+/// Diagnostic: Python `str.lower()` over the whole string.
+#[pyfunction]
+fn lower_text(text: &str) -> String {
+    fastprompter_core::unicode_compat::lower(text)
+}
+
+/// Diagnostic: every scalar Python's `\w` matches (for full differentials).
+#[pyfunction]
+fn word_codepoints() -> Vec<u32> {
+    (0..=0x10FFFFu32)
+        .filter(|code| {
+            char::from_u32(*code).is_some_and(fastprompter_core::unicode_compat::is_word)
+        })
+        .collect()
+}
+
+/// Deterministic plain-text projection of a requirement block (canon
+/// `silo_index.extract_plain_text`).
+#[pyfunction]
+fn silo_index_extract_plain_text(text: &str) -> String {
+    sidx::extract_plain_text(text)
+}
+
+/// Explicit operator priority marker ("P0".."P3") or None.
+#[pyfunction]
+fn silo_index_extract_priority(text: &str) -> Option<String> {
+    sidx::extract_priority(text)
+}
+
+/// True when the text leaks an absolute local path (remote URLs masked).
+#[pyfunction]
+fn silo_index_contains_absolute_local_path(text: &str) -> bool {
+    sidx::contains_absolute_local_path(text)
+}
+
+/// `(sanitized_text, count)` — canon `silo_bundle.sanitize_residual_local_paths`.
+#[pyfunction]
+fn silo_bundle_sanitize(text: &str) -> (String, usize) {
+    sbundle::sanitize_residual_local_paths(text)
+}
+
+/// Resolved local refs (pure part) as flat rows; `needs_fragment_check`
+/// marks the one case the Python wrapper finishes with `os.path.exists`.
+#[pyfunction]
+fn silo_bundle_local_refs(text: &str, base_dir: Option<&str>) -> Vec<LocalRefRow> {
+    sbundle::find_local_refs(text, base_dir)
+        .into_iter()
+        .map(|r| {
+            (
+                r.raw,
+                r.path,
+                r.kind.to_string(),
+                r.is_image,
+                r.doc_index,
+                r.link_start,
+                r.link_end,
+                r.target_start,
+                r.target_end,
+                r.needs_fragment_check,
+                r.fragment_candidate,
+            )
+        })
+        .collect()
+}
+
+/// Canon `silo_bundle.extract_selection_words` (words + fallbacks +
+/// first-three cutoff, all pure text).
+#[pyfunction]
+fn silo_bundle_selection_words(text: &str, fallback_title: &str) -> Vec<String> {
+    sbundle::extract_selection_words(text, fallback_title)
+}
+
+/// Canon `rich_preview.detect_syntax` (BBCode/Markdown/Plain).
+#[pyfunction]
+fn rich_preview_detect_syntax(text: &str) -> String {
+    rp::detect_syntax(text).to_string()
+}
+
+/// Canon `rich_preview._blocks(parse_bbcode(text))` raw HTML stage.
+#[pyfunction]
+fn rich_preview_bbcode_html(text: &str) -> String {
+    rp::bbcode_html(text)
+}
+
+/// Canon `rich_preview._escape_and_linkify` (T-1494 escape-once linkify).
+#[pyfunction]
+fn rich_preview_escape_and_linkify(text: &str) -> String {
+    rp::escape_and_linkify(text)
+}
+
+/// Canon `rich_preview._inline_markdown`.
+#[pyfunction]
+fn rich_preview_inline_markdown(text: &str) -> String {
+    rp::inline_markdown(text)
+}
+
+#[pymodule]
+fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("__version__", fastprompter_core::VERSION)?;
+    module.add("BACKEND_API", fastprompter_core::BACKEND_API)?;
+    module.add(
+        "UNICODE_DATA_VERSION",
+        fastprompter_core::unicode_compat::PYTHON_UNICODE_VERSION,
+    )?;
+    // Admission metadata: the Python side recomputes these from the running
+    // interpreter and platform and refuses the module when any of them drifts.
+    module.add("NATIVE_ABI", NATIVE_ABI)?;
+    module.add("TARGET_ARCH", std::env::consts::ARCH)?;
+    module.add("TARGET_OS", std::env::consts::OS)?;
+    module.add("BUILD_PROFILE", BUILD_PROFILE)?;
+    module.add(
+        "BUILD_IDENTITY",
+        format!(
+            "fastprompter-native/{}/api{}/u{}/{}-{}/{}",
+            fastprompter_core::VERSION,
+            fastprompter_core::BACKEND_API,
+            fastprompter_core::unicode_compat::PYTHON_UNICODE_VERSION,
+            std::env::consts::ARCH,
+            std::env::consts::OS,
+            BUILD_PROFILE,
+        ),
+    )?;
+    module.add_function(wrap_pyfunction!(extract_tags, module)?)?;
+    module.add_function(wrap_pyfunction!(tags_in_line, module)?)?;
+    module.add_function(wrap_pyfunction!(tag_at, module)?)?;
+    module.add_function(wrap_pyfunction!(find_occurrences, module)?)?;
+    module.add_function(wrap_pyfunction!(collect_all, module)?)?;
+    module.add_function(wrap_pyfunction!(encode_cell, module)?)?;
+    module.add_function(wrap_pyfunction!(encode_grid, module)?)?;
+    module.add_function(wrap_pyfunction!(scan_shape, module)?)?;
+    module.add_function(wrap_pyfunction!(decode_grid, module)?)?;
+    module.add_function(wrap_pyfunction!(has_multiline_cell, module)?)?;
+    module.add_function(wrap_pyfunction!(find_markdown_refs, module)?)?;
+    module.add_function(wrap_pyfunction!(link_tokens_tokenize_block, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_kanban_parse, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_table_parse, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_region_table, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_region_board, module)?)?;
+    module.add_function(wrap_pyfunction!(typecheck_find_unknown, module)?)?;
+    module.add_function(wrap_pyfunction!(code_detection_detect_all, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_index_extract_plain_text, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_index_extract_priority, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        silo_index_contains_absolute_local_path,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(silo_bundle_sanitize, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_bundle_local_refs, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_bundle_selection_words, module)?)?;
+    module.add_function(wrap_pyfunction!(native_build_provenance, module)?)?;
+    module.add_function(wrap_pyfunction!(qt_units, module)?)?;
+    module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
+    module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
+    module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_fingerprint, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_changed, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_groups, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_unique_count, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_duplicates, module)?)?;
+    module.add_function(wrap_pyfunction!(identity_scope_key, module)?)?;
+    module.add_function(wrap_pyfunction!(unicode_data_version, module)?)?;
+    module.add_function(wrap_pyfunction!(is_word_codepoint, module)?)?;
+    module.add_function(wrap_pyfunction!(lower_text, module)?)?;
+    module.add_function(wrap_pyfunction!(word_codepoints, module)?)?;
+    module.add_function(wrap_pyfunction!(rich_preview_detect_syntax, module)?)?;
+    module.add_function(wrap_pyfunction!(rich_preview_bbcode_html, module)?)?;
+    module.add_function(wrap_pyfunction!(rich_preview_escape_and_linkify, module)?)?;
+    module.add_function(wrap_pyfunction!(rich_preview_inline_markdown, module)?)?;
+    Ok(())
+}
