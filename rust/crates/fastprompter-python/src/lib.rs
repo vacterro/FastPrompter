@@ -19,6 +19,8 @@ use fastprompter_core::silo_index as sidx;
 use fastprompter_core::silo_kanban as kanban;
 use fastprompter_core::silo_region as region;
 use fastprompter_core::silo_table as table;
+use fastprompter_core::themes as th;
+use fastprompter_core::timers as tm;
 use fastprompter_core::typecheck as tc;
 
 /// Compile-time build provenance as
@@ -498,6 +500,224 @@ fn rich_preview_inline_markdown(text: &str) -> String {
     rp::inline_markdown(text)
 }
 
+/// Ordered palette rows `(key, value)`; non-string values are absent by
+/// contract (the Python wrapper heals them before dispatch).
+type PaletteRows = Vec<(String, Option<String>)>;
+
+fn palette_rows(rows: &[(String, Option<String>)]) -> th::OrderedMap {
+    rows.iter()
+        .filter_map(|(key, value)| value.as_ref().map(|v| (key.clone(), v.clone())))
+        .collect()
+}
+
+/// Canon `themes.clamp_byte` (round-half-even, clamped 0..=255).
+#[pyfunction]
+fn themes_clamp_byte(value: f64) -> i64 {
+    th::clamp_byte(value)
+}
+
+/// Canon `themes.hex_to_rgb`; None is a non-string input (mid grey).
+#[pyfunction]
+fn themes_hex_to_rgb(value: Option<String>) -> (i64, i64, i64) {
+    th::hex_to_rgb(value.as_deref())
+}
+
+/// Canon `themes.blend_hex`.
+#[pyfunction]
+fn themes_blend_hex(c1: Option<String>, c2: Option<String>, t: f64) -> String {
+    th::blend_hex(c1.as_deref(), c2.as_deref(), t)
+}
+
+/// Canon `themes.header_tint`.
+#[pyfunction]
+fn themes_header_tint(raw: PaletteRows) -> String {
+    th::header_tint(&palette_rows(&raw))
+}
+
+/// Canon `themes.hex_to_rgba`.
+#[pyfunction]
+fn themes_hex_to_rgba(value: Option<String>, alpha: f64) -> String {
+    th::hex_to_rgba(value.as_deref(), alpha)
+}
+
+/// Canon `themes.scrollbar_qss`.
+#[pyfunction]
+fn themes_scrollbar_qss(raw: PaletteRows) -> String {
+    th::scrollbar_qss(&palette_rows(&raw))
+}
+
+/// Canon `themes.header_view_qss`.
+#[pyfunction]
+fn themes_header_view_qss(raw: PaletteRows) -> String {
+    th::header_view_qss(&palette_rows(&raw))
+}
+
+/// Canon `themes.control_surfaces_qss`.
+#[pyfunction]
+fn themes_control_surfaces_qss(raw: PaletteRows) -> String {
+    th::control_surfaces_qss(&palette_rows(&raw))
+}
+
+/// Canon `themes.generate_custom_theme` as flat rows: the nine theme keys
+/// (`preset_colors` rides as its repeated `bg_main` row) followed by
+/// `raw_colors.<key>` rows in Python dict order.
+#[pyfunction]
+fn themes_generate_custom_theme(custom: PaletteRows) -> Vec<(String, String)> {
+    th::generate_custom_theme(&palette_rows(&custom))
+}
+
+#[pyfunction]
+fn timers_alarm_display(rows: Vec<(f64, bool)>) -> Vec<(String, Option<String>)> {
+    rows.into_iter()
+        .map(|(seconds, temperature)| {
+            (
+                tm::countdown(seconds),
+                temperature.then(|| tm::temperature_color(seconds)),
+            )
+        })
+        .collect()
+}
+
+/// Canon `timers.temperature_color` (blend stops via crate themes).
+#[pyfunction]
+fn timers_temperature_color(remaining_seconds: f64) -> String {
+    tm::temperature_color(remaining_seconds)
+}
+
+/// Heal `raw` under the canon contract: `(kind, text, int, float)` where
+/// kind is 0=bool 1=int 2=float 3=str 4=other.
+type HealRow = (i64, Option<String>, Option<i64>, Option<f64>);
+
+fn heal_parts(row: &HealRow) -> (tm::HealValue, Option<&str>) {
+    let value = match row.0 {
+        0 => tm::HealValue::Bool(row.2 == Some(1)),
+        1 => tm::HealValue::Int(row.2.unwrap_or(0) as i128),
+        2 => tm::HealValue::Float(row.3.unwrap_or(f64::NAN)),
+        3 => tm::HealValue::Text,
+        _ => tm::HealValue::Other,
+    };
+    (value, row.1.as_deref())
+}
+
+/// Canon `timers._heal_bool`.
+#[pyfunction]
+fn timers_heal_bool(row: HealRow, default: bool) -> bool {
+    let (value, text) = heal_parts(&row);
+    tm::heal_bool(value, text, default)
+}
+
+/// Canon `timers._heal_int`.
+#[pyfunction]
+fn timers_heal_int(row: HealRow, lo: i64, hi: Option<i64>, default: i64) -> i64 {
+    let (value, text) = heal_parts(&row);
+    tm::heal_int(value, text, lo, hi, default)
+}
+
+/// Canon `timers._heal_volume`.
+#[pyfunction]
+fn timers_heal_volume(row: HealRow) -> Option<f64> {
+    let (value, text) = heal_parts(&row);
+    tm::heal_volume(value, text, row.2, row.3)
+}
+
+/// `(sound, enabled, all_day, start, end, volume)` healed rows with the
+/// canon cap applied Rust-side.
+#[pyfunction]
+fn timers_heal_sound_rules(
+    entries: Vec<(String, bool, bool, i64, i64, Option<f64>)>,
+    cap: i64,
+) -> Vec<(String, bool, bool, i64, i64, Option<f64>)> {
+    tm::heal_sound_rules(entries, cap.max(0) as usize)
+}
+
+/// Canon `timers._rule_matches_window` over healed fields.
+#[pyfunction]
+fn timers_rule_matches(all_day: bool, start: i64, end: i64, minute: i64) -> bool {
+    tm::rule_matches_window(all_day, start, end, minute)
+}
+
+/// Canon `timers.occurs_on_date`; dates cross as (y, m, d) triples.
+#[pyfunction]
+fn timers_occurs_on_date(
+    repeat: String,
+    target: (i64, i64, i64),
+    anchor: (i64, i64, i64),
+    date: (i64, i64, i64),
+) -> bool {
+    tm::occurs_on_date(&repeat, target, anchor, date)
+}
+
+/// Canon `timers.occurrences_in_month` (dates as (y, m, d) triples).
+#[pyfunction]
+fn timers_occurrences_in_month(
+    repeat: String,
+    target: (i64, i64, i64),
+    anchor: (i64, i64, i64),
+    year: i64,
+    month: i64,
+) -> Vec<(i64, i64, i64)> {
+    tm::occurrences_in_month(&repeat, target, anchor, year, month)
+}
+
+#[pyfunction]
+fn timers_day_indices(rows: Vec<tm::CalendarRow>, date: (i64, i64, i64)) -> Vec<usize> {
+    tm::day_indices(&rows, date)
+}
+
+#[pyfunction]
+fn timers_month_markers(rows: Vec<tm::CalendarRow>, year: i64, month: i64) -> Vec<(i64, bool)> {
+    tm::month_markers(&rows, year, month)
+}
+
+#[pyfunction]
+fn interval_window_probe(first: u32, period: u32, start: u32, end: u32, limit: u32) -> Option<u32> {
+    fastprompter_core::interval_schedule::window_probe(first, period, start, end, limit)
+}
+
+#[pyfunction]
+fn text_word_count(text: &str) -> usize {
+    fastprompter_core::text_stats::word_count(text)
+}
+
+#[pyfunction]
+fn markdown_inline_mask(text: &str) -> u8 {
+    fastprompter_core::markdown_hints::inline_mask(text)
+}
+
+#[pyfunction]
+fn path_safety_validate_component(name: &str) -> (Option<String>, String) {
+    let (clean, reason) = fastprompter_core::path_safety::validate_component(name);
+    (clean, reason.to_string())
+}
+
+#[pyfunction]
+fn path_safety_fs_component(
+    name: &str,
+    fallback: &str,
+    digest_len: usize,
+) -> (String, bool) {
+    fastprompter_core::path_safety::fs_component(name, fallback, digest_len)
+}
+
+#[pyfunction]
+fn silo_export_drag_stem(text: Option<&str>) -> String {
+    fastprompter_core::silo_export::drag_stem(text)
+}
+
+#[pyfunction]
+fn silo_export_title_from(text: Option<&str>) -> String {
+    fastprompter_core::silo_export::title_from(text)
+}
+
+#[pyfunction]
+fn path_safety_alloc_fs_names(
+    names: Vec<String>,
+    fallback: &str,
+    digest_len: usize,
+) -> Vec<(String, String)> {
+    fastprompter_core::path_safety::alloc_fs_names(&names, fallback, digest_len)
+}
+
 #[pymodule]
 fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", fastprompter_core::VERSION)?;
@@ -553,6 +773,13 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(silo_bundle_selection_words, module)?)?;
     module.add_function(wrap_pyfunction!(native_build_provenance, module)?)?;
     module.add_function(wrap_pyfunction!(qt_units, module)?)?;
+    module.add_function(wrap_pyfunction!(text_word_count, module)?)?;
+    module.add_function(wrap_pyfunction!(markdown_inline_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(path_safety_validate_component, module)?)?;
+    module.add_function(wrap_pyfunction!(path_safety_fs_component, module)?)?;
+    module.add_function(wrap_pyfunction!(path_safety_alloc_fs_names, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_export_drag_stem, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_export_title_from, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;
@@ -570,5 +797,26 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(rich_preview_bbcode_html, module)?)?;
     module.add_function(wrap_pyfunction!(rich_preview_escape_and_linkify, module)?)?;
     module.add_function(wrap_pyfunction!(rich_preview_inline_markdown, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_clamp_byte, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_hex_to_rgb, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_blend_hex, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_header_tint, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_hex_to_rgba, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_scrollbar_qss, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_header_view_qss, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_control_surfaces_qss, module)?)?;
+    module.add_function(wrap_pyfunction!(themes_generate_custom_theme, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_temperature_color, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_alarm_display, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_heal_bool, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_heal_int, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_heal_volume, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_heal_sound_rules, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_rule_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_occurs_on_date, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_occurrences_in_month, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_month_markers, module)?)?;
+    module.add_function(wrap_pyfunction!(timers_day_indices, module)?)?;
+    module.add_function(wrap_pyfunction!(interval_window_probe, module)?)?;
     Ok(())
 }

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.silo_export",
+  "corpus": {
+    "texts": 100
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.drag_filename_x5000": 59.5,
+      "public.title_from_x5000": 30.967
+    },
+    "rust": {
+      "public.drag_filename_x5000": 40.214,
+      "public.title_from_x5000": 21.621
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.drag_stem_x5000": 22.379,
+    "direct_native.drag_stem_x5000": 13.068,
+    "direct_python.title_from_x5000": 17.486,
+    "direct_native.title_from_x5000": 8.431
+  },
+  "public_speedup_rust_vs_python": {
+    "drag_filename_x5000": 1.48,
+    "title_from_x5000": 1.432
+  },
+  "outputs_identical": true
+}

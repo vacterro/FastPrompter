@@ -9,6 +9,14 @@ Colour has two modes:
   * static      - one colour the user picked, always.
   * temperature - cool while the wait is long, warming as it closes in, so
                   the top bar tells you how urgent things are at a glance.
+
+The pure scheduling slice (temperature ramp, the persistence healers,
+the sound-rule window test and the calendar recurrence queries)
+dispatches through ``native_backend`` to the Rust port in
+``fastprompter-core`` (T-1583); the ``_py_`` bodies below stay canonical
+and are the fallback for every mode except ``strict_rust``. The
+``Timer`` class, load/save and the stateful advance/collect paths stay
+Python by design.
 """
 
 from __future__ import annotations
@@ -17,8 +25,80 @@ import calendar
 import datetime
 import random
 import uuid
+from functools import lru_cache
 
-from fastprompter.theme.themes import blend_hex
+from fastprompter.core import native_backend
+from fastprompter.core.duration import format_remaining
+from fastprompter.theme.themes import _py_blend_hex
+
+# --- native eligibility gates --------------------------------------------
+# The native binding takes typed values. A value the binding cannot
+# represent (lone-surrogate text, a non-dict palette row, ...) stays on
+# the Python path so the original healing behaviour is preserved
+# exactly. ``_heal_row`` classifies a raw persisted value into the
+# (kind, text, int, float) tuple the binding consumes.
+
+def _encodable_text(value) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _native_text_ok(value) -> bool:
+    return isinstance(value, str) and _encodable_text(value)
+
+
+def _heal_row(value):
+    if isinstance(value, bool):
+        return (0, None, 1 if value else 0, None)
+    if isinstance(value, int):
+        return (1, None, value, None)
+    if isinstance(value, float):
+        return (2, None, None, value)
+    if isinstance(value, str):
+        if not _encodable_text(value):
+            return None
+        int_value = None
+        try:
+            int_value = int(value)
+        except (TypeError, ValueError, OverflowError):
+            int_value = None
+        float_value = None
+        try:
+            float_value = float(value)
+        except (TypeError, ValueError, OverflowError):
+            float_value = None
+        return (3, value, int_value, float_value)
+    return (4, None, None, None)
+
+
+def _row_ok(row) -> bool:
+    return row is not None
+
+
+def _heal_row_reason(row, value) -> str | None:
+    """Unsupported classification for one heal row.
+
+    The binding carries i64 ints; a Python int outside that range is
+    arbitrary precision the contract cannot represent, so it stays on
+    the canon instead of overflowing the conversion. (The canon
+    clamps it in every bounded caller; unbounded callers keep the
+    full-precision result on the Python path.)
+    """
+    if row is None:
+        return "timers.heal_text"
+    int_value = row[2]
+    if isinstance(int_value, int) and not (-(2**63) <= int_value < 2**63):
+        return "timers.heal_int_range"
+    return None
+
+
+def _date_triple(d):
+    return (d.year, d.month, d.day)
+
+
 
 # One shared generator for the whole app: never spin up a fresh Random() per
 # fire, and let tests inject a seeded one for determinism.
@@ -52,6 +132,12 @@ MAX_TIMER_SOUND_RULES = 10
 # much as the period. Five hours is the common one, hence the default.
 DEFAULT_INTERVAL_MINUTES = 5 * 60
 
+#: W2-003: an upper bound for a healed period. It exists so ``_heal_int`` has a
+#: sane clamp for a persisted value like ``1e30`` (a finite float, so not
+#: caught as non-finite, but absurd as a reminder period). One year is far past
+#: any real recurrence and still keeps ``timedelta`` arithmetic in range.
+MAX_INTERVAL_MINUTES = 60 * 24 * 365
+
 DEFAULT_COLOR = "#6aa9ff"
 COLOR_STATIC = "static"
 COLOR_TEMPERATURE = "temperature"
@@ -66,7 +152,7 @@ _TEMPERATURE_STOPS = (
 )
 
 
-def temperature_color(remaining_seconds: float) -> str:
+def _py_temperature_color(remaining_seconds: float) -> str:
     """Blend smoothly between the stops above, so it warms gradually."""
     rem = max(0.0, float(remaining_seconds))
     stops = _TEMPERATURE_STOPS
@@ -78,7 +164,7 @@ def temperature_color(remaining_seconds: float) -> str:
         if lo_s <= rem <= hi_s:
             span = hi_s - lo_s
             t = 0.0 if span <= 0 else (hi_s - rem) / span
-            return blend_hex(hi_c, lo_c, t)
+            return _py_blend_hex(hi_c, lo_c, t)
     return stops[-1][1]
 
 
@@ -99,7 +185,7 @@ def _heal_anchor_date(repeat_anchor, target):
     return target.date().isoformat()
 
 
-def _heal_bool(value, default=True):
+def _py_heal_bool(value, default=True):
     """One canonical boolean healer for persisted timer fields.
 
     Python truthiness is NOT the persistence contract: ``bool("False")`` is
@@ -128,7 +214,36 @@ def _heal_bool(value, default=True):
     return default
 
 
-def _heal_volume(raw_vol):
+def _py_heal_int(raw, lo, hi, default):
+    """Clamp ``raw`` to ``[lo, hi]``, or return ``default`` if it is unusable.
+
+    W2-003: ``int(float("inf"))`` raises ``OverflowError``, which is NOT a
+    subclass of ``TypeError``/``ValueError``, so every ``except (TypeError,
+    ValueError)`` around a persisted number let one non-finite value escape as
+    an uncaught exception. Here, ``int("inf")`` -- the JSON-decoded form, since
+    ``json`` accepts the literal ``Infinity``/``NaN`` tokens -- hits the same
+    hole. Both are refused BEFORE any conversion, so the fallback is the
+    documented healing default in every caller.
+    """
+    if isinstance(raw, bool):
+        return default
+    if isinstance(raw, float) and (raw != raw or raw in (float("inf"),
+                                                         -float("inf"))):
+        return default
+    try:
+        number = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError is the point of this helper, but it is caught the same
+        # way: a value that cannot become an integer heals, never propagates.
+        return default
+    if number < lo:
+        return lo
+    if hi is not None and number > hi:
+        return hi
+    return number
+
+
+def _py_heal_volume(raw_vol):
     """Volume 0.0-1.0, legacy int 0-10 -> float. None stays None (inherit)."""
     if raw_vol is None:
         return None
@@ -150,7 +265,7 @@ def _heal_volume(raw_vol):
     return max(0.0, min(1.0, v))
 
 
-def _heal_sound_rules(raw):
+def _py_heal_sound_rules(raw):
     """Coerce stored sound rules into a safe list.
 
     - missing / non-list -> empty pool
@@ -167,16 +282,18 @@ def _heal_sound_rules(raw):
         sound = entry.get("sound")
         if not isinstance(sound, str) or not sound:
             continue
-        enabled = _heal_bool(entry.get("enabled", True), True)
-        all_day = _heal_bool(entry.get("all_day", True), True)
+        enabled = _py_heal_bool(entry.get("enabled", True), True)
+        all_day = _py_heal_bool(entry.get("all_day", True), True)
         start = entry.get("start_minute", 0)
         end = entry.get("end_minute", 0)
-        try:
-            start = max(0, min(1439, int(start)))
-            end = max(0, min(1439, int(end)))
-        except (TypeError, ValueError):
-            start, end = 0, 0
-        vol = _heal_volume(entry.get("volume", None))
+        start = _py_heal_int(start, 0, 1439, 0)
+        end = _py_heal_int(end, 0, 1439, 0)
+        # W2-003: the previous ``except (TypeError, ValueError)`` did not cover
+        # ``OverflowError`` from an infinite bound, which escaped the "malformed
+        # entries are dropped, never fatal" promise and aborted the whole load.
+        # ``_heal_int`` refuses a non-finite number before converting, and
+        # handles "inf"/"nan" (the JSON literal spelling) too.
+        vol = _py_heal_volume(entry.get("volume", None))
         out.append({
             "sound": sound,
             "enabled": enabled,
@@ -221,13 +338,13 @@ def _next_yearly_after(timer, after):
     """Next yearly occurrence strictly after ``after`` (anchor-aware clamp)."""
     anchor = _anchor_date(timer)
     h, mi, s = timer.target.hour, timer.target.minute, timer.target.second
-    for k in range(0, 4000):
-        y = anchor.year + k
+    y = max(anchor.year, after.year)
+    while True:
         day = min(anchor.day, calendar.monthrange(y, anchor.month)[1])
         cand = datetime.datetime(y, anchor.month, day, h, mi, s)
         if cand > after:
             return cand
-    return after + datetime.timedelta(days=366)
+        y += 1
 
 
 class Timer:
@@ -263,11 +380,13 @@ class Timer:
         self.auto_limit_key = auto_limit_key
         self.temporary = _heal_bool(temporary, False)
         self.delete_after_fire = _heal_bool(delete_after_fire, False)
-        try:
-            # a zero or negative period would make advance() spin forever
-            self.interval_minutes = max(1, int(interval_minutes))
-        except (TypeError, ValueError):
-            self.interval_minutes = DEFAULT_INTERVAL_MINUTES
+        # W2-003: a persisted ``interval_minutes = float("inf")`` raised
+        # OverflowError here, which the old ``except (TypeError, ValueError)``
+        # did not catch -- so a single malformed timer aborted the whole load at
+        # startup. ``_heal_int`` refuses non-finite values and heals to the
+        # documented default.
+        self.interval_minutes = _heal_int(
+            interval_minutes, 1, MAX_INTERVAL_MINUTES, DEFAULT_INTERVAL_MINUTES)
         # ---- T-1004 behaviour flags (legacy-safe defaults) -------------
         self.kind = kind if kind in KIND_CHOICES else KIND_ALARM
         # any malformed value heals to the ON default (never a silent flip)
@@ -355,7 +474,11 @@ class Timer:
                 temporary=d.get("temporary", False),
                 delete_after_fire=d.get("delete_after_fire", False),
             )
-        except (TypeError, ValueError, AttributeError):
+        except (TypeError, ValueError, AttributeError, OverflowError):
+            # W2-003: OverflowError is included so the documented contract --
+            # "returns None for anything malformed" -- holds for a persisted
+            # non-finite number anywhere in the constructor, not just for the
+            # two fields healed above.
             return None
 
     # ---- state --------------------------------------------------------
@@ -413,9 +536,7 @@ class Timer:
     def advance(self, now=None):
         """Roll a repeating timer to its next occurrence.
 
-        Loops rather than adding a single period: after the app has been
-        closed for a week a daily timer must land in the FUTURE, not on
-        yesterday, and must not fire once per missed day.
+        Skip missed periods in one step, retaining the original time grid.
         """
         now = now or datetime.datetime.now()
         if self.repeat == REPEAT_INTERVAL:
@@ -431,8 +552,14 @@ class Timer:
         else:
             self.fired = True
             return False
-        while self.target <= now:
-            self.target += step
+        if self.target <= now:
+            if self.target.tzinfo is now.tzinfo:
+                self.target += step * ((now - self.target) // step + 1)
+            else:
+                # Across different time zones elapsed time can differ from
+                # wall-clock steps when a daylight saving transition intervenes.
+                while self.target <= now:
+                    self.target += step
         self.fired = False
         return True
 
@@ -447,10 +574,7 @@ class Timer:
         if self.target > now:
             self.fired = False
             return True
-        nxt = _next_monthly_after(self, self.target)
-        while nxt <= now:
-            nxt = _next_monthly_after(self, nxt)
-        self.target = nxt
+        self.target = _next_monthly_after(self, now)
         self.fired = False
         return True
 
@@ -462,10 +586,7 @@ class Timer:
         if self.target > now:
             self.fired = False
             return True
-        nxt = _next_yearly_after(self, self.target)
-        while nxt <= now:
-            nxt = _next_yearly_after(self, nxt)
-        self.target = nxt
+        self.target = _next_yearly_after(self, now)
         self.fired = False
         return True
 
@@ -620,7 +741,7 @@ def collect_due(timers, now=None):
 
 # ----------------------------------------------------- calendar query helpers
 
-def occurs_on_date(timer, date):
+def _py_occurs_on_date(timer, date):
     """Does ``timer`` recur on ``date``? Pure: never mutates the timer.
 
     Recurrence basis for daily/weekly/monthly/yearly is the immutable
@@ -653,7 +774,26 @@ def occurs_on_date(timer, date):
     return False
 
 
-def occurrences_in_month(timer, year, month):
+def _month_days(timer, first, last):
+    """Day numbers for a month, with a single anchor lookup per timer."""
+    repeat = timer.repeat
+    if repeat == REPEAT_NONE:
+        target = timer.target.date()
+        return (target.day,) if first <= target <= last else ()
+    anchor = _anchor_date(timer)
+    if anchor > last:
+        return ()
+    if repeat == REPEAT_DAILY:
+        return range(max(first, anchor).day, last.day + 1)
+    if repeat == REPEAT_WEEKLY:
+        start = anchor.day if anchor >= first else 1 + (anchor - first).days % 7
+        return range(start, last.day + 1, 7)
+    if repeat == REPEAT_MONTHLY or (repeat == REPEAT_YEARLY and first.month == anchor.month):
+        return (min(anchor.day, last.day),)
+    return ()
+
+
+def _py_occurrences_in_month(timer, year, month):
     """All dates in ``(year, month)`` on which ``timer`` recurs.
 
     Pure and bounded: a visible month has at most 31 date markers, so the
@@ -663,18 +803,14 @@ def occurrences_in_month(timer, year, month):
         return []
     if not (1 <= month <= 12):
         return []
-    last = calendar.monthrange(year, month)[1]
-    out = []
-    for d in range(1, last + 1):
-        date = datetime.date(year, month, d)
-        if occurs_on_date(timer, date):
-            out.append(date)
-    return out
+    first = datetime.date(year, month, 1)
+    last = first.replace(day=calendar.monthrange(year, month)[1])
+    return [first.replace(day=d) for d in _month_days(timer, first, last)]
 
 
 # --------------------------------------------------------- T-1005 sound policy
 
-def _rule_matches_window(rule, minute):
+def _py_rule_matches_window(rule, minute):
     """Does a pool rule's time window include ``minute`` (minute-of-day)?"""
     if rule.get("all_day"):
         return True
@@ -703,7 +839,7 @@ def eligible_sound_rules(timer, when):
     for rule in timer.sound_rules:
         if not rule.get("enabled"):
             continue
-        if _rule_matches_window(rule, minute):
+        if _py_rule_matches_window(rule, minute):
             out.append(rule)
     return out
 
@@ -732,3 +868,255 @@ def choose_timer_sound(timer, when, rng=None):
     if volume is None:
         volume = timer.volume
     return (rule.get("sound"), volume)
+
+
+# --- public API -----------------------------------------------------------
+# Each wrapper dispatches to the Rust port under the selected backend
+# mode and falls back to the ``_py_`` canon above. ``Timer.__init__``,
+# ``load_timers``/``save_timers`` and the advance/collect paths call
+# these wrappers, so they inherit the dispatch without restructuring.
+
+def alarm_display(timers, now, paused, done):
+    """Return one countdown and optional foreground per alarm at a common instant."""
+    rows = [(t.remaining(now), t.color_mode != COLOR_STATIC) for t in timers if t.enabled]
+    if not rows:
+        return [(paused, None)] * len(timers)
+    rendered = native_backend.dispatch(
+        "timers.alarm_display",
+        lambda: [(format_remaining(rem), _py_temperature_color(rem) if temp else None)
+                 for rem, temp in rows],
+        lambda native: native.timers_alarm_display(rows))
+    active = iter(zip(rows, rendered, strict=True))
+    result = []
+    for timer in timers:
+        if not timer.enabled:
+            result.append((paused, None))
+            continue
+        (rem, temp), (label, color) = next(active)
+        result.append((done if rem <= 0 else label, color if temp else timer.color))
+    return result
+
+
+def temperature_color(remaining_seconds: float) -> str:
+    """Blend smoothly between the temperature stops, so it warms gradually."""
+    return native_backend.dispatch(
+        "timers.temperature_color",
+        lambda: _py_temperature_color(remaining_seconds),
+        lambda native: native.timers_temperature_color(float(remaining_seconds)),
+        unsupported_reason=None
+        if isinstance(remaining_seconds, (int, float))
+        and not isinstance(remaining_seconds, bool)
+        else "timers.temperature_value")
+
+
+def _heal_bool(value, default=True):
+    row = _heal_row(value)
+    reason = _heal_row_reason(row, value)
+    return native_backend.dispatch(
+        "timers.heal_bool",
+        lambda: _py_heal_bool(value, default),
+        lambda native: native.timers_heal_bool(row, bool(default)),
+        unsupported_reason=reason)
+
+
+def _heal_int(raw, lo, hi, default):
+    row = _heal_row(raw)
+    if _heal_row_reason(row, raw) is None:
+        try:
+            int(lo)
+            int(default)
+            if hi is not None:
+                int(hi)
+        except (TypeError, ValueError, OverflowError):
+            return _py_heal_int(raw, lo, hi, default)
+        for bound in (lo, hi, default):
+            if bound is not None and not (-(2**63) <= int(bound) < 2**63):
+                return _py_heal_int(raw, lo, hi, default)
+    reason = _heal_row_reason(row, raw)
+    return native_backend.dispatch(
+        "timers.heal_int",
+        lambda: _py_heal_int(raw, lo, hi, default),
+        lambda native: native.timers_heal_int(
+            row, int(lo),
+            None if hi is None else int(hi),
+            int(default)),
+        unsupported_reason=reason)
+
+
+def _heal_volume(raw_vol):
+    row = _heal_row(raw_vol)
+    reason = _heal_row_reason(row, raw_vol)
+    return native_backend.dispatch(
+        "timers.heal_volume",
+        lambda: _py_heal_volume(raw_vol),
+        lambda native: native.timers_heal_volume(row),
+        unsupported_reason=reason)
+
+
+def _heal_sound_rules(raw):
+    reason = None
+    entries = []
+    if isinstance(raw, list):
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            sound = entry.get("sound")
+            if not isinstance(sound, str) or not sound:
+                continue
+            if not _encodable_text(sound):
+                reason = "timers.heal_rules_surrogate"
+                break
+            entries.append({
+                "sound": sound,
+                "enabled": _py_heal_bool(entry.get("enabled", True), True),
+                "all_day": _py_heal_bool(entry.get("all_day", True), True),
+                "start_minute": _py_heal_int(entry.get("start_minute", 0), 0, 1439, 0),
+                "end_minute": _py_heal_int(entry.get("end_minute", 0), 0, 1439, 0),
+                "volume": _py_heal_volume(entry.get("volume", None)),
+            })
+    rows = [
+        (e["sound"], bool(e["enabled"]), bool(e["all_day"]),
+         int(e["start_minute"]), int(e["end_minute"]), e["volume"])
+        for e in entries
+    ]
+
+    def _python_result():
+        return _py_heal_sound_rules(raw)
+
+    def _native_result(native):
+        healed = native.timers_heal_sound_rules(rows, MAX_TIMER_SOUND_RULES)
+        return [
+            {"sound": sound, "enabled": enabled, "all_day": all_day,
+             "start_minute": start, "end_minute": end, "volume": volume}
+            for (sound, enabled, all_day, start, end, volume) in healed
+        ]
+
+    return native_backend.dispatch(
+        "timers.heal_sound_rules",
+        _python_result,
+        _native_result,
+        unsupported_reason=reason)
+
+
+def _rule_matches_window(rule, minute):
+    reason = None
+    if not isinstance(rule, dict):
+        reason = "timers.rule_window_rule"
+    else:
+        start = rule.get("start_minute", 0)
+        end = rule.get("end_minute", 0)
+        if not all(type(v) is int and -(2**63) <= v < 2**63
+                   for v in (start, end, minute)):
+            reason = "timers.rule_window_value"
+    if reason is not None:
+        return native_backend.dispatch(
+            "timers.rule_matches",
+            lambda: _py_rule_matches_window(rule, minute),
+            lambda native: None,
+            unsupported_reason=reason)
+    return native_backend.dispatch(
+        "timers.rule_matches",
+        lambda: _py_rule_matches_window(rule, minute),
+        lambda native: native.timers_rule_matches(
+            bool(rule.get("all_day")),
+            int(rule.get("start_minute", 0)),
+            int(rule.get("end_minute", 0)),
+            int(minute)),
+        unsupported_reason=None)
+
+
+def _timer_recurrence_fields(timer):
+    """(repeat, target triple, anchor triple) for the native queries."""
+    return (timer.repeat, _date_triple(timer.target.date()),
+            _date_triple(_anchor_date(timer)))
+
+
+def occurs_on_date(timer, date):
+    """Does ``timer`` recur on ``date``? Pure: never mutates the timer."""
+    if not isinstance(date, datetime.date):
+        return False
+    repeat, target, anchor = _timer_recurrence_fields(timer)
+    return native_backend.dispatch(
+        "timers.occurs_on_date",
+        lambda: _py_occurs_on_date(timer, date),
+        lambda native: native.timers_occurs_on_date(
+            repeat, target, anchor, _date_triple(date)),
+        unsupported_reason=None
+        if _native_text_ok(repeat) else "timers.occurs_repeat")
+
+
+def occurrences_in_month(timer, year, month):
+    """All dates in ``(year, month)`` on which ``timer`` recurs."""
+    if not (isinstance(year, int) and isinstance(month, int)) \
+            or isinstance(year, bool) or isinstance(month, bool):
+        return []
+    repeat, target, anchor = _timer_recurrence_fields(timer)
+    return native_backend.dispatch(
+        "timers.occurrences_in_month",
+        lambda: _py_occurrences_in_month(timer, year, month),
+        lambda native: [
+            datetime.date(y, m, d)
+            for (y, m, d) in native.timers_occurrences_in_month(
+                repeat, target, anchor, int(year), int(month))
+        ],
+        unsupported_reason=None
+        if _native_text_ok(repeat) else "timers.occurrences_repeat")
+
+
+@lru_cache(maxsize=1024)
+def _calendar_row(repeat, target_date, anchor_text, enabled):
+    """Reuse immutable native arguments across clicks without retaining timers."""
+    target = _date_triple(target_date)
+    try:
+        anchor = _date_triple(datetime.date.fromisoformat(anchor_text))
+    except ValueError:
+        anchor = target
+    return repeat, target, anchor, enabled
+
+
+def _calendar_rows(timers):
+    return [_calendar_row(t.repeat, t.target.date(),
+                          t.repeat_anchor if isinstance(t.repeat_anchor, str) else "",
+                          bool(t.enabled)) for t in timers]
+
+
+def _calendar_unsupported(timers):
+    if not all(_native_text_ok(t.repeat) for t in timers):
+        return "timers.calendar_repeat"
+    return None
+
+
+def timers_on_date(timers, date):
+    """Select original timer objects in input order, including paused events."""
+    timers = tuple(timers)
+    if not timers or type(date) is not datetime.date:
+        return []
+    indices = native_backend.dispatch(
+        "timers.day_indices",
+        lambda: [i for i, t in enumerate(timers) if _py_occurs_on_date(t, date)],
+        lambda native: native.timers_day_indices(_calendar_rows(timers), _date_triple(date)),
+        unsupported_probe=lambda: _calendar_unsupported(timers))
+    return [timers[i] for i in indices]
+
+
+def month_markers(timers, year, month):
+    """Return {day: any_enabled} for the visible calendar page."""
+    timers = tuple(timers)
+    if not timers or not (1 <= year <= 9999 and 1 <= month <= 12):
+        return {}
+
+    def python_markers():
+        days = {}
+        first = datetime.date(year, month, 1)
+        last = first.replace(day=calendar.monthrange(year, month)[1])
+        for timer in timers:
+            for day in _month_days(timer, first, last):
+                days[day] = days.get(day, False) or bool(timer.enabled)
+        return days
+
+    def native_markers(native):
+        return dict(native.timers_month_markers(_calendar_rows(timers), year, month))
+
+    return native_backend.dispatch(
+        "timers.month_markers", python_markers, native_markers,
+        unsupported_probe=lambda: _calendar_unsupported(timers))

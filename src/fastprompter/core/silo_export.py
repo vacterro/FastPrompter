@@ -17,6 +17,8 @@ import os
 import re
 import tempfile
 
+from fastprompter.core import native_backend
+
 # Windows forbids these outright; the rest of the world merely regrets them.
 _ILLEGAL = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 # One repeated group, not an alternation: `- [ ] buy milk` needs BOTH
@@ -28,7 +30,7 @@ _SCRATCH = "fastprompter_drag"
 _KEEP_SECONDS = 24 * 3600
 
 
-def _title_from(text: str) -> str:
+def _py_title_from(text: str) -> str:
     """The silo's header, or its first three words."""
     for line in (text or "").splitlines():
         stripped = _MARKERS.sub("", line).strip()
@@ -40,13 +42,47 @@ def _title_from(text: str) -> str:
     return ""
 
 
-def drag_filename(text: str, when: datetime.datetime | None = None) -> str:
-    """`# Fix the parser` -> `Fix the parser_20260805_1730.md`."""
-    when = when or datetime.datetime.now()
-    stem = _ILLEGAL.sub("_", _title_from(text))
+def _py_drag_stem(text: str) -> str:
+    stem = _ILLEGAL.sub("_", _py_title_from(text))
     stem = " ".join(stem.split()).strip(" ._")[:_MAX_STEM]
     if not stem:
         stem = "silo"
+    return stem
+
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _title_from(text: str) -> str:
+    """The silo's header, or its first three words."""
+    return native_backend.dispatch(
+        "silo_export.title_from",
+        lambda: _py_title_from(text),
+        lambda native: native.silo_export_title_from(text),
+        unsupported_reason=None
+        if _native_text_ok(text) else "silo_export.text")
+
+
+def _drag_stem(text: str) -> str:
+    return native_backend.dispatch(
+        "silo_export.drag_stem",
+        lambda: _py_drag_stem(text),
+        lambda native: native.silo_export_drag_stem(text),
+        unsupported_reason=None
+        if _native_text_ok(text) else "silo_export.text")
+
+
+def drag_filename(text: str, when: datetime.datetime | None = None) -> str:
+    """`# Fix the parser` -> `Fix the parser_20260805_1730.md`."""
+    when = when or datetime.datetime.now()
+    stem = _drag_stem(text)
     return f"{stem}_{when:%Y%m%d_%H%M}.md"
 
 

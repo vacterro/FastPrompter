@@ -1306,22 +1306,24 @@
       "workload": "start+timer_fired+stop cue cycle 7.4us median; next_delay_ms 0.2-2.4us median across all 8 modes"
     },
     "fastprompter.core.interval_schedule": {
-      "adoption_decision": "NOT_ADOPTED (probe; no port)",
-      "benchmark_report": "none (python-only probe this session)",
-      "implementation_state": "python canon only; no core/PyO3/dispatch written. next_eligible/is_due_now/seconds_until_next take rule dicts and datetime objects and return datetimes.",
-      "parity_result": "n/a - no native implementation; canon untouched",
+      "adoption_decision": "ADOPTED (window_probe slice only: the boundary search inside next_clock_occurrence; next_eligible/is_due_now/seconds_until_next stay Python because they take rule dicts and datetime objects on a per-second cadence)",
+      "benchmark_report": "rust/migration/reports/timers_bench.json (interval_schedule.window_probe receipts in tests/test_rust_interval_schedule.py)",
+      "implementation_state": "dispatch live via native_backend (interval_window_probe); core rust/crates/fastprompter-core/src/interval_schedule.rs (48 lines, no datetime construction per boundary); name added to REQUIRED_NATIVE_FUNCTIONS; probe bounded by min(limit, DAY) in both canon and core",
+      "parity_result": "cargo test interval_schedule 1 passed; tests/test_rust_interval_schedule.py passed within the 210-test timers parity batch (shadow+strict, strict receipts >100 native); existing interval suites green in the same batch",
       "public_path_speedups": {
-        "next_eligible_clock_us_median": 2.7,
-        "next_eligible_elapsed_us_median": 1.75,
-        "next_eligible_window_us_median": 4.8,
-        "is_due_now_us_median": 3.5,
-        "seconds_until_next_us_median": 4.0
+        "window_probe_direct": "probe jumps closed spans arithmetically; canon walked boundary-by-boundary"
       },
-      "rejection_reason": "Per-call costs are 1.75-4.8us on a scheduler-tick/top-bar-render cadence (per second at most); datetime objects must cross the boundary both ways, so crossing cost alone exceeds the entire Python work.",
-      "reconsider_if": "a batch scan over many rules on a sub-second cadence appears (e.g. evaluating thousands of rules per keystroke)",
-      "source_identity": "public-path probe this session, 2000-round median/min; canon src/fastprompter/core/interval_schedule.py",
-      "status": "verified_not_adopted_probe",
-      "workload": "next_eligible 1.75-4.8us median across clock/elapsed/window rules; is_due_now 3.5us; seconds_until_next 4.0us"
+      "rejection_reason": "none for the probe slice; the earlier NOT_ADOPTED probe covered only the datetime-object API (1.75-4.8us per call on a per-second cadence), which stays Python",
+      "reconsider_if": "a batch scan over many rules on a sub-second cadence appears (e.g. evaluating thousands of rules per keystroke), the datetime API could move behind a scalar-tuple boundary like timers calendar rows",
+      "source_identity": "T-1583 window_probe port; canon src/fastprompter/core/interval_schedule.py _py_window_probe",
+      "status": "pilot_verified",
+      "workload": "window_probe jumps closed spans arithmetically instead of stepping boundary-by-boundary; datetime API unchanged (1.75-4.8us median, per-second cadence)",
+      "source_sha256": {
+        "src/fastprompter/core/interval_schedule.py": "3b5694cbb2c787d3e5058b379ad4fd6c35d6737abe4b0bcfb57883e727ef3b23",
+        "rust/crates/fastprompter-core/src/interval_schedule.rs": "7a07b207aac4f7b5cf0700cefedd857e9d9e9f1a9e56416c78430d78a066bb3b",
+        "rust/crates/fastprompter-python/src/lib.rs": "9e63cce473936c129ba389838e22cbd8aba9e53d3a447fd87da71f5b6c352e95",
+        "src/fastprompter/core/native_backend.py": "fe4b3fca48b52222df4efe7bf2bfbb2ecc8ae92753471de357e401e5bec4fb86"
+      }
     },
     "fastprompter.core.duration": {
       "adoption_decision": "NOT_ADOPTED (probe; no port)",
@@ -1685,6 +1687,118 @@
         "rust/crates/fastprompter-core/src/rich_preview.rs": "4fad8910936563a772f95f2b87a57ea3dcde6541475a7ec49bfee8ddfb5e24bb",
         "rust/crates/fastprompter-core/src/lib.rs": "98a4105b192e7933f5e5d16b3e4bba021150db9bbf25710e268451a4a3768ab9",
         "rust/crates/fastprompter-python/src/lib.rs": "60e02e31e36656eccac6cec22eae802764ea7da6c768974b10476fdac2486332"
+      }
+    },
+    "fastprompter.core.timers": {
+      "adoption_decision": "ADOPTED (temperature_color/alarm_display/heal_bool/heal_int/heal_volume/heal_sound_rules/rule_matches/occurs_on_date/occurrences_in_month/day_indices/month_markers batch via native_backend; Timer class, load/save, advance/collect and choose_timer_sound RNG stay Python by design)",
+      "benchmark_report": "rust/migration/reports/timers_bench.json",
+      "implementation_state": "dispatch live via native_backend (timers_temperature_color, timers_alarm_display, timers_heal_bool, timers_heal_int, timers_heal_volume, timers_heal_sound_rules, timers_rule_matches, timers_occurs_on_date, timers_occurrences_in_month, timers_day_indices, timers_month_markers); core rust/crates/fastprompter-core/src/timers.rs; names added to REQUIRED_NATIVE_FUNCTIONS; heal-boundary classification (_heal_row) keeps lone-surrogate/out-of-i64 values on the Python canon, never counted as native coverage",
+      "parity_result": "exact heal/temperature/calendar results; cargo test 115 passed workspace (timers 11 + interval_schedule 1 in core); tests/test_rust_timers_parity.py + tests/test_rust_interval_schedule.py 210 passed (shadow+strict); existing suites test_timers+test_timer_dialog_wave+test_missed_attention 153 passed; outputs_identical true in bench; shadow mismatches 0",
+      "public_path_speedups": {
+        "timers_on_date_x1000": 1.433,
+        "month_markers_x1000": 1.458,
+        "alarm_display_x1000": 6.563,
+        "heal_sound_rules_x2000": 0.984,
+        "temperature_color_x50000": 2.743
+      },
+      "rejection_reason": "none",
+      "reconsider_if": "heal_sound_rules public path is 0.984x (row marshalling of 200 entries dominates the tiny per-rule work); reconsider a bulk row builder only if a profile shows load-time healing hot. Calendar/alarm batches are the measured win (1.43x/1.46x/6.56x at 500 timers)",
+      "source_identity": "timers bench this session (public path, median of 7; 500 synthetic timers, 501 alarms, 200 sound rules); Qt calendar bench tools/rust_timer_calendar_bench.py: monthly 1.71x, mixed 1.15x, alarm_tick 2.45x, daily 0.81x (small-board selection path is Qt-bound)",
+      "status": "pilot_verified",
+      "workload": "public timers_on_date 1.433x, month_markers 1.458x, alarm_display 6.563x, heal_sound_rules 0.984x, temperature_color 2.743x (500-timer corpus, median of 7)",
+      "source_sha256": {
+        "src/fastprompter/core/timers.py": "68b72ff4137728113a4012ffcb196816a7739fa4b94ee0e75d42864cac412a54",
+        "rust/crates/fastprompter-core/src/timers.rs": "9bb301391d57e526fb2efa0d0c12ddfe09a374d21543d923ed6be51b5c489ddb",
+        "rust/crates/fastprompter-python/src/lib.rs": "9e63cce473936c129ba389838e22cbd8aba9e53d3a447fd87da71f5b6c352e95",
+        "src/fastprompter/core/native_backend.py": "fe4b3fca48b52222df4efe7bf2bfbb2ecc8ae92753471de357e401e5bec4fb86"
+      }
+    },
+    "fastprompter.core.text_stats": {
+      "adoption_decision": "ADOPTED (word_count via native_backend.dispatch text_stats.word_count; _python_word_count canon retained as fallback)",
+      "benchmark_report": "rust/migration/reports/text_hints_bench.json",
+      "implementation_state": "dispatch live (text_word_count in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/text_stats.rs counts Python-whitespace runs over Unicode scalars via unicode_compat::is_space; lone-surrogate text stays unsupported on the canon",
+      "parity_result": "cargo test 115 passed workspace; tests/test_rust_text_stats.py passed within the 29-test text-hints batch (shadow+strict, chunk-boundary and surrogate cases); outputs_identical true in bench",
+      "public_path_speedups": {
+        "word_count_big_x200": 3.009,
+        "word_count_paragraph_x2000": 2.595
+      },
+      "rejection_reason": "none",
+      "reconsider_if": "n/a",
+      "source_identity": "text hints bench this session (release native, median of 7; 69,300-char big doc + 2,310-char paragraph)",
+      "status": "pilot_verified",
+      "workload": "public word_count 3.009x big / 2.595x paragraph; direct core 75.105ms vs 22.408ms per 200x69k chars",
+      "source_sha256": {
+        "src/fastprompter/core/text_stats.py": "7fdee635ab3d2ca66aa8a97cf720ada375e2631f62729b7e49cf9344a9760027",
+        "rust/crates/fastprompter-core/src/text_stats.rs": "68b4ad94efb07fc7239c0f0d89bdc5ff2ab9a7c9d358d8d28c5c711b8a5bd905",
+        "rust/crates/fastprompter-python/src/lib.rs": "9e63cce473936c129ba389838e22cbd8aba9e53d3a447fd87da71f5b6c352e95",
+        "src/fastprompter/core/native_backend.py": "fe4b3fca48b52222df4efe7bf2bfbb2ecc8ae92753471de357e401e5bec4fb86"
+      }
+    },
+    "fastprompter.core.markdown_hints": {
+      "adoption_decision": "ADOPTED with size gate (inline_mask dispatches only at len>=256; short editor blocks stay on the CPython canon by design). has_bare_marker stays Python (link_tokens gate).",
+      "benchmark_report": "rust/migration/reports/text_hints_bench.json",
+      "implementation_state": "dispatch live (markdown_inline_mask in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/markdown_hints.rs uses substring searches mirroring the canon eight-scan shape; T-1584 fixed the IMAGE bit (any ![ pair, not only the first [) after fuzz parity caught 6 mismatches in 3000 random masks; BARE fork matches canon exactly incl. orphan ://",
+      "parity_result": "cargo test markdown_hints passed; tests/test_rust_markdown_hints.py passed within the 29-test batch (layout parity python vs strict_rust across full/conceal/degraded/huge); 5000-case random fuzz vs _py_inline_mask: 0 mismatches; outputs_identical true",
+      "public_path_speedups": {
+        "inline_mask_rich_x2000": 0.991,
+        "inline_mask_lines_x20000": 1.035
+      },
+      "rejection_reason": "none; direct core is 2.7x the canon (0.462ms vs 1.270ms per 2000x2640 chars) but the public dispatch+UTF-8 copy path measures parity (0.991x) at editor cadence, hence the adopted size gate",
+      "reconsider_if": "a batch mask API over many blocks removes per-call conversion; until then the gate keeps short blocks on CPython where it wins",
+      "source_identity": "text hints bench this session (release native, median of 7); fuzz seed 1584",
+      "status": "pilot_verified",
+      "workload": "public inline_mask 0.991x rich / 1.035x plain lines (gate >=256 chars); direct core 2.7x canon",
+      "source_sha256": {
+        "src/fastprompter/core/markdown_hints.py": "93502333be070cd2fe002d77740a66dc52767ac3d69cd0c02e87ef6b313d2a04",
+        "rust/crates/fastprompter-core/src/markdown_hints.rs": "83f720aced5eeb0ae6ee6ebad1ffd9b8cfefcbf95e44c340197feb3474432183",
+        "rust/crates/fastprompter-python/src/lib.rs": "9e63cce473936c129ba389838e22cbd8aba9e53d3a447fd87da71f5b6c352e95",
+        "src/fastprompter/core/native_backend.py": "fe4b3fca48b52222df4efe7bf2bfbb2ecc8ae92753471de357e401e5bec4fb86"
+      }
+    },
+    "fastprompter.utils.path_safety": {
+      "adoption_decision": "ADOPTED (validate_component/fs_component/alloc_fs_names codec slice via native_backend: path_safety_validate_component, path_safety_fs_component, path_safety_alloc_fs_names; safe_join/is_within*/capture_resolved_root/recovery_path_owned/unique_temp_path stay Python by design \u2014 host os.path semantics, not text)",
+      "benchmark_report": "rust/migration/reports/path_safety_bench.json",
+      "implementation_state": "dispatch live via native_backend (path_safety_validate_component, path_safety_fs_component, path_safety_alloc_fs_names in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/path_safety.rs (Windows splitdrive mirrored explicitly incl. two-separator UNC and char-wise X: drive, reserved-stem scan, self-contained SHA-1 byte-identical to hashlib); unicode_compat::lower gained ASCII fast path (same output, byte scan); non-str and lone-surrogate input stays unsupported on the canon (_py_* bodies retained)",
+      "parity_result": "exact validate/fs/alloc results incl. reasons and SHA-1 digests; cargo test 116 passed workspace (path_safety SHA-1 vectors vs hashlib); tests/test_rust_path_safety_parity.py + tests/test_path_safety.py + tests/test_rust_unicode_parity_t1545.py 115 passed (shadow+strict); 8000-case hostility fuzz x4 seeds 0 mismatches after two drive-prefix fixes (two-separator UNC, separator-vs-colon precedence); outputs_identical true in bench; ruff clean; compileall OK",
+      "public_path_speedups": {
+        "validate_component_x20000": 1.277,
+        "fs_component_x20000": 1.226,
+        "alloc_fs_names_405_x200": 0.812
+      },
+      "rejection_reason": "none; alloc public path 0.812x because PyO3 Vec<String> marshaling of 405 names + per-name lower() dominates (direct core 161.8ms vs canon 179.3ms per 200x405 \u2248 parity); validate/fs direct cores are 5.1x/2.0x canon",
+      "reconsider_if": "alloc_fs_names gets a batched native entry that takes ownership once and returns components without per-call dispatch, or the Unicode lower() map lookup is replaced by a direct-index table for the BMP range. Until then the codec wins where it is called per-name (rename validation, bundle naming) and ties on bulk category allocation at startup",
+      "source_identity": "path_safety bench this session (release native, median of 7; 23-name corpus x1000 + 405-name alloc set x200); fuzz seeds 1585/7/99/4242",
+      "status": "pilot_verified",
+      "workload": "public validate 1.277x, fs_component 1.226x, alloc 0.812x (405 names); direct validate 41.1ms vs 8.1ms, fs 97.2ms vs 49.7ms, alloc 179.3ms vs 161.8ms per 200x405",
+      "source_sha256": {
+        "src/fastprompter/utils/path_safety.py": "9fd7559a2b7f6cce62c3b345f5a2e8635a4b0d626c5471a3510a992633520775",
+        "rust/crates/fastprompter-core/src/path_safety.rs": "02e9fd4a04e57e0ebe6e4450f5d006cce52561c3c5d184032091777011714f98",
+        "rust/crates/fastprompter-python/src/lib.rs": "a12c6289a7b468d66ffac2b1ae86a9f3fe3d8da7102e7d06980418b1863f3bd4",
+        "src/fastprompter/core/native_backend.py": "95b0beaf3f26814e5524c5a623ef30aeb57c462854631e47b2cbd044402066c9",
+        "rust/crates/fastprompter-core/src/unicode_compat.rs": "809184101d1dbb295f3f40fd1529acbae2390b19d4b56600f45cfa090814ec06",
+        "rust/crates/fastprompter-core/src/lib.rs": "30cdba10d0e8be6890748480a0fcf802f0fccd0eb9a4d7dfb549b9c047d6240d"
+      }
+    },
+    "fastprompter.core.silo_export": {
+      "adoption_decision": "ADOPTED (title_from/drag_stem pure text slice via native_backend: silo_export_title_from, silo_export_drag_stem; drag_filename timestamp formatting, scratch_dir/_prune/write_drag_file stay Python \u2014 datetime + filesystem)",
+      "benchmark_report": "rust/migration/reports/silo_export_bench.json",
+      "implementation_state": "dispatch live via native_backend (silo_export_drag_stem, silo_export_title_from in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/silo_export.rs (hand-scanned _MARKERS repeated group, exact py3.12 splitlines break set, strip(\" ._\") stem set); _py_title_from/_py_drag_stem canon retained; lone-surrogate text unsupported on canon",
+      "parity_result": "exact title/stem/filename results; cargo test 118 passed workspace (silo_export 2); tests/test_rust_silo_export_parity.py + tests/test_silo_export.py 19 passed (shadow+strict); 6000-case hostility fuzz x3 seeds 0 mismatches after strip-set fix (trailing illegal char produces _ which strip(\" ._\") removes); outputs_identical true in bench; ruff clean; compileall OK",
+      "public_path_speedups": {
+        "drag_filename_x5000": 1.48,
+        "title_from_x5000": 1.432
+      },
+      "rejection_reason": "none",
+      "reconsider_if": "n/a",
+      "source_identity": "silo_export bench this session (release native, median of 7; 100 synthetic texts x50); fuzz seeds 1586/7/99",
+      "status": "pilot_verified",
+      "workload": "public drag_filename 1.48x, title_from 1.432x; direct stem 22.379ms vs 13.068ms, title 17.486ms vs 8.431ms per 5000",
+      "source_sha256": {
+        "src/fastprompter/core/silo_export.py": "126c3b706fc2cab3e46a90e6be6e277a51a6ae85308fc38ee4698e666dbff264",
+        "rust/crates/fastprompter-core/src/silo_export.rs": "4a4bdb586aa0a4d5c532122fed1ad57c9f47383d4e296f1f407e337f28d27285",
+        "rust/crates/fastprompter-python/src/lib.rs": "d702e1f522beb08b14347aa5e69bcc906a494ddbfc9d4796c3331c3a52f18cf6",
+        "src/fastprompter/core/native_backend.py": "72e3ad9aaecc4dfb4129f00e287a87ad996e02bfaf7e186a6e75d1ff89777886",
+        "rust/crates/fastprompter-core/src/lib.rs": "e0f7647963f097983b245578df1ea426292cbfdd489827541f33b5c24a8a5267"
       }
     }
   },

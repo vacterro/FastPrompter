@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.utils.path_safety",
+  "corpus": {
+    "names": 23,
+    "big_set": 405
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.validate_component_x20000": 59.243,
+      "public.fs_component_x20000": 116.51,
+      "public.alloc_fs_names_405_x200": 139.123
+    },
+    "rust": {
+      "public.validate_component_x20000": 46.378,
+      "public.fs_component_x20000": 95.025,
+      "public.alloc_fs_names_405_x200": 171.364
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.validate_component_x20000": 41.078,
+    "direct_native.validate_component_x20000": 8.11,
+    "direct_python.fs_component_x20000": 97.221,
+    "direct_native.fs_component_x20000": 49.68,
+    "direct_python.alloc_fs_names_405_x200": 179.274,
+    "direct_native.alloc_fs_names_405_x200": 161.82
+  },
+  "public_speedup_rust_vs_python": {
+    "validate_component_x20000": 1.277,
+    "fs_component_x20000": 1.226,
+    "alloc_fs_names_405_x200": 0.812
+  },
+  "outputs_identical": true
+}
