@@ -51,6 +51,10 @@ const UNITS: &[(&[&str], f64)] = &[
     (&["seconds", "second", "secs", "sec", "s", "\u{0441}\u{0435}\u{043a}\u{0443}\u{043d}\u{0434}", "\u{0441}\u{0435}\u{043a}", "\u{0441}"], 1.0),
 ];
 
+pub fn is_py_space_pub(c: char) -> bool {
+    is_py_space(c)
+}
+
 fn is_py_space(c: char) -> bool {
     matches!(c, '\t'..='\r' | '\u{1c}'..=' ') || (c > '\u{7f}' && uc::is_space(c))
 }
@@ -74,6 +78,10 @@ fn is_letter(c: char) -> bool {
 /// Nd digit value (0-9 within its block), or None. Blocks are ranges
 /// of exactly 10 starting at a multiple-of-10 codepoint in the table
 /// generated from Unicode 15.0.0 Nd categories.
+pub fn digit_value_pub(c: char) -> Option<u32> {
+    digit_value(c)
+}
+
 fn digit_value(c: char) -> Option<u32> {
     let cp = c as u32;
     // ASCII fast path.

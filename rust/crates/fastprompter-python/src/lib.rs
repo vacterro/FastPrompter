@@ -756,6 +756,37 @@ fn duration_format_remaining(seconds: f64, short: bool, minutes: bool) -> String
 }
 
 #[pyfunction]
+fn voice_store_parse_thresholds(
+    rows: Vec<(i64, Option<String>, Option<i64>, Option<f64>)>,
+    scalar_text: Option<String>,
+) -> Option<Vec<i64>> {
+    use fastprompter_core::voice_store::{Elem, ParseOutcome};
+    if let Some(text) = scalar_text {
+        return match fastprompter_core::voice_store::parse_thresholds_text(&text) {
+            ParseOutcome::Values(v) => Some(v),
+            ParseOutcome::Overflow => None,
+        };
+    }
+    let elems: Vec<(Elem, Option<&str>)> = rows
+        .iter()
+        .map(|row| {
+            let kind = match row.0 {
+                0 => Elem::Bool,
+                1 => Elem::Int(row.2.unwrap_or(0)),
+                2 => Elem::Float(row.3.unwrap_or(f64::NAN)),
+                3 => Elem::Text,
+                _ => Elem::Other,
+            };
+            (kind, row.1.as_deref())
+        })
+        .collect();
+    match fastprompter_core::voice_store::parse_thresholds_elems(&elems) {
+        ParseOutcome::Values(v) => Some(v),
+        ParseOutcome::Overflow => None,
+    }
+}
+
+#[pyfunction]
 fn topbar_defaults() -> (
     (i64, i64, i64),
     Vec<(String, String, String, String, String, i64, Option<(String, String, String, String)>)>,
@@ -982,6 +1013,7 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(duration_format_remaining, module)?)?;
     module.add_function(wrap_pyfunction!(limits_scan, module)?)?;
     module.add_function(wrap_pyfunction!(topbar_defaults, module)?)?;
+    module.add_function(wrap_pyfunction!(voice_store_parse_thresholds, module)?)?;
     module.add_function(wrap_pyfunction!(topbar_range_for_width, module)?)?;
     module.add_function(wrap_pyfunction!(topbar_heal_breakpoints, module)?)?;
     module.add_function(wrap_pyfunction!(topbar_heal_row, module)?)?;

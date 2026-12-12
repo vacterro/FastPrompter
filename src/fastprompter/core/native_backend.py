@@ -142,6 +142,7 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "topbar_heal_breakpoints",
     "topbar_heal_row",
     "topbar_requested",
+    "voice_store_parse_thresholds",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as

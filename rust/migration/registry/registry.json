@@ -1849,6 +1849,29 @@
         "src/fastprompter/core/native_backend.py": "270ac2fc325a396898c5bba9733cdf72350abe3686afc5061d6b9f7a20517229",
         "rust/crates/fastprompter-core/src/lib.rs": "a402510a4c98f91793c9c4f55f699aede142c6384486e629e6804dde41fe8a08"
       }
+    },
+    "fastprompter.core.voice_store": {
+      "adoption_decision": "ADOPTED (parse_thresholds pure slice via native_backend: voice_store_parse_thresholds; SQLite VoiceStore, pack roots/scans and DEFAULTS stay Python \u2014 storage/filesystem). Public text path 2.607x, list path 1.178x",
+      "benchmark_report": "rust/migration/reports/voice_store_bench.json",
+      "implementation_state": "dispatch live via native_backend (voice_store_parse_thresholds in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/voice_store.rs (Nd/underscore/sign int() mirror, known-set {3600,1800,900,600,300}, dedupe+descending sort; inf element -> Overflow sentinel reproduced as canon OverflowError); duration.rs digit/space helpers exposed pub; _py_parse_thresholds canon retained; bytes/bytearray elements classify as text (int(b\"300\")==300 probed); surrogate/out-of-i64 unsupported in strict",
+      "parity_result": "exact results incl. exception shapes; cargo test 129 passed workspace (voice_store 1); tests/test_rust_voice_store_parity.py + tests/test_voice_runtime.py 29 passed (shadow+strict); 4000-case fuzz 0 mismatches after bytes-element fix; outputs_identical true in bench; ruff clean; compileall OK",
+      "public_path_speedups": {
+        "parse_text_x20000": 2.607,
+        "parse_list_x20000": 1.178
+      },
+      "rejection_reason": "none",
+      "reconsider_if": "n/a",
+      "source_identity": "voice bench this session (release native, median of 7; 5 texts x4000 + 3 lists x6666); fuzz seed 1592",
+      "status": "pilot_verified",
+      "workload": "public parse text 2.607x, list 1.178x; direct elems 21.668ms per 20000, scalar 200-elem text 195.47ms",
+      "source_sha256": {
+        "src/fastprompter/core/voice_store.py": "1f5271146ba0d9c489b27dc7e0b2a5b3d9ea07cab35797ae26aa2337d03c2b52",
+        "rust/crates/fastprompter-core/src/voice_store.rs": "84dbf3d6dd2afee033587eaab5c44cc29eae5d14887eda996de9a462eb21a169",
+        "rust/crates/fastprompter-python/src/lib.rs": "c3281dfb8d6fcb7e8b50829eac98cf348976cd8953f307b556704a7e495e7be9",
+        "src/fastprompter/core/native_backend.py": "9a8a5d3a75248b781f925de1552a7b717fdea9e9a0788ec9b290ae3a1a78e2ff",
+        "rust/crates/fastprompter-core/src/duration.rs": "a42acd2169b0d72d4951ace781a67abb7c6795aee8a7d48de9cd94c03b910b99",
+        "rust/crates/fastprompter-core/src/lib.rs": "a2a5769bee9de55591591b12a91682d9e6920b84e1fd323f0797708aa05ca790"
+      }
     }
   },
   "generated_from": "static AST inventory; no product import or run",

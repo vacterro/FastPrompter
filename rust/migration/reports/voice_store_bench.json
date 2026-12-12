@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.voice_store",
+  "corpus": {
+    "texts": 5,
+    "lists": 3
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.parse_text_x20000": 368.012,
+      "public.parse_list_x20000": 817.875
+    },
+    "rust": {
+      "public.parse_text_x20000": 141.177,
+      "public.parse_list_x20000": 694.204
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.parse_text_x20000": 275.62,
+    "direct_native.parse_elems_x20000": 21.668,
+    "direct_native.parse_scalar_x20000": 195.47
+  },
+  "public_speedup_rust_vs_python": {
+    "parse_text_x20000": 2.607,
+    "parse_list_x20000": 1.178
+  },
+  "outputs_identical": true
+}
