@@ -204,7 +204,7 @@ def _allowed_category(rel: str, manifest_keys: set[str]) -> str | None:
         if rel.startswith(PRESETS_REL + "/") and suffix == ".md":
             return "preset"
         sound_prefix = SOUNDS_REL.as_posix() + "/"
-        if rel.startswith(sound_prefix) and suffix == ".wav":
+        if rel.startswith(sound_prefix) and suffix in AUDIO_SUFFIXES:
             sound_rel = rel[len(sound_prefix):]
             if comparison_key(sound_rel) in manifest_keys:
                 return "sound"
