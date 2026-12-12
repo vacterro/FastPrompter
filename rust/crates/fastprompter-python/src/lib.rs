@@ -738,6 +738,24 @@ fn shortcut_display_value(value: &str) -> String {
 }
 
 #[pyfunction]
+fn duration_parse_duration_secs(text: &str) -> Option<i64> {
+    fastprompter_core::duration::parse_duration_secs(text)
+}
+
+#[pyfunction]
+fn duration_parse_when_parts(
+    text: &str,
+    now: (i64, i64, i64, i64, i64, i64),
+) -> Option<(i64, i64, i64, i64, i64, i64)> {
+    fastprompter_core::duration::parse_when_parts(text, now)
+}
+
+#[pyfunction]
+fn duration_format_remaining(seconds: f64, short: bool, minutes: bool) -> String {
+    fastprompter_core::duration::format_remaining_text(seconds, short, minutes)
+}
+
+#[pyfunction]
 fn path_safety_alloc_fs_names(
     names: Vec<String>,
     fallback: &str,
@@ -811,6 +829,9 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(silo_presets_label_for, module)?)?;
     module.add_function(wrap_pyfunction!(shortcut_display_tooltip, module)?)?;
     module.add_function(wrap_pyfunction!(shortcut_display_value, module)?)?;
+    module.add_function(wrap_pyfunction!(duration_parse_duration_secs, module)?)?;
+    module.add_function(wrap_pyfunction!(duration_parse_when_parts, module)?)?;
+    module.add_function(wrap_pyfunction!(duration_format_remaining, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;

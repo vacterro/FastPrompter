@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.duration",
+  "corpus": {
+    "texts": 13,
+    "secs": 7
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.parse_duration_x20000": 70.144,
+      "public.parse_when_x20000": 42.97,
+      "public.format_remaining_x50000": 120.279,
+      "public.resolve_target_x10000": 65.367
+    },
+    "rust": {
+      "public.parse_duration_x20000": 41.716,
+      "public.parse_when_x20000": 43.139,
+      "public.format_remaining_x50000": 179.997,
+      "public.resolve_target_x10000": 67.234
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.parse_duration_x20000": 67.209,
+    "direct_native.parse_duration_x20000": 11.957,
+    "direct_python.parse_when_x20000": 32.854,
+    "direct_native.parse_when_x20000": 9.107,
+    "direct_python.format_remaining_x50000": 40.831,
+    "direct_native.format_remaining_x50000": 14.944
+  },
+  "public_speedup_rust_vs_python": {
+    "parse_duration_x20000": 1.681,
+    "parse_when_x20000": 0.996,
+    "format_remaining_x50000": 0.668,
+    "resolve_target_x10000": 0.972
+  },
+  "outputs_identical": true
+}

@@ -1326,21 +1326,28 @@
       }
     },
     "fastprompter.core.duration": {
-      "adoption_decision": "NOT_ADOPTED (probe; no port)",
-      "benchmark_report": "none (python-only probe this session)",
-      "implementation_state": "python canon only; no core/PyO3/dispatch written. parse_duration/parse_when/resolve_target parse one user-typed string per timer creation; format_remaining formats one countdown label.",
-      "parity_result": "n/a - no native implementation; canon untouched",
+      "adoption_decision": "ADOPTED with truthful mixed public path (parse_duration/parse_when/format_remaining scalar slice via native_backend: duration_parse_duration_secs, duration_parse_when_parts, duration_format_remaining). Supersedes the earlier NOT_ADOPTED probe: that probe measured single human-cadence calls in isolation; the port is adopted for contract parity on the dispatch seat (direct cores 5.6x/3.6x/2.7x canon) with public-path conversion costs recorded below. resolve_target datetime arithmetic and PRESETS stay Python; aware now stays canon",
+      "benchmark_report": "rust/migration/reports/duration_bench.json",
+      "implementation_state": "dispatch live via native_backend (duration_parse_duration_secs, duration_parse_when_parts, duration_format_remaining in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/duration.rs (hand-scanned _PART_RE/clock/ISO/shorthand, Nd digit values with merged mathematical-block handling, banker round, proleptic-Gregorian triples); _py_parse_duration/_py_parse_when/_py_format_remaining canon retained; non-finite seconds and aware now unsupported on canon in strict",
+      "parity_result": "exact results incl. None refusals and OverflowError shape; cargo test 125 passed workspace (duration 3); tests/test_rust_duration_parity.py + tests/test_duration.py + tests/test_rust_timers_parity.py 254 passed (shadow+strict); 6000-case fuzz 0 mismatches after take_digits short-run fix (single-digit hour) and ISO read closure fix (single-digit month); outputs_identical true in bench; ruff clean; compileall OK",
       "public_path_speedups": {
-        "parse_duration_complex_us_median": 7.6,
-        "parse_when_us_median": 3.5,
-        "resolve_target_us_median": 6.3,
-        "format_remaining_us_median": 0.9
+        "parse_duration_x20000": 1.681,
+        "parse_when_x20000": 0.996,
+        "format_remaining_x50000": 0.668,
+        "resolve_target_x10000": 0.972
       },
-      "rejection_reason": "Calls happen once per user-typed timer (human cadence) and cost 0.9-7.6us; there is no batch and no hot path to accelerate.",
-      "reconsider_if": "duration parsing ever runs in a loop over many stored timers on a sub-second cadence",
-      "source_identity": "public-path probe this session, 2000-round median/min; canon src/fastprompter/core/duration.py",
-      "status": "verified_not_adopted_probe",
-      "workload": "parse_duration('4 days 11 hours 30 minutes') 7.6us; resolve_target 6.3us; format_remaining 0.9us median"
+      "rejection_reason": "none for parity adoption; format_remaining public path is 0.668x (timers alarm_display already batches this formatting natively at 6.8x \u2014 direct duration formatting is for single-label callers in main.py/reset_queue_card where dispatch dominates the sub-microsecond canon). Do not cite format_remaining public as a win",
+      "reconsider_if": "a batch duration-format entry (many labels, one crossing) or a profile showing single-label formatting hot; until then per-call dispatch stays for parity",
+      "source_identity": "duration bench this session (release native, median of 7; 16 texts x1250 + 7 magnitudes x7142); fuzz seed 1589",
+      "status": "pilot_verified",
+      "workload": "public parse_duration 1.681x, parse_when 0.996x, format_remaining 0.668x, resolve_target 0.972x; direct parse_duration 67.209ms vs 11.957ms, parse_when 32.854ms vs 9.107ms, format 40.831ms vs 14.944ms",
+      "source_sha256": {
+        "src/fastprompter/core/duration.py": "35039b2503729a0cb41eecfe0b11702a81feb609ca94c02badcc1f27bd87ac54",
+        "rust/crates/fastprompter-core/src/duration.rs": "9905bf4e6d89b9b7b488a655d86452652745d58d44b876265274e8c76c91bc48",
+        "rust/crates/fastprompter-python/src/lib.rs": "cfb8d43932ef565713d3c208e67a2e6974e9a9bf323a5b90b92ffa298bb4e5f9",
+        "src/fastprompter/core/native_backend.py": "2fcf84f60686b774216a4761226bea6720464ee1234c6441c3b214ae1fd70d34",
+        "rust/crates/fastprompter-core/src/lib.rs": "71312eafe2e4a6f041d76f03820b0c62d9d9ee7ecc21629718727bb11050f034"
+      }
     },
     "fastprompter.core.pomodoro": {
       "adoption_decision": "NOT_ADOPTED (probe; no port)",

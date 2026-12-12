@@ -133,6 +133,9 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "silo_presets_label_for",
     "shortcut_display_tooltip",
     "shortcut_display_value",
+    "duration_parse_duration_secs",
+    "duration_parse_when_parts",
+    "duration_format_remaining",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as
