@@ -543,6 +543,10 @@ class SoundSettingsDialog(QDialog):
         self._icon_items: dict[Any, Any] = {}
         # Register for the theme-change repaint hook; cleared on close below.
         type(self)._LAST_INSTANCE = self
+        try:
+            self.destroyed.connect(lambda *_: self._clear_last_instance())
+        except Exception:
+            pass
 
         self.setWindowTitle(tr("Sound Settings", self.lang))
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -936,6 +940,17 @@ class SoundSettingsDialog(QDialog):
             self._timings["first_show"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)
 
+    def _clear_last_instance(self):
+        try:
+            if type(self)._LAST_INSTANCE is self:
+                type(self)._LAST_INSTANCE = None
+        except Exception:
+            pass
+
+    def closeEvent(self, event):  # noqa: N802 - Qt naming
+        self._clear_last_instance()
+        super().closeEvent(event)
+
     def done(self, result):  # noqa: D102 - QDialog override
         """Stop the poll, then clear the theme-repaint hook registration.
 
@@ -949,11 +964,7 @@ class SoundSettingsDialog(QDialog):
                 poll.stop()
             except RuntimeError:
                 pass
-        try:
-            if type(self)._LAST_INSTANCE is self:
-                type(self)._LAST_INSTANCE = None
-        except RuntimeError:
-            pass
+        self._clear_last_instance()
         super().done(result)
 
     def reload_after_preset(self):

@@ -29,6 +29,8 @@ import re
 from bisect import bisect_left
 from dataclasses import dataclass
 
+from fastprompter.core import native_backend
+from fastprompter.core.markdown_hints import has_bare_marker
 from fastprompter.core.markdown_refs import find_markdown_refs
 
 #: Sort sentinels for the interval query below (outside any real offset).
@@ -181,16 +183,24 @@ def _trim_url(raw: str) -> str:
     """Drop the punctuation that ends a sentence instead of the URL.
 
     Balanced parentheses stay (Wikipedia style titles need them); an
-    unbalanced trailing ``)`` is prose.
+    unbalanced trailing ``)`` is prose. Counts are computed once and
+    decremented while trimming, so a long malformed URL is linear instead of
+    recounting the remaining suffix per removed bracket (T-1555 D1).
     """
-    value = raw
-    while value and value[-1] in _TRAILING_PUNCT:
-        value = value[:-1]
-    while value.endswith(")") and value.count(")") > value.count("("):
-        value = value[:-1]
-    while value.endswith("]") and value.count("]") > value.count("["):
-        value = value[:-1]
-    return value
+    end = len(raw)
+    while end and raw[end - 1] in _TRAILING_PUNCT:
+        end -= 1
+    opens = raw.count("(", 0, end)
+    closes = raw.count(")", 0, end)
+    while end and raw[end - 1] == ")" and closes > opens:
+        closes -= 1
+        end -= 1
+    opens = raw.count("[", 0, end)
+    closes = raw.count("]", 0, end)
+    while end and raw[end - 1] == "]" and closes > opens:
+        closes -= 1
+        end -= 1
+    return raw[:end]
 
 
 def _markdown_label(text: str, start: int, end: int) -> str:
@@ -201,22 +211,72 @@ def _markdown_label(text: str, start: int, end: int) -> str:
     return text[start + 1:close]
 
 
+def _native_text_reason(text, in_code) -> str | None:
+    """Classify a call the native tokenizer cannot represent, explicitly.
+
+    Besides non-text input, PyO3 cannot pass a Python lone-surrogate string as
+    a Rust ``str`` and cannot treat a non-bool ``in_code`` as a bool. Such a
+    call is an unsupported input, never a native execution.
+    """
+    if not isinstance(text, str):
+        return "link_tokens.text"
+    if type(in_code) is not bool:
+        return "link_tokens.in_code"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "link_tokens.lone_surrogate"
+    return None
+
+
+def _tokens_from_spans(spans) -> list[LinkToken]:
+    tokens: list[LinkToken] = []
+    for (kind, label, destination, start, end, target_start, target_end,
+         action, normalized) in spans:
+        tokens.append(LinkToken(
+            kind=kind,
+            label=label,
+            destination=destination,
+            span=(start, end),
+            target_span=(target_start, target_end),
+            action=action,
+            normalized=normalized,
+        ))
+    return tokens
+
+
 def tokenize_block(text: str, *, in_code: bool = False) -> list[LinkToken]:
     """Every link token in one block of source text.
 
     ``in_code`` says the block sits inside a fenced code region; such a
     block yields nothing at all.  Tokens never overlap: a destination that
-    belongs to a Markdown link is never also reported as a bare URL.
+    belongs to a Markdown link is never also reported as a bare URL.  The
+    Python scanner is canonical; the optional native tokenizer returns the
+    same records in one batch (T-1554).
     """
+    return native_backend.dispatch(
+        "link_tokens.tokenize_block",
+        lambda: _py_tokenize_block(text, in_code=in_code),
+        lambda native: _tokens_from_spans(
+            native.link_tokens_tokenize_block(text, in_code)),
+        unsupported_probe=lambda: _native_text_reason(text, in_code),
+    )
+
+
+def _py_tokenize_block(text: str, *, in_code: bool = False) -> list[LinkToken]:
+    """Canonical Python tokenizer (parity reference and rollback)."""
     if in_code or not text:
+        return []
+    bare = has_bare_marker(text)
+    if not bare and "[" not in text:
         return []
 
     tokens: list[LinkToken] = []
     claimed: list[tuple[int, int]] = []
-    code_spans = _inline_code_spans(text)
+    code_spans = _inline_code_spans(text) if "`" in text else []
 
     # 1. Markdown links and images.
-    for ref in find_markdown_refs(text):
+    for ref in find_markdown_refs(text) if "](" in text else ():
         start, end = ref.link_span
         if _overlaps(code_spans, start, end):
             continue
@@ -237,7 +297,8 @@ def tokenize_block(text: str, *, in_code: bool = False) -> list[LinkToken]:
         _claim(claimed, start, end)
 
     # 2. BBCode [url=...]label[/url] and [url]destination[/url].
-    for match in _BBCODE_URL_RE.finditer(text):
+    bbcode = "[/" in text
+    for match in _BBCODE_URL_RE.finditer(text) if bbcode else ():
         start, end = match.span()
         if _overlaps(code_spans, start, end):
             continue
@@ -253,7 +314,7 @@ def tokenize_block(text: str, *, in_code: bool = False) -> list[LinkToken]:
             normalized=normalized,
         ))
         _claim(claimed, start, end)
-    for match in _BBCODE_URL_BARE_RE.finditer(text):
+    for match in _BBCODE_URL_BARE_RE.finditer(text) if bbcode else ():
         start, end = match.span()
         if _overlaps(code_spans, start, end):
             continue
@@ -271,7 +332,7 @@ def tokenize_block(text: str, *, in_code: bool = False) -> list[LinkToken]:
         _claim(claimed, start, end)
 
     # 3. Bare URLs anywhere else in the block.
-    for match in _BARE_URL_RE.finditer(text):
+    for match in _BARE_URL_RE.finditer(text) if bare else ():
         start = match.start()
         raw = _trim_url(match.group(0))
         if not raw:

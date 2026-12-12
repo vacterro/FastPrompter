@@ -19,6 +19,23 @@ class SearchMixin:
         self.text_area, self.btn_replace, self.btn_replace_all
     """
 
+    def _search_editor(self):
+        """Editor find/replace operates on — the ACTIVE pane's view.
+
+        A workspace window exposes `_command_editor`, which resolves the
+        focused pane at fire time. Standalone mixin users fall back to
+        the legacy `text_area`.
+        """
+        resolver = getattr(self, "_command_editor", None)
+        if resolver is not None:
+            try:
+                editor = resolver()
+                if editor is not None:
+                    return editor
+            except Exception:
+                pass
+        return self.text_area
+
     def show_find(self):
         """Show the find search bar."""
         if hasattr(self, "play_sound"):
@@ -78,22 +95,24 @@ class SearchMixin:
         options = QTextDocument.FindFlag(0)
         if backward:
             options |= QTextDocument.FindFlag.FindBackward
+        editor = self._search_editor()
 
-        found = self.text_area.find(text, options)
+        found = editor.find(text, options)
 
         if not found:
-            doc = self.text_area.document()
+            doc = editor.document()
             search_cursor = QTextCursor(doc)
             search_cursor.movePosition(
                 QTextCursor.MoveOperation.End if backward else QTextCursor.MoveOperation.Start
             )
             found_cursor = doc.find(text, search_cursor, options)
             if not found_cursor.isNull():
-                self.text_area.setTextCursor(found_cursor)
+                editor.setTextCursor(found_cursor)
 
     def replace_text(self):
         """Replace the current selection with replace text, then find next."""
-        cursor = self.text_area.textCursor()
+        editor = self._search_editor()
+        cursor = editor.textCursor()
         if cursor.hasSelection() and cursor.selectedText().replace('\u2029', '\n') == self.search_input.text():
             cursor.insertText(self.replace_input.text())
         self.find_next()
@@ -111,8 +130,9 @@ class SearchMixin:
         if not search_str:
             return
         replace_str = self.replace_input.text()
-        doc = self.text_area.document()
-        edit_cursor = self.text_area.textCursor()
+        editor = self._search_editor()
+        doc = editor.document()
+        edit_cursor = editor.textCursor()
         edit_cursor.beginEditBlock()
         count = 0
         find_cur = QTextCursor(doc)

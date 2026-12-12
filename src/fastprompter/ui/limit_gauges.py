@@ -68,7 +68,9 @@ from fastprompter.core.usage_limits.model import (
     UsageWindow,
     base_key,
     display_windows,
+    finite_number,
     format_offer_expiry,
+    format_window_amount,
     manual_reset_count,
     reserve_advice,
     reset_offer_rows,
@@ -102,6 +104,7 @@ _PROVIDER_LABEL = {
     "zcode": "ZCode",
     "commandcode": "CommandCode",
     "opencode-go": "OpenCode Go",
+    "mistral_vibe_code": "Mistral Vibe Code",
 }
 
 # Bars per account cluster — see LimitGauges.MIN_BARS/MAX_BARS.
@@ -587,6 +590,17 @@ class LimitGauges(QWidget):
 
     def _status_width(self, accounts=None, snap=None) -> int:
         return self.STATUS_W if self._status_marker(accounts, snap) else 0
+
+    def _layout_budget(self, width: int, x: int) -> int:
+        """Pixels the cluster row may use, left of the ★ badge.
+
+        The badge is painted inside this same widget at its right edge, so the
+        fit check has to pay for it. Fitting against the full width drew the
+        last cluster and its bars under the star whenever an account held a
+        reset offer. ``_update_width`` already reserves the badge, which is why
+        the widget was the right size and only the paint budget was wrong.
+        """
+        return max(0, width - x - self.PAD - self._reset_badge_width())
 
     def _bars_for(self, account) -> int:
         """Marks this ONE account actually draws.
@@ -1206,18 +1220,16 @@ class LimitGauges(QWidget):
                     rem = b.remaining_percent
                     col = _color_for(rem, s.status)
                     bar_html = _render_bar(rem, col)
-                    unit = getattr(b, "unit", "") or ""
-                    rem_amount = getattr(b, "remaining_amount", None)
-                    limit_amount = getattr(b, "limit_amount", None)
-                    if unit and isinstance(rem_amount, (int, float)) \
-                            and isinstance(limit_amount, (int, float)):
+                    amount = format_window_amount(b)
+                    rem_f = finite_number(rem)
+                    if amount is not None:
                         # AMOUNT window: the vendor's exact numbers, never a
                         # naked percent of an abstract budget.
-                        pct_str = (f"{int(round(rem_amount))}/"
-                                   f"{int(round(limit_amount))} {unit}")
+                        pct_str = amount
+                    elif rem_f is not None:
+                        pct_str = f"{int(round(rem_f))}%"
                     else:
-                        pct_str = (f"{int(round(rem))}%"
-                                   if isinstance(rem, (int, float)) else "--")
+                        pct_str = "--"
                     reset_str = _reset_snippet(b)
 
                     parts.append(
@@ -1311,7 +1323,8 @@ class LimitGauges(QWidget):
                 "border-top:1px dotted #3e382b; padding-top:3px;'>"
                 + tr("Hidden: {names}").format(names=h_names) + "</div>")
 
-        content_w = max(0, self.width() - self.PAD * 2 - self._status_width(accounts, snap))
+        content_w = self._layout_budget(
+            self.width(), self.PAD + self._status_width(accounts, snap))
         _labels, _per_cluster, count_fit = self._fit_layout(content_w, accounts)
         if count_fit < len(accounts):
             parts.append(
@@ -1356,7 +1369,7 @@ class LimitGauges(QWidget):
                     self._paint_all_filtered(p, x, 2, bar_h, pal)
                 self._paint_reset_badge(p, pal)
                 return
-            avail_w = max(0, w - x - self.PAD)
+            avail_w = self._layout_budget(w, x)
             show_labels, _per_cluster, n_fit = self._fit_layout(
                 avail_w, accounts)
             # Same plan the fit check measured. Recomputing it over a SLICE of

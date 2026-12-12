@@ -240,6 +240,7 @@ DEFAULT_PROFILE = {
     "pie_menu_hotkey_alt": 'Shift+F15',
     "portable_backup_enabled": 'True',
     "preview_mode": 'Live Preview',
+    "preview_syntax": 'Auto',
     "productivity_timer": {   'break_seconds': 930,
         'break_sound': 'file:newday.wav',
         'breaks_enabled': True,
@@ -255,6 +256,8 @@ DEFAULT_PROFILE = {
     "project_sync_map_all": {},
     "quote_italic": 'True',
     "saved_sidebar_size": '258',
+    "sidebar_collapsed": 'False',
+    "sidebar_last_expanded_width": 258,
     "saved_sound_mappings": {   'button_click': 'cs_style/buttonclick.wav',
         'button_release': 'cs_style/buttonclickrelease.wav',
         'click': 'tick_on.wav',
@@ -288,6 +291,15 @@ DEFAULT_PROFILE = {
     "silo_remember_scroll": 'True',
     "silo_remember_scroll_migrated": 'True',
     "table_default_layout": '{"version": 1, "columns": 7, "visible_rows": 10, "col_widths": [100, 100, 100, 100, 100, 100, 100], "row_heights": [30, 30, 30, 30, 30, 30, 30, 30, 30, 30], "manual_cols": [], "manual_rows": [], "word_wrap": false}',
+    # T-1466 Duo/Quadro multi-pane workspace. Legacy profiles migrate to
+    # Single mode: normalize_layout() falls back to these defaults and the
+    # editor behaves exactly as before.
+    "workspace_enabled": 'True',
+    "workspace_duo_vertical": 'False',
+    "workspace_auto_expand": 'True',
+    "workspace_layout_v1": '{"schema_version": 1, "mode": "single", "active_pane": 1, "vertical_duo_default": false, "assignments": {}, "ratios": {}}',
+    "workspace_pending_conflicts": '{}',
+    "hk_workspace_mode": 'Shift+Alt+Q',
     "silo_tabs_mode": 'sidebar',
     "silo_ticks_enabled": 'True',
     "snippet_0_hotkey": 'Ctrl+Shift+Numpad1',

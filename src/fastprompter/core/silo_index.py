@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from fastprompter.core import native_backend
 from fastprompter.core.markdown_refs import find_markdown_refs
 
 INDEX_SCHEMA_VERSION = 4
@@ -28,7 +29,7 @@ _BOLD_ITALIC_RE = re.compile(r"(\*{1,3}|_{1,3})([^\*\n]+?)\1")
 _INLINE_CODE_RE = re.compile(r"`+([^`\n]+?)`+")
 
 
-def extract_plain_text(text: str) -> str:
+def _py_extract_plain_text(text: str) -> str:
     """Extract clean, deterministic plain text projection of a requirement block.
 
     Removes top-level bullets, ordered-list prefixes, image tokens, bold/italic markers,
@@ -45,6 +46,28 @@ def extract_plain_text(text: str) -> str:
         cur_line = _INLINE_CODE_RE.sub(r"\1", cur_line)
         cleaned_lines.append(cur_line)
     return " ".join(" ".join(cleaned_lines).split())
+
+
+def _native_silo_index_text_reason(text) -> str | None:
+    """Native eligibility for one text input, classified explicitly."""
+    if type(text) is not str:
+        return "silo_index.text"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "silo_index.lone_surrogate"
+    return None
+
+
+def extract_plain_text(text: str) -> str:
+    """Deterministic plain text projection; Python is canonical, the
+    optional native pipeline replays the same regex chain in one crossing."""
+    return native_backend.dispatch(
+        "silo_index.extract_plain_text",
+        lambda: _py_extract_plain_text(text),
+        lambda native: native.silo_index_extract_plain_text(text),
+        unsupported_probe=lambda: _native_silo_index_text_reason(text),
+    )
 
 # Separator lines (thematic breaks / horizontal rules: ---, ***, ___, - - -, * * *, _ _ _)
 _SEPARATOR_RE = re.compile(
@@ -78,12 +101,22 @@ _ABSOLUTE_PATH_LEAK_RE = re.compile(
 _REMOTE_URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+", re.IGNORECASE)
 
 
-def contains_absolute_local_path(text: str) -> bool:
+def _py_contains_absolute_local_path(text: str) -> bool:
     """Check if text leaks absolute local paths, safely ignoring remote URLs."""
     if not text:
         return False
     masked = _REMOTE_URL_RE.sub("", text)
     return bool(_ABSOLUTE_PATH_LEAK_RE.search(masked))
+
+
+def contains_absolute_local_path(text: str) -> bool:
+    """Leak check; Python is canonical, native replays it in one crossing."""
+    return native_backend.dispatch(
+        "silo_index.contains_absolute_local_path",
+        lambda: _py_contains_absolute_local_path(text),
+        lambda native: native.silo_index_contains_absolute_local_path(text),
+        unsupported_probe=lambda: _native_silo_index_text_reason(text),
+    )
 
 
 
@@ -205,7 +238,7 @@ class SiloIndex:
         return json.dumps(self.to_dict(), indent=2, ensure_ascii=False)
 
 
-def extract_priority(text: str) -> str | None:
+def _py_extract_priority(text: str) -> str | None:
     """Extract explicit operator priority marker (P0, P1, P2, P3) if present.
 
     Never infers severity from wording. Returns uppercase "P0".."P3", or None.
@@ -216,18 +249,56 @@ def extract_priority(text: str) -> str | None:
     return None
 
 
+def extract_priority(text: str) -> str | None:
+    """Explicit priority marker; Python is canonical, native replays it."""
+    # Adoption Policy 2.0 (T-1598): the nowhere-marker workload measured
+    # 0.507x (silo_index_bench.json) — one regex search in-process beats
+    # crossing+search. Size-gated: short texts (the per-line callsite
+    # shape) stay Python-intentional; long texts dispatch.
+    if isinstance(text, str) and len(text) < 4096:
+        return native_backend.dispatch_to_python(
+            "silo_index.extract_priority",
+            lambda: _py_extract_priority(text),
+            "adoption.python_intentional:extract_priority_short_0.507x")
+    return native_backend.dispatch(
+        "silo_index.extract_priority",
+        lambda: _py_extract_priority(text),
+        lambda native: native.silo_index_extract_priority(text),
+        unsupported_probe=lambda: _native_silo_index_text_reason(text),
+    )
+
+
+def _media_members(refs, members) -> list[str]:
+    """Archive media members among ``refs``, in order, deduplicated."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for ref in refs:
+        target = ref.clean_target
+        if target.startswith("media/"):
+            if members is None or target in members:
+                if target not in seen:
+                    seen.add(target)
+                    result.append(target)
+    return result
+
+
 def extract_media_references(text: str, valid_members: set[str] | None = None) -> list[str]:
     """Find all archive media member paths referenced in ``text``, in order."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for m in find_markdown_refs(text):
-        target_clean = m.clean_target
-        if target_clean.startswith("media/"):
-            if valid_members is None or target_clean in valid_members:
-                if target_clean not in seen:
-                    seen.add(target_clean)
-                    refs.append(target_clean)
-    return refs
+    return _media_members(find_markdown_refs(text), valid_members)
+
+
+def extract_media_pair(text: str, valid_members: set[str] | None,
+                       missing_members: set[str] | None) -> tuple[list[str],
+                                                                   list[str]]:
+    """The valid and missing media lists from ONE scan of the same text.
+
+    ``build_silo_index`` used to call :func:`find_markdown_refs` twice for the
+    identical block text (once per set), doubling the markdown workload for no
+    semantic gain (T-1558). Order and per-set deduplication are unchanged.
+    """
+    refs = find_markdown_refs(text)
+    return (_media_members(refs, valid_members),
+            _media_members(refs, missing_members))
 
 
 _OMITTED_MEDIA_RE = re.compile(r"\[local media omitted:\s*([^\]\r\n]+?)\s*\]")
@@ -402,8 +473,8 @@ def build_silo_index(
         effective_end = current_req_start + last_content
         block_text = "\n".join(current_req_lines[first_content : last_content + 1])
 
-        block_media = extract_media_references(block_text, valid_media_members)
-        block_missing = extract_media_references(block_text, missing_media_members)
+        block_media, block_missing = extract_media_pair(
+            block_text, valid_media_members, missing_media_members)
         block_missing.extend(
             m for m in omitted_media_members(block_text, all_missing)
             if m not in block_missing
@@ -613,9 +684,14 @@ def build_silo_index(
             idx += 1
             continue
 
-        # Check for media references outside bullets
-        media_refs = extract_media_references(line, valid_media_members)
-        if media_refs and not _TOP_LEVEL_REQ_RE.match(line):
+        # Check for media references outside bullets. A top-level requirement
+        # bullet's media is collected by the block scan, so probing every
+        # bullet line here was a redundant markdown scan (T-1559).
+        top_match = _TOP_LEVEL_REQ_RE.match(line)
+        media_refs = None
+        if top_match is None:
+            media_refs = extract_media_references(line, valid_media_members)
+        if media_refs:
             # Check if this is an unindented media line, or preceded by caption/blank line
             is_indented_under_bullet = (
                 bool(current_req_lines)
@@ -648,7 +724,6 @@ def build_silo_index(
 
         # Check for new top-level requirement bullet
         if has_structured_items:
-            top_match = _TOP_LEVEL_REQ_RE.match(line)
             if top_match:
                 flush_current_req(line_no - 1)
                 flush_curr_mb()
@@ -819,8 +894,8 @@ def build_fallback_index(
         else:
             if curr_lines:
                 b_text = "\n".join(curr_lines)
-                b_media = extract_media_references(b_text, valid_media_members)
-                b_miss = extract_media_references(b_text, missing_media_members)
+                b_media, b_miss = extract_media_pair(
+                    b_text, valid_media_members, missing_media_members)
                 b_miss.extend(
                     m for m in omitted_media_members(b_text, all_missing)
                     if m not in b_miss
@@ -844,8 +919,8 @@ def build_fallback_index(
 
     if curr_lines:
         b_text = "\n".join(curr_lines)
-        b_media = extract_media_references(b_text, valid_media_members)
-        b_miss = extract_media_references(b_text, missing_media_members)
+        b_media, b_miss = extract_media_pair(
+            b_text, valid_media_members, missing_media_members)
         b_miss.extend(
             m for m in omitted_media_members(b_text, all_missing)
             if m not in b_miss

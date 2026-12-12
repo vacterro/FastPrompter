@@ -160,7 +160,8 @@ COPY_KEYS: frozenset[str] = frozenset((
     "hide_on_clickout_hotkey", "hide_on_clickout_hotkey_alt", "hide_shortkeys",
     "hk_audio_mute", "hk_bold", "hk_divider", "hk_export_silo", "hk_find",
     "hk_focus", "hk_hashtags", "hk_header", "hk_italic", "hk_line_nums",
-    "hk_new_snippet", "hk_pack_selection", "hk_pack_silo", "hk_quote", "hk_quit",
+    "hk_new_snippet", "hk_pack_selection", "hk_pack_silo", "hk_quote",
+    "hk_quit", "hk_workspace_mode",
     "hk_replace",
     "hk_save_snippet", "hk_settings", "hk_snap", "hk_timers", "hk_underline",
     "hk_undo",
@@ -176,10 +177,12 @@ COPY_KEYS: frozenset[str] = frozenset((
     "lock_window_hotkey", "lock_window_hotkey_alt",
     "new_silo_paste_clipboard", "numbox_btn_size", "numbox_per_row",
     "numbox_tabs", "pack_coverage_fade", "passed_alert_enabled", "passed_event_color",
-    "paste_mode",
+    "paste_mode", "image_paste_style", "text_file_paste_style",
     "pie_menu_hotkey", "pie_menu_hotkey_alt",
-    "portable_backup_enabled", "preview_mode", "productivity_timer",
+    "portable_backup_enabled", "preview_mode", "preview_syntax",
+    "productivity_timer",
     "quote_italic", "saved_sidebar_size", "saved_sound_mappings",
+    "sidebar_collapsed", "sidebar_last_expanded_width",
     "settings_width", "show_date_rect", "show_line_numbers", "show_pack_coverage", "show_titlebar",
     "show_token_count", "sidebar_right",
     "silo_0_hotkey", "silo_0_hotkey_alt", "silo_1_hotkey", "silo_1_hotkey_alt",
@@ -216,6 +219,9 @@ COPY_KEYS: frozenset[str] = frozenset((
     "zebra_lines", "zebra_stripes",
     # T-1466: user-defined default table layout template
     "table_default_layout",
+    # T-1466 Duo/Quadro workspace preferences (layout payload itself is
+    # personal: it carries the user's pane assignments and silo ids).
+    "workspace_auto_expand", "workspace_duo_vertical", "workspace_enabled",
 ))
 
 #: Keys that ARE shipped settings but may not carry live/machine state.
@@ -278,6 +284,10 @@ EXCLUDED_KEYS: frozenset[str] = frozenset((
     "text", "timers", "trash_consumed", "trash_text_folder", "watcher_queues",
     "watcher_queues_all", "watcher_skill",
     "window_geometry", "window_presets_capture_state", "window_x", "window_y",
+    "workspace_layout_v1",
+    # T-1498: unresolved conflict records carry user text and stable Silo
+    # identities; they are user state, never shipped defaults.
+    "workspace_pending_conflicts",
     "archive_folders", "archive_folders_all", "archive_silos", "content",
     "file_tags", "history", "redo_history", "undo_history",
 ))
@@ -415,6 +425,7 @@ class AssetCheck:
     ref: str
     status: str
     location: str = ""
+    label: str = ""
 
     @property
     def shippable(self) -> bool:
@@ -638,6 +649,12 @@ def _sanitize_silo_chest_slots(value, base_value):
     return "dynamic"
 
 
+def _sanitize_text_file_paste_style(value, base_value):
+    """Ship only the supported paste choice; junk ships as the path fallback."""
+    from fastprompter.core.state import normalize_text_file_paste_style
+    return normalize_text_file_paste_style(value)
+
+
 # key -> sanitizer(live_value, base_value). Applied to a value taken from the
 # live profile, so a session value can never ship in a shape the shipped
 # defaults are not allowed to carry.
@@ -648,6 +665,7 @@ SANITIZERS = {
     "temp_timer_settings": _sanitize_temp_timer,
     "productivity_timer": _sanitize_productivity_timer,
     "silo_chest_slots": _sanitize_silo_chest_slots,
+    "text_file_paste_style": _sanitize_text_file_paste_style,
 }
 
 
@@ -698,6 +716,181 @@ class BakePlan:
     def ok(self) -> bool:
         return not self.refused
 
+    def omit_refused_assets(self, *, builtin_root=None, user_root=None) -> list[dict]:
+        """Revert refused sound overrides to the shipped repository value.
+
+        Only presentation/sound preferences are touched; Silo content is never
+        read or written. Each reverted cell is rechecked with the same asset
+        policy, so a shipped base that is itself unshippable stays blocked
+        instead of being silently accepted. Returns preview rows describing
+        what changed, what it changed to, and whether the cell is now shippable.
+        """
+        if not self.refused:
+            return []
+
+        def _unique_interval_index(rules, rid):
+            """Find exactly one rule with `rid`; refuse absent/duplicate/null IDs."""
+            if not isinstance(rules, list):
+                return None
+            matches = [
+                index for index, rule in enumerate(rules)
+                if isinstance(rule, dict)
+                and rule.get("id") is not None
+                and str(rule["id"]) == rid
+            ]
+            if len(matches) != 1:
+                return None
+            return matches[0]
+
+        def locate(label):
+            """Resolve a label to (source_at, base_at).
+
+            Most shapes use the same location in both profiles. Interval rules
+            are matched by stable `id` independently in each profile: the
+            source list order is NOT reused against the base list.
+            """
+            if label.startswith("sound_events."):
+                event = label[len("sound_events."):]
+                at = (("sound_events", event), "dict", "file")
+                return at, at
+            if label.startswith("saved_sound_mappings."):
+                name = label[len("saved_sound_mappings."):]
+                at = (("saved_sound_mappings", name), "scalar", None)
+                return at, at
+            m = re.fullmatch(r"sound_quick_bar\[(\d+)\]", label)
+            if m:
+                at = (("sound_quick_bar", int(m.group(1))), "scalar", None)
+                return at, at
+            if label.startswith("interval_notifs."):
+                rid = label[len("interval_notifs."):]
+                src_index = _unique_interval_index(
+                    self.profile.get("interval_notifs"), rid)
+                base_index = _unique_interval_index(
+                    self.base.get("interval_notifs"), rid)
+                if src_index is None or base_index is None:
+                    return None
+                return ((("interval_notifs", src_index), "dict", "sound"),
+                        (("interval_notifs", base_index), "dict", "sound"))
+            if label == "temp_timer_settings.sound":
+                at = (("temp_timer_settings",), "dict", "sound")
+                return at, at
+            m = re.fullmatch(r"temp_timer_settings\.sound_rules\[(\d+)\]", label)
+            if m:
+                at = (("temp_timer_settings", "sound_rules", int(m.group(1))),
+                      "dict", "sound")
+                return at, at
+            for field_name in ("work_sound", "break_sound"):
+                if label == f"productivity_timer.{field_name}":
+                    at = (("productivity_timer",), "dict", field_name)
+                    return at, at
+            return None
+
+        def walk(profile, path):
+            node = profile
+            for part in path:
+                if isinstance(part, int):
+                    if not isinstance(node, list) or part >= len(node):
+                        return None
+                    node = node[part]
+                else:
+                    if not isinstance(node, dict):
+                        return None
+                    node = node.get(part)
+            return node
+
+        def cell(profile, at):
+            path, kind, key = at
+            holder = walk(profile, path)
+            if kind == "dict":
+                return holder, key
+            return holder, None
+
+        def value_of(cell_value):
+            holder, key = cell_value
+            return holder.get(key) if key and isinstance(holder, dict) else holder
+
+        def assign(profile, at, new_value):
+            path, kind, key = at
+            if kind == "scalar":
+                if not path:
+                    return
+                parent = walk(profile, path[:-1])
+                idx = path[-1]
+                if isinstance(parent, list) and isinstance(idx, int) and idx < len(parent):
+                    parent[idx] = copy.deepcopy(new_value)
+                elif isinstance(parent, dict) and isinstance(idx, str) and idx in parent:
+                    parent[idx] = copy.deepcopy(new_value)
+                return
+            holder = walk(profile, path)
+            if isinstance(holder, dict) and key:
+                holder[key] = copy.deepcopy(new_value)
+
+        preview = []
+        resolved = set()
+        for check in list(self.refused):
+            located = locate(check.label)
+            if located is None:
+                continue
+            at, base_at = located
+            source = cell(self.profile, at)
+            fallback = cell(self.base, base_at)
+            if value_of(source) != check.ref:
+                continue
+            replacement = value_of(fallback)
+            assign(self.profile, at, replacement)
+            rechecked = check_sound_asset(
+                replacement, builtin_root=builtin_root, user_root=user_root)
+            rechecked.label = check.label
+            preview.append({
+                "label": check.label,
+                "from": check.ref,
+                "to": replacement,
+                "status": check.status,
+                "shippable": rechecked.shippable,
+            })
+            resolved.add((check.label, check.ref))
+            self.assets = [a for a in self.assets
+                           if a.label != check.label or a.ref != check.ref]
+            self.refused.remove(check)
+            if not rechecked.shippable:
+                self.refused.append(rechecked)
+                self.assets.append(rechecked)
+                self.warnings.append(
+                    f"{check.label}: repository default {replacement!r} is also "
+                    f"{rechecked.status}; cannot omit this override safely")
+        if preview:
+            self.warnings.append(
+                f"reverted {len(preview)} refused sound override(s) to repository "
+                f"defaults at explicit user approval")
+        if preview:
+            self.reconcile(resolved)
+        return preview
+
+    def reconcile(self, resolved=()):
+        """Recompute every derived preview field from base + current profile.
+
+        Called after any preview mutation so `changed`, `highlights` and the
+        refusal-derived warnings always describe the exact candidate that will
+        be written -- never a stale earlier state.
+        """
+        self.changed = [
+            (key, self.base.get(key), self.profile[key])
+            for key in sorted(self.profile)
+            if self.base.get(key) != self.profile[key]
+        ]
+        self.highlights = _highlight_profile_diff(dict(self.base), self.profile)
+        # A "bake refused" warning is stale once no current refusal carries
+        # its exact (label, ref) pair. By contrast, the "also unshippable" and
+        # "reverted ..." notices describe the current candidate and remain.
+        def is_stale_refusal(warning):
+            return any(
+                warning.startswith(f"{label}: {ref!r} ")
+                and "bake refused" in warning
+                for label, ref in resolved
+            )
+
+        self.warnings = [w for w in self.warnings if not is_stale_refusal(w)]
+
     def summary(self) -> dict:
         return {
             "keys_total": len(self.profile),
@@ -711,7 +904,8 @@ class BakePlan:
             "changed_count": len(self.changed),
             "highlights": self.highlights,
             "refused": [
-                {"ref": a.ref, "status": a.status, "location": a.location}
+                {"ref": a.ref, "status": a.status, "location": a.location,
+                 "setting": a.label}
                 for a in self.refused
             ],
             "warnings_detail": list(self.warnings),
@@ -841,6 +1035,7 @@ def build_bake_plan(source_data: dict, base_defaults: dict | None = None,
         for label, ref in _iter_sound_refs(plan.profile):
             check = check_sound_asset(ref, builtin_root=builtin_root,
                                       user_root=user_root)
+            check.label = label
             plan.assets.append(check)
             if not check.shippable:
                 plan.refused.append(check)
@@ -1215,10 +1410,30 @@ def format_bake_preview(plan: BakePlan) -> str:
     if len(plan.changed) > 60:
         lines.append(f"  ... and {len(plan.changed) - 60} more")
     if plan.refused:
+        by_status: dict[str, int] = {}
+        for check in plan.refused:
+            by_status[check.status] = by_status.get(check.status, 0) + 1
         lines.append("")
         lines.append("REFUSED sound references (bake will not write):")
+        lines.append("  Categories: " + ", ".join(
+            f"{status}={count}" for status, count in sorted(by_status.items())))
+        lines.append(
+            "  MANAGED-ONLY means the file is machine-local (user/addon "
+            "namespace): import it into the packaged sound vault or clear "
+            "the override before baking.")
+        lines.append(
+            "  MISSING means the referenced .wav no longer exists; remove "
+            "or repair the mapping explicitly. No asset is copied or "
+            "substituted automatically.")
+        lines.append(
+            "  SAFE RESOLUTION: import eligible files into the managed "
+            "sound vault, clear the mapping in Settings, or choose "
+            "'Omit unsupported sounds' in the bake dialog to keep the "
+            "repository default for each listed setting. Reopen the preview "
+            "to revalidate before applying.")
         for check in plan.refused:
-            lines.append(f"  {check.ref} [{check.status}]")
+            where = f"  [{check.label}]" if check.label else ""
+            lines.append(f"  {check.ref}{where} [{check.status}]")
     if plan.warnings:
         lines.append("")
         lines.append("Warnings:")

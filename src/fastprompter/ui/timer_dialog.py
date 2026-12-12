@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import datetime
 
-from PyQt6.QtCore import QDate, QDateTime, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QDate, QDateTime, QSignalBlocker, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -59,8 +60,9 @@ from fastprompter.core.timers import (
     SOUND_MODE_POOL,
     SOUND_MODE_SINGLE,
     Timer,
-    occurrences_in_month,
-    occurs_on_date,
+    alarm_display,
+    month_markers,
+    timers_on_date,
 )
 from fastprompter.core.translations import tr
 from fastprompter.ui.analog_clock import BigAnalogClock
@@ -740,6 +742,7 @@ class TimerDialog(QDialog):
 
         # ---- existing timers tree ----
         self.list = QTreeWidget()
+        self._alarm_rows = []
         self.list.setHeaderLabels([tr("Name", self.lang), tr("Time", self.lang), tr("Remaining", self.lang)])
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setRootIsDecorated(False)
@@ -1662,7 +1665,8 @@ class TimerDialog(QDialog):
 
         page._timer_refresh = self._cal_refresh_if_changed
         self.tabs.addTab(page, tr("Calendar", self.lang))
-        self._cal_formatted = set()      # dates currently marked (to clear lazily)
+        self._cal_rows = []
+        self._cal_formatted = {}  # date triple -> displayed QColor
         self._cal_editing_id = None
         self._cal_new()
         self._cal_refresh_markers()
@@ -1677,18 +1681,11 @@ class TimerDialog(QDialog):
         return self.cal.selectedDate().toPyDate()
 
     def _cal_refresh_markers(self):
-        """Mark visible-month dates that have a calendar event. Bounded: only
-        the dates we formatted last time are cleared, never every date.
+        """Update only dates whose marker disappeared or changed colour.
         A day whose events are ALL disabled is marked dimmed, never left
         indistinguishable from the background."""
         from PyQt6.QtCore import QDate
         from PyQt6.QtGui import QColor, QTextCharFormat
-
-        # clear only previously-set formats
-        for d in list(self._cal_formatted):
-            self.cal.setDateTextFormat(QDate(d[0], d[1], d[2]),
-                                        QTextCharFormat())
-        self._cal_formatted.clear()
 
         y, m = self.cal.yearShown(), self.cal.monthShown()
         try:
@@ -1701,54 +1698,83 @@ class TimerDialog(QDialog):
         muted = QColor(raw.get("text_dim", "#7a7468"))
         # a date's marker is ACCENT if any of its events is enabled, dimmed
         # if every event on it is disabled
-        states = {}
-        for t in self._cal_visible_timers():
-            for date in occurrences_in_month(t, y, m):
-                key = (date.year, date.month, date.day)
-                states.setdefault(key, False)
-                if t.enabled:
-                    states[key] = True
-        for (yy, mm, dd), any_enabled in states.items():
+        states = month_markers(self._cal_visible_timers(), y, m)
+        colors = {(y, m, day): accent if enabled else muted
+                  for day, enabled in states.items()}
+        for date in self._cal_formatted.keys() - colors.keys():
+            self.cal.setDateTextFormat(QDate(*date), QTextCharFormat())
+        for date, color in colors.items():
+            if self._cal_formatted.get(date) == color:
+                continue
             fmt = QTextCharFormat()
-            fmt.setForeground(accent if any_enabled else muted)
-            self.cal.setDateTextFormat(QDate(yy, mm, dd), fmt)
-            self._cal_formatted.add((yy, mm, dd))
+            fmt.setForeground(color)
+            self.cal.setDateTextFormat(QDate(*date), fmt)
+        self._cal_formatted = colors
+
+    def _cal_make_item(self, t):
+        repeat = tr(t.repeat.capitalize(), self.lang)
+        sound = (tr("Random pool", self.lang) if t.sound_mode == SOUND_MODE_POOL
+                 else t.sound)
+        status = tr("On", self.lang) if t.enabled else tr("Paused", self.lang)
+        item = QTreeWidgetItem([
+            t.target.strftime("%H:%M"), t.name, repeat, sound,
+            "On" if t.show_notification else "Off",
+            "On" if t.show_in_top_bar else "Off",
+            status,
+        ])
+        item.setData(0, Qt.ItemDataRole.UserRole, t.id)
+        item.setData(0, int(Qt.ItemDataRole.UserRole) + 1, id(t))
+        if not t.enabled:
+            from PyQt6.QtGui import QColor
+            muted = QColor("#8a8371")
+            for col in range(item.columnCount()):
+                item.setForeground(col, muted)
+        return item
+
+    def _cal_row_key(self, t):
+        # Keep the object itself so two events with the same persisted ID
+        # stay distinct, even when every visible field is identical.
+        return (t, t.id, t.target, t.repeat, t.enabled, t.name, t.sound_mode,
+                t.sound, t.show_notification, t.show_in_top_bar, self.lang)
 
     def _cal_refresh_list(self):
-        keep = self.cal_list.currentItem()
+        events = timers_on_date(self._cal_visible_timers(), self._cal_selected_date())
+        events.sort(key=lambda t: t.target)
+        rows = [self._cal_row_key(t) for t in events]
+        tree = self.cal_list
+        keep = tree.currentItem()
         keep_id = keep.data(0, Qt.ItemDataRole.UserRole) if keep else None
         keep_object_id = (keep.data(0, int(Qt.ItemDataRole.UserRole) + 1)
                           if keep else None)
-        self.cal_list.blockSignals(True)
-        self.cal_list.clear()
-        sel = self._cal_selected_date()
-        for t in sorted(self._cal_visible_timers(), key=lambda x: x.target):
-            if not occurs_on_date(t, sel):
-                continue
-            repeat = tr(t.repeat.capitalize(), self.lang)
-            sound = (tr("Random pool", self.lang) if t.sound_mode == SOUND_MODE_POOL
-                     else t.sound)
-            status = tr("On", self.lang) if t.enabled else tr("Paused", self.lang)
-            item = QTreeWidgetItem([
-                t.target.strftime("%H:%M"), t.name, repeat, sound,
-                "On" if t.show_notification else "Off",
-                "On" if t.show_in_top_bar else "Off",
-                status,
-            ])
-            item.setData(0, Qt.ItemDataRole.UserRole, t.id)
-            item.setData(0, int(Qt.ItemDataRole.UserRole) + 1, id(t))
-            if not t.enabled:
-                from PyQt6.QtGui import QColor
-                muted = QColor("#8a8371")
-                for col in range(item.columnCount()):
-                    item.setForeground(col, muted)
-            self.cal_list.addTopLevelItem(item)
-            if id(t) == keep_object_id or (keep_object_id is None and t.id == keep_id):
-                self.cal_list.setCurrentItem(item)
-        if keep_id is None and self.cal_list.topLevelItemCount():
-            self.cal_list.setCurrentItem(self.cal_list.topLevelItem(0))
-        self.cal_list.blockSignals(False)
+        with QSignalBlocker(tree):
+            if rows != self._cal_rows:
+                self._cal_sync_rows(rows)
+                selected = next((i for i, t in enumerate(events)
+                                 if id(t) == keep_object_id or
+                                 (keep_object_id is None and t.id == keep_id)), None)
+                tree.setCurrentItem(tree.topLevelItem(selected) if selected is not None else None)
+            if keep_id is None and rows:
+                tree.setCurrentItem(tree.topLevelItem(0))
         self._cal_update_buttons()
+
+    def _cal_sync_rows(self, rows):
+        # Walk backwards so removing an item never shifts the next old index.
+        # Retain only unchanged items that are still in relative order.
+        positions = {id(row[0]): i for i, row in enumerate(rows)}
+        retained = set()
+        boundary = len(rows)
+        for old_index in reversed(range(len(self._cal_rows))):
+            old = self._cal_rows[old_index]
+            pos = positions.get(id(old[0]))
+            if pos is not None and pos < boundary and old == rows[pos]:
+                retained.add(pos)
+                boundary = pos
+            else:
+                self.cal_list.takeTopLevelItem(old_index)
+        for i, row in enumerate(rows):
+            if i not in retained:
+                self.cal_list.insertTopLevelItem(i, self._cal_make_item(row[0]))
+        self._cal_rows = rows
 
     def _cal_page_changed(self, _y, _m):
         self._cal_refresh_markers()
@@ -1783,13 +1809,8 @@ class TimerDialog(QDialog):
         this changes, so an open dialog tracks scheduler advances (collect_due
         rolling a timer) without rebuilding widgets on every idle tick.
         """
-        sig = []
-        for t in sorted(self._cal_visible_timers(),
-                        key=lambda x: (x.id, x.target)):
-            sig.append((t.id, t.target, t.repeat, t.repeat_anchor, t.enabled,
-                        t.name, t.sound_mode, t.show_notification,
-                        t.show_in_top_bar))
-        return sig
+        return [(self._cal_row_key(t), t.repeat_anchor)
+                for t in self._cal_visible_timers()]
 
     def _cal_refresh_if_changed(self):
         """Re-render the calendar tab when the model moved under it."""
@@ -2351,104 +2372,72 @@ class TimerDialog(QDialog):
         self._cal_refresh_if_changed()
         self._refresh_temp_tab()
 
-    def _refresh_alarms(self, select_id=None):
-        from PyQt6.QtGui import QColor
+    def _update_alarm_item(self, item, t, tail, color):
+        # No countdown work should trigger date formatting or re-translation.
+        details = (t.id, t.name, t.repeat, t.target, t.description, t.sound_mode,
+                   len(t.sound_rules), t.sound, t.volume, t.show_notification,
+                   t.show_in_top_bar, self.lang)
+        changed = getattr(item, "_details", None) != details
+        if changed:
+            item._details = details
+            when = t.target.strftime("%d.%m %H:%M")
+            repeat = "" if t.repeat == "once" else f" ({t.repeat})"
+            item.setText(0, f"{t.name}{repeat}")
+            item.setText(1, when)
+            item.setData(0, Qt.ItemDataRole.UserRole, t.id)
+            item.setData(0, int(Qt.ItemDataRole.UserRole) + 1, id(t))
+            sound = (tr("Random pool: {} rules", self.lang).format(len(t.sound_rules))
+                     if t.sound_mode == SOUND_MODE_POOL
+                     else f"{tr('Sound', self.lang)}: {t.sound}  vol {t.volume}")
+            header = [t.name, t.description, when] if t.description else [t.name, when]
+            item._tip_start = "\n".join(header)
+            item._tip_end = "\n".join([
+                sound,
+                f"{tr('Notification', self.lang)}: {'On' if t.show_notification else 'Off'}",
+                f"{tr('Top bar', self.lang)}: {'On' if t.show_in_top_bar else 'Off'}",
+            ])
+        if changed or item._tail != tail:
+            item._tail = tail
+            item.setText(2, tail)
+            tip = f"{item._tip_start}  ({tail})\n{item._tip_end}"
+            for column in range(3):
+                item.setToolTip(column, tip)
+        if getattr(item, "_color", None) != color:
+            item._color = color
+            brush = QBrush(QColor(color)) if color is not None else QBrush()
+            for column in range(3):
+                item.setForeground(column, brush)
 
-        keep = self.list.currentItem()
-        keep_id = select_id or (keep.data(0, Qt.ItemDataRole.UserRole) if keep else None)
-        keep_object_id = (keep.data(0, int(Qt.ItemDataRole.UserRole) + 1)
-                          if keep and select_id is None else None)
-
-        now = datetime.datetime.now()
-        alarm_timers = [t for t in self.main_win.timers
-                        if t.kind == KIND_ALARM
-                        and not getattr(t, "temporary", False)]
-        sorted_timers = sorted(alarm_timers, key=lambda x: x.target)
-        sorted_keys = [id(t) for t in sorted_timers]
-
-        existing_items = {}
-        for i in range(self.list.topLevelItemCount()):
-            it = self.list.topLevelItem(i)
-            existing_items[it.data(
-                0, int(Qt.ItemDataRole.UserRole) + 1)] = it
-
-        existing_keys = [self.list.topLevelItem(i).data(
-            0, int(Qt.ItemDataRole.UserRole) + 1)
-            for i in range(self.list.topLevelItemCount())]
-
-        if existing_keys != sorted_keys:
-            self.list.blockSignals(True)
-            self.list.clear()
-            for t in sorted_timers:
-                rem = t.remaining(now)
-                when = t.target.strftime("%d.%m %H:%M")
-                if not t.enabled:
-                    tail = tr("paused", self.lang)
-                elif rem <= 0:
-                    tail = tr("done", self.lang)
-                else:
-                    tail = format_remaining(rem)
-                repeat = "" if t.repeat == "once" else f" ({t.repeat})"
-                item = QTreeWidgetItem([f"{t.name}{repeat}", when, tail])
-                item.setData(0, Qt.ItemDataRole.UserRole, t.id)
-                item.setData(0, int(Qt.ItemDataRole.UserRole) + 1, id(t))
-                tip = [t.name]
-                if t.description:
-                    tip.append(t.description)
-                tip.append(f"{when}  ({tail})")
-                if t.sound_mode == SOUND_MODE_POOL:
-                    tip.append(tr("Random pool: {} rules", self.lang).format(
-                        len(t.sound_rules)))
-                else:
-                    tip.append(f"{tr('Sound', self.lang)}: {t.sound}  vol {t.volume}")
-                tip.append(f"{tr('Notification', self.lang)}: "
-                           f"{'On' if t.show_notification else 'Off'}")
-                tip.append(f"{tr('Top bar', self.lang)}: "
-                           f"{'On' if t.show_in_top_bar else 'Off'}")
-                item.setToolTip(0, "\n".join(tip))
-                item.setToolTip(1, item.toolTip(0))
-                item.setToolTip(2, item.toolTip(0))
-                if t.enabled:
-                    color = QColor(t.display_color(now))
-                    item.setForeground(0, color)
-                    item.setForeground(1, color)
-                    item.setForeground(2, color)
-                self.list.addTopLevelItem(item)
-                if (id(t) == keep_object_id
-                        or (keep_object_id is None and t.id == keep_id)):
-                    self.list.setCurrentItem(item)
-            self.list.blockSignals(False)
+    def _refresh_alarms(self, select_id=None, *, now=None):
+        timers = sorted((t for t in self.main_win.timers
+                         if t.kind == KIND_ALARM and not getattr(t, "temporary", False)),
+                        key=lambda t: t.target)
+        display = alarm_display(timers, now or datetime.datetime.now(),
+                                tr("paused", self.lang), tr("done", self.lang))
+        rebuild = (len(self._alarm_rows) != len(timers)
+                   or any(old is not t for (old, _), t in zip(self._alarm_rows, timers)))
+        if rebuild:
+            keep = self.list.currentItem()
+            keep_id = select_id or (keep.data(0, Qt.ItemDataRole.UserRole) if keep else None)
+            keep_object_id = (keep.data(0, int(Qt.ItemDataRole.UserRole) + 1)
+                              if keep and select_id is None else None)
+            with QSignalBlocker(self.list):
+                self.list.clear()
+                self._alarm_rows = [(t, QTreeWidgetItem()) for t in timers]
+                for (t, item), (tail, color) in zip(self._alarm_rows, display, strict=True):
+                    self._update_alarm_item(item, t, tail, color)
+                self.list.addTopLevelItems([item for _, item in self._alarm_rows])
+                for t, item in self._alarm_rows:
+                    if id(t) == keep_object_id or (keep_object_id is None and t.id == keep_id):
+                        self.list.setCurrentItem(item)
         else:
-            for t in sorted_timers:
-                item = existing_items.get(id(t))
-                if not item:
-                    continue
-                rem = t.remaining(now)
-                when = t.target.strftime("%d.%m %H:%M")
-                if not t.enabled:
-                    tail = tr("paused", self.lang)
-                elif rem <= 0:
-                    tail = tr("done", self.lang)
-                else:
-                    tail = format_remaining(rem)
-                repeat = "" if t.repeat == "once" else f" ({t.repeat})"
-                item.setText(0, f"{t.name}{repeat}")
-                item.setText(1, when)
-                item.setText(2, tail)
-                if t.enabled:
-                    color = QColor(t.display_color(now))
-                    item.setForeground(0, color)
-                    item.setForeground(1, color)
-                    item.setForeground(2, color)
+            for (t, item), (tail, color) in zip(self._alarm_rows, display, strict=True):
+                self._update_alarm_item(item, t, tail, color)
             if select_id:
-                selected = next((existing_items.get(id(t)) for t in sorted_timers
-                                 if t.id == select_id), None)
+                selected = next((item for t, item in self._alarm_rows if t.id == select_id), None)
                 if selected is not None:
                     self.list.setCurrentItem(selected)
-
         self._update_buttons()
-        self._cal_refresh_if_changed()
-        self._refresh_temp_tab()
 
     def _sync_temp_settings(self):
         """Hand the temp-timer settings to the owner, once per dialog."""
@@ -2554,7 +2543,6 @@ class TimerDialog(QDialog):
         self.interval_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.interval_list.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.interval_list.setDropIndicatorShown(True)
-        self.interval_list.itemClicked.connect(self._interval_on_item_clicked)
         self.interval_list.itemDoubleClicked.connect(self._interval_on_item_double_clicked)
         self.interval_list.currentItemChanged.connect(
             lambda cur, prev: self._interval_on_current_changed(cur, prev))
@@ -3241,11 +3229,13 @@ class TimerDialog(QDialog):
             self._interval_mark_dirty()
         return rules
 
-    def _interval_reload(self, select_id=None):
+    def _interval_reload(self, select_id=None, *, reload_form=True):
         """Rebuild the list from stored data and load the selected rule.
 
-        The form is only refilled when the selection actually changes, so a
-        plain refresh never discards staged edits.
+        ``reload_form=False`` repaints the rows and re-selects the target but
+        leaves the form exactly as staged; a caller that persists one field in
+        isolation (the quick enable toggle) uses it so its own contract --
+        only that field changes -- is not undone by a full form refill.
         """
         target = select_id if select_id is not None else self._interval_cur
         target_item = None
@@ -3284,7 +3274,12 @@ class TimerDialog(QDialog):
             self._interval_reloading = False
             self._suppress_interval_preview = False
         if target_item is not None:
-            self._interval_load(target_item)
+            if reload_form:
+                self._interval_load(target_item)
+            else:
+                # The selection is already the target and the caller owns the
+                # staged form; only the dirty indicator can have changed.
+                self._interval_refresh_dirty_indicator()
         else:
             self._interval_clear_form()
 
@@ -3305,24 +3300,38 @@ class TimerDialog(QDialog):
                 return item
         return None
 
-    def _interval_on_item_clicked(self, item, *_args):
-        self._interval_load(item)
-
     def _interval_on_item_double_clicked(self, item, *_args):
-        self._interval_load(item)
+        # A double click is two gestures, and the switch (with its
+        # unsaved-change prompt) belongs to `currentItemChanged`; reloading the
+        # row here would replay the load and discard a staged form on the row
+        # that was already current.  Only focus the name field when this row
+        # really is the loaded one.
+        if self._interval_item_rule_id(item) != self._interval_cur:
+            return
         self.interval_in_name.setFocus()
         self.interval_in_name.selectAll()
 
     def _interval_on_current_changed(self, cur, prev):
         if getattr(self, "_interval_reloading", False) or cur is None:
             return
+        # The target row's stable id is captured BEFORE the unsaved-change
+        # prompt: choosing Save rebuilds the list, which destroys every
+        # QTreeWidgetItem including this one.  Resolving the item object
+        # afterwards raised "wrapped C/C++ object ... has been deleted" from
+        # inside the currentItemChanged signal handler, and an exception in a
+        # Qt slot has no Python frame to catch it, so it terminated the app.
         rid = self._interval_item_rule_id(cur)
         if rid is None or rid == self._interval_cur:
             return
         if not self._interval_confirm_leave_current():
             self._interval_select_rule(self._interval_cur)
             return
-        self._interval_load(cur)
+        item = self._interval_select_rule(rid)
+        if item is None:
+            # The rule vanished while the prompt was open; the rebuild already
+            # reflects the authoritative list.
+            return
+        self._interval_load(item)
 
     def _interval_clear_form(self):
         self._interval_loading_form = True
@@ -3476,7 +3485,9 @@ class TimerDialog(QDialog):
             state = list(self._interval_loaded_state)
             state[2] = enabled
             self._interval_loaded_state = tuple(state)
-        self._interval_reload(select_id=rid)
+        # Repaint the row's enabled marker but do NOT reload the form: this
+        # action's contract is that every other staged edit survives.
+        self._interval_reload(select_id=rid, reload_form=False)
         return True
 
     def _interval_new(self):
@@ -3857,7 +3868,9 @@ class TimerDialog(QDialog):
             self._interval_preset_report_error(
                 tr("Could not save this preset.", self.lang))
             return None
-        self._interval_reload()
+        # The preset library changed, not the live rules: repaint without
+        # refilling the form, or the operator's staged edits vanish here.
+        self._interval_reload(reload_form=False)
         return stored
 
     def _interval_preset_pick(self, title):
@@ -3912,7 +3925,9 @@ class TimerDialog(QDialog):
             self._interval_preset_report_error(
                 tr("Could not update this preset.", self.lang))
             return
-        self._interval_reload()
+        # Preset-library management never touches the live rules; keep the
+        # operator's staged form edits intact.
+        self._interval_reload(reload_form=False)
 
     def _interval_preset_report_error(self, message):
         from PyQt6.QtWidgets import QMessageBox

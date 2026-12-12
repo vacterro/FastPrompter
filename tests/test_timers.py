@@ -445,6 +445,29 @@ def test_occurrences_in_month_bounded_and_correct():
 
 
 # ----------------------------------------------------------------- T-1026 / CORE-004
+def test_catch_up_skips_missed_intervals_without_losing_precision():
+    start = datetime.datetime(2020, 2, 29, 10, 5, 1, 123456)
+    now = start + datetime.timedelta(minutes=17 * 200_000)
+    step = datetime.timedelta(minutes=17)
+    for offset, expected in [(-1, now), (0, now + step), (1, now + step)]:
+        timer = timers.Timer("catch up", start, repeat=timers.REPEAT_INTERVAL,
+                             interval_minutes=17, fired=True)
+        assert timer.advance(now + datetime.timedelta(microseconds=offset))
+        assert timer.target == expected
+        assert not timer.fired
+
+
+def test_long_calendar_catch_up_keeps_leap_day_anchor():
+    start = datetime.datetime(2000, 2, 29, 10)
+    for repeat, expected in [(REPEAT_MONTHLY, datetime.datetime(2100, 3, 29, 10)),
+                             (REPEAT_YEARLY, datetime.datetime(2101, 2, 28, 10))]:
+        timer = timers.Timer("leap", start, repeat=repeat)
+        timer.advance(datetime.datetime(2100, 2, 28, 10))
+        assert timer.target == expected
+        timer.advance(datetime.datetime(2104, 2, 28, 10))
+        assert timer.target == datetime.datetime(2104, 2, 29, 10)
+
+
 def test_recurring_history_survives_collect_due_advance():
     """Advancing a recurring timer (via collect_due) must NOT rewrite its
     apparent calendar history: dates at/after the anchor that already occurred

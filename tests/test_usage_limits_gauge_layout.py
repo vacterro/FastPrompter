@@ -274,8 +274,8 @@ class TestIdentityLabelsSurviveACrowdedRow:
         show_labels, _per, n_fit = gauges._fit_layout(avail, accounts)
         plan = gauges._label_plan(accounts, avail) if show_labels else set()
         assert show_labels == bool(plan), (
-            f"the fit check reported labels={show_labels!r} "
-            f"but the painter's plan is {sorted(plan)!r}")
+            f"the fit check reported labels={show_labels!r} but the painter's "
+            f"plan is {sorted(plan)!r}")
         assert gauges._marks_width_in(accounts[:n_fit], plan) <= avail
 
     def test_labels_are_painted_ink_not_just_reserved_width(self, qapp):

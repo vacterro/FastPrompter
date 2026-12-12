@@ -163,6 +163,98 @@ def build_with_nuitka(upx_mode: str, pin: str, allow_any: bool) -> int:
         cmd.append("--plugin-enable=upx")
         cmd.append(f"--upx-binary={shutil.which('upx')}")
 
+    # RUST-001: the default build stays Python-only. A native-enabled build is
+    # an explicit, reversible opt-in; it must never be produced silently.
+    native_mode = os.environ.get("FASTPROMPTER_RUST_NATIVE", "").strip().lower() \
+        in ("1", "on", "true", "yes")
+    native_info = None
+    if native_mode:
+        # T-1555 Wave A: the artifact must be compiled from the CURRENT tree
+        # and must embed that build-input identity. The wrapper freezes the
+        # fingerprint before compilation, verifies the artifact against it and
+        # writes the manifest only after the comparison succeeds. An installed
+        # extension is never trusted on its own.
+        manifest_path = project_root / "build" / "_native_build_identity.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        build_result = subprocess.run(
+            [sys.executable,
+             str(project_root / "tools" / "native_build.py"),
+             "--build",
+             "--manifest-out", str(manifest_path),
+             "--json"],
+            cwd=str(project_root))
+        if build_result.returncode != 0:
+            return build_result.returncode
+        try:
+            native = importlib.import_module("fastprompter_native")
+        except Exception as exc:                        # noqa: BLE001
+            raise SystemExit(
+                "FASTPROMPTER_RUST_NATIVE is on but fastprompter_native "
+                f"cannot be imported: {exc}") from exc
+        if getattr(native, "BACKEND_API", None) != 1:
+            raise SystemExit(
+                "fastprompter_native BACKEND_API is not the verified value 1")
+        # T-1547: the artifact must satisfy the SAME admission contract the
+        # runtime enforces, and a shipped extension must be a release build.
+        # Proving it here keeps a debug .pyd out of a release EXE.
+        project_src = str(project_root / "src")
+        if project_src not in sys.path:
+            sys.path.insert(0, project_src)
+        from fastprompter.core import native_backend as _native_backend
+
+        verdict = _native_backend._validate_native(native)
+        if verdict is not None:
+            raise SystemExit(
+                "fastprompter_native failed runtime admission: "
+                + json.dumps(verdict, sort_keys=True))
+        if getattr(native, "BUILD_PROFILE", None) != "release":
+            raise SystemExit(
+                "fastprompter_native is not a release build; rebuild it with "
+                "maturin develop --release before packaging")
+        native_file = _native_backend._extension_file(native)
+        if not native_file:
+            raise SystemExit(
+                "fastprompter_native has no resolvable extension file")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(
+                f"build identity manifest is unreadable: {exc}") from exc
+        actual_sha = _native_backend._file_digest(native_file)
+        if manifest.get("native_artifact_sha256") != actual_sha:
+            raise SystemExit(
+                "build identity manifest does not name the installed artifact")
+        provenance = _native_backend._safe_provenance(native)
+        if (provenance is None
+                or provenance[0] != manifest.get("rust_sources_sha256")
+                or provenance[1] != manifest.get("cargo_lock_sha256")
+                or provenance[2] != manifest.get("toolchain_id")):
+            raise SystemExit(
+                "artifact build provenance does not match its manifest")
+        native_info = dict(_native_backend._admission_snapshot(native))
+        native_info.update({
+            "file": os.path.basename(native_file) if native_file else None,
+            "sha256": actual_sha,
+            "build_identity_manifest":
+                "fastprompter/_native_build_identity.json",
+            "source_sha256": manifest.get("rust_sources_sha256"),
+            "cargo_lock_sha256": manifest.get("cargo_lock_sha256"),
+            "toolchain_id": manifest.get("toolchain_id"),
+        })
+        cmd.extend([
+            "--include-module=fastprompter.core.hashtags",
+            "--include-module=fastprompter.core.native_backend",
+            "--include-package=fastprompter_native",
+            "--include-data-file="
+            f"{manifest_path}=fastprompter/_native_build_identity.json",
+        ])
+    else:
+        # RUST-001: an installed extension must never leak into the default
+        # Python-only artifact. Nuitka resolves the literal
+        # importlib.import_module("fastprompter_native") at build time, so the
+        # scanner must be told explicitly not to follow it.
+        cmd.append("--nofollow-import-to=fastprompter_native")
+
     print("Running:", " ".join(cmd))
     env = dict(os.environ)
     env["PYTHONPATH"] = str(project_root / "src") + os.pathsep + env.get("PYTHONPATH", "")
@@ -206,6 +298,8 @@ def build_with_nuitka(upx_mode: str, pin: str, allow_any: bool) -> int:
             "platform": platform.platform(),
         },
         "exe": exe_info,
+        "native_backend": "included" if native_mode else "python-only",
+        "native": native_info,
     }
     _write_report(report)
     print(f"Build report: {REPORT_PATH}")

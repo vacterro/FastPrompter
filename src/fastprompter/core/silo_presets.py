@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 
+from fastprompter.core import native_backend
 from fastprompter.utils.paths import get_resource_path
 
 _ORDER_PREFIX = re.compile(r"^\d+[_\-. ]+")
@@ -30,11 +31,30 @@ def presets_dir() -> str:
     return get_resource_path("presets")
 
 
-def label_for(filename: str) -> str:
-    """`03_Bullet list.md` -> `Bullet list`."""
+def _py_label_for(filename: str) -> str:
     stem = os.path.splitext(os.path.basename(filename))[0]
     stem = _ORDER_PREFIX.sub("", stem)
     return stem.replace("_", " ").strip() or os.path.basename(filename)
+
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def label_for(filename: str) -> str:
+    """`03_Bullet list.md` -> `Bullet list`."""
+    return native_backend.dispatch(
+        "silo_presets.label_for",
+        lambda: _py_label_for(filename),
+        lambda native: native.silo_presets_label_for(filename),
+        unsupported_reason=None
+        if _native_text_ok(filename) else "silo_presets.filename")
 
 
 def load_presets(force: bool = False) -> list[tuple[str, str]]:

@@ -224,7 +224,7 @@ def test_calendar_add_edit_delete_event():
     assert [t for t in d.main_win.timers if t.kind == KIND_CALENDAR] == []
 
 
-def test_calendar_markers_mark_visible_month():
+def test_calendar_markers_mark_visible_month(monkeypatch):
     d = _dlg()
     d.cal.setCurrentPage(2026, 9)
     d.cal.setSelectedDate(QDate(2026, 9, 15))
@@ -234,6 +234,17 @@ def test_calendar_markers_mark_visible_month():
     d._cal_commit()
     fmt = d.cal.dateTextFormat(QDate(2026, 9, 15))
     assert fmt.foreground().color().isValid()
+    writes = []
+    monkeypatch.setattr(d.cal, "setDateTextFormat", lambda date, fmt: writes.append(date))
+    d._cal_refresh_markers()
+    assert writes == []
+    event, = d._cal_visible_timers()
+    event.enabled = not event.enabled
+    d._cal_refresh_markers()
+    assert writes == [QDate(2026, 9, 15)]
+    d.main_win.timers.remove(event)
+    d._cal_refresh_markers()
+    assert writes == [QDate(2026, 9, 15)] * 2
 
 
 def test_alarm_commit_carries_behavior_flags():
@@ -673,8 +684,102 @@ def test_interval_alarm_name_only_edit_preserves_period_and_reset():
     assert alarm.target == reset                    # same future reset, unchanged
 
 
+def test_calendar_reuses_rows_and_tracks_selection_across_dates():
+    d = _dlg()
+    first = datetime.datetime(2027, 3, 14, 8)
+    daily = Timer("daily", first, repeat="daily", kind=KIND_CALENDAR, id="shared")
+    daily.advance(first)  # next target is the 15th, anchor stays on the 14th
+    early = Timer("early", first.replace(hour=7), kind=KIND_CALENDAR, id="shared")
+    late = Timer("late", first.replace(day=15, hour=9), kind=KIND_CALENDAR)
+    d.main_win.timers = [daily, early, late]
+    d.cal.setSelectedDate(QDate(2027, 3, 14))
+    d._cal_refresh_if_changed()
+    tree = d.cal_list
+    kept = tree.topLevelItem(1)
+    tree.setCurrentItem(kept)
+    assert d._cal_selected() is daily
+    d.cal.setSelectedDate(QDate(2027, 3, 15))
+    assert tree.topLevelItemCount() == 2
+    assert tree.topLevelItem(0) is kept
+    assert tree.currentItem() is kept
+    assert tree.topLevelItem(1).text(1) == "late"
+    late.sound = "click"
+    d._cal_refresh_if_changed()
+    assert tree.topLevelItem(1).text(3) == "click"
+    late.target = late.target.replace(hour=6)
+    d._cal_refresh_if_changed()
+    assert tree.topLevelItem(1) is kept
+    assert d._cal_selected() is daily
+    d.cal.setSelectedDate(QDate(2027, 3, 16))
+    assert tree.topLevelItemCount() == 1
+    assert tree.topLevelItem(0) is kept
+
+
+def _show_calendar(d):
+    page = next(d.tabs.widget(i) for i in range(d.tabs.count())
+                if d.tabs.widget(i).isAncestorOf(d.cal))
+    d.tabs.setCurrentWidget(page)
+
+
+def test_alarm_tick_updates_only_changed_rows_and_clears_disabled_color():
+    from PyQt6.QtTest import QSignalSpy
+
+    d = _dlg()
+    now = datetime.datetime.now()
+    early = Timer("first", now - datetime.timedelta(minutes=1), id="shared")
+    late = Timer("second", now + datetime.timedelta(days=3, minutes=30), id="shared")
+    d.main_win.timers[:] = [late, early]
+    d._refresh_alarms(now=now)
+    item = d.list.topLevelItem(0)
+    d.list.setCurrentItem(item)
+    changed = QSignalSpy(d.list.model().dataChanged)
+    d._refresh_alarms(now=now + datetime.timedelta(seconds=1))
+    assert len(changed) == 0
+    early.enabled = False
+    early.description = "edited"
+    d._refresh_alarms()
+    assert len(changed) and all(event[0].row() == 0 for event in changed)
+    for col in range(3):
+        assert item.foreground(col).style() == Qt.BrushStyle.NoBrush
+        assert "edited" in item.toolTip(col)
+        assert item.text(2) in item.toolTip(col)
+    early.enabled = True
+    d._refresh_alarms()
+    assert item.foreground(0).style() != Qt.BrushStyle.NoBrush
+    early.target = late.target + datetime.timedelta(days=1)
+    d._refresh_alarms()
+    assert d.list.currentItem() is d.list.topLevelItem(1)
+    assert d._selected() is early
+
+
+def test_alarm_countdown_and_tooltip_follow_the_same_clock():
+    d = _dlg()
+    start = datetime.datetime(2027, 1, 1)
+    d.main_win.timers = [Timer("soon", start + datetime.timedelta(seconds=60))]
+    d._refresh_alarms(now=start)
+    item = d.list.topLevelItem(0)
+    assert item.text(2) == "1m 00s"
+    d._refresh_alarms(now=start + datetime.timedelta(seconds=1))
+    assert d.list.topLevelItem(0) is item
+    assert item.text(2) == "59s"
+    assert all("(59s)" in item.toolTip(i) for i in range(3))
+
+
+def test_alarm_tick_skips_hidden_calendar_and_temp_tab(monkeypatch):
+    d = _dlg()
+    assert d.tabs.currentWidget().isAncestorOf(d.list)
+    calls = []
+    monkeypatch.setattr(d, "_cal_refresh_if_changed", lambda: calls.append("calendar"))
+    monkeypatch.setattr(d, "_refresh_temp_tab", lambda: calls.append("temp"))
+    d.refresh()
+    assert calls == []
+    d._refresh_all()
+    assert calls == ["calendar", "temp"]
+
+
 def test_calendar_tracks_runtime_advance_on_tick():
     d = _dlg()
+    _show_calendar(d)
     y = datetime.date.today().year + 1
     d.cal.setSelectedDate(QDate(y, 9, 15))
     d.cal_name.setText("Daily")
@@ -694,6 +799,7 @@ def test_calendar_tracks_runtime_advance_on_tick():
 
 def test_no_change_tick_does_not_rebuild_calendar():
     d = _dlg()
+    _show_calendar(d)
     y = datetime.date.today().year + 1
     d.cal.setSelectedDate(QDate(y, 9, 15))
     d.cal_name.setText("Daily")
@@ -892,6 +998,7 @@ def _exercise_dialog_open_close_hundred_times():
     retire(fake)
 
 
+@pytest.mark.stress
 @pytest.mark.timeout(90)
 def test_dialog_open_close_hundred_times_no_residue():
     # A hundred native dialogs must be tested in a fresh process. Shared-app

@@ -1,4 +1,5 @@
 import os
+import pathlib
 import sys
 import threading
 import time
@@ -114,8 +115,15 @@ def _probe_dir_writable(d: str) -> None:
 def get_data_dir() -> str:
     """The directory where user data (SQLite DB, files) is stored.
 
-    Prefers the exe-local (portable) ``data/`` dir over %%LOCALAPPDATA%%, with
-    an explicit failure policy instead of a blind ``os.access`` guess:
+    A configured storage context always wins. Under test that context is a
+    sandbox and resolution is fail-closed: if test mode is active without a
+    valid sandbox, :func:`current_context` raises instead of answering a
+    production path. A quiet fallback here is exactly how a GUI test came to
+    overwrite the operator's notes.
+
+    For a production context the legacy rules below still apply: prefer the
+    exe-local (portable) ``data/`` dir over %%LOCALAPPDATA%%, with an explicit
+    failure policy instead of a blind ``os.access`` guess:
 
     * CASE A — portable dir does NOT exist and cannot be created/written:
       fall back to AppData (nothing to lose, nothing is hidden).
@@ -126,6 +134,13 @@ def get_data_dir() -> str:
     * CASE C — the portable path exists as a FILE: fail closed if it looks
       like a database (the user's data is ambiguous), else fall back.
     """
+    from fastprompter.utils.storage_context import current_context
+
+    ctx = current_context()
+    if ctx.sandboxed:
+        os.makedirs(ctx.data_dir, exist_ok=True)
+        return ctx.data_dir
+
     exe_dir = get_exe_dir()
     portable_dir = os.path.join(exe_dir, "data")
 
@@ -183,14 +198,56 @@ def get_data_dir() -> str:
 
 def get_db_path(profile_id=1) -> str:
     db_name = "local_data_v15.db" if profile_id == 1 else f"local_data_v15_p{profile_id}.db"
-    return os.path.join(get_data_dir(), db_name)
+    from fastprompter.utils.storage_context import current_context
+
+    ctx = current_context()
+    base = ctx.db_dir if ctx.sandboxed else get_data_dir()
+    os.makedirs(base, exist_ok=True)
+    return os.path.join(base, db_name)
 
 
-def get_portable_backup_dir() -> str:
+def sqlite_read_uri(path: str) -> str:
+    """Percent-safe read-only SQLite URI for ``path``.
+
+    SQLite's URI grammar reserves ``#`` (fragment), ``?`` (query) and ``%``
+    (percent escape), and both characters are legal in Windows paths. A raw
+    ``f"file:{path}?mode=ro"`` therefore truncates the name at ``#`` and opens
+    a DIFFERENT database, or fails to open at all on a ``%41`` sequence.
+    ``pathlib.Path.as_uri`` percent-encodes exactly those characters, and
+    ``abspath`` keeps the spelling the caller handed in (no symlink resolve).
+    This is the single constructor every read-only connection uses.
+    """
+    return pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+
+
+def get_default_backup_dir() -> str:
+    """The legacy hardcoded Markdown backup destination.
+
+    Kept as a *discovery* path, never as a silent write target: existing
+    backups under it are the operator's and are preserved during migration.
+    """
     home = os.path.expanduser("~")
     documents = os.path.join(home, "Documents")
     base = documents if os.path.isdir(documents) else home
-    backup_dir = os.path.join(base, ".fastprompter")
+    return os.path.join(base, ".fastprompter")
+
+
+def get_portable_backup_dir() -> str:
+    """Markdown backup destination, resolved from explicit configuration.
+
+    The destination is operator-configurable (see
+    :mod:`fastprompter.utils.backup_config`); the historical home/Documents
+    path remains only as the default for a profile that has never chosen one,
+    and existing files there are left alone.
+    """
+    from fastprompter.utils.backup_config import configured_markdown_root
+    from fastprompter.utils.storage_context import current_context
+
+    ctx = current_context()
+    if ctx.sandboxed:
+        os.makedirs(ctx.markdown_backup_root, exist_ok=True)
+        return ctx.markdown_backup_root
+    backup_dir = configured_markdown_root() or get_default_backup_dir()
     os.makedirs(backup_dir, exist_ok=True)
     return backup_dir
 

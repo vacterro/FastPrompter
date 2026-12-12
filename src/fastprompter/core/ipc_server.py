@@ -26,9 +26,80 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
 from fastprompter.core.logging import logger
 
-SERVER_NAME = "FastPrompter_Server_V15"
+_DEFAULT_SERVER_NAME = "FastPrompter_Server_V15"
+SERVER_NAME = _DEFAULT_SERVER_NAME
 
 _ACK_TIMEOUT_MS = 1500
+
+
+_INVALID_SERVER_NAME = _DEFAULT_SERVER_NAME + "_sandbox_invalid"
+_PRODUCTION_TOKEN_NAME = "fastprompter_ipc.token"
+_INVALID_TOKEN_NAME = "fastprompter_ipc_sandbox_invalid.token"
+
+
+def _sandbox_intent() -> bool:
+    """The one storage-context answer: did this process declare a sandbox?
+
+    Checked even when context resolution fails, so a malformed sandbox never
+    falls back to the operator's production IPC endpoint or token file.
+    """
+    try:
+        from fastprompter.utils.storage_context import sandbox_intent
+        return bool(sandbox_intent())
+    except Exception:                                    # noqa: BLE001
+        return bool(os.environ.get("FASTPROMPTER_SANDBOX_ROOT")
+                    or os.environ.get("FASTPROMPTER_TEST_MODE"))
+
+
+def _server_name() -> str:
+    """Single-instance identity for THIS process's storage context.
+
+    Precedence:
+
+    1. an explicit ``SERVER_NAME`` override (tests, tools, a caller that must
+       pin the name) always wins;
+    2. a valid test sandbox gets its own nonce-scoped name — otherwise a
+       sandboxed launch would either hand over to the operator's real window
+       or be refused as a second instance;
+    3. a declared but unresolved/empty-nonce sandbox gets the reserved
+       invalid name, never the production one (fail closed);
+    4. production keeps the historical name exactly, so an already-running
+       instance of the same family still answers a second launch.
+    """
+    if SERVER_NAME != _DEFAULT_SERVER_NAME:
+        return SERVER_NAME
+    from fastprompter.utils.storage_context import current_context
+    try:
+        ctx = current_context()
+    except Exception:                                    # noqa: BLE001
+        return _INVALID_SERVER_NAME if _sandbox_intent() else SERVER_NAME
+    if not getattr(ctx, "sandboxed", False):
+        return SERVER_NAME
+    return ctx.mutex_name
+
+
+def _token_path() -> str:
+    """Per-context IPC token file.
+
+    A shared fixed name let a sandboxed process overwrite the operator's token
+    and break authentication against their own running window. A declared but
+    unresolved/empty-nonce sandbox uses a reserved invalid token path rather
+    than the production file.
+    """
+    from fastprompter.utils.storage_context import current_context
+    try:
+        ctx = current_context()
+    except Exception:                                    # noqa: BLE001
+        if _sandbox_intent():
+            return os.path.join(tempfile.gettempdir(), _INVALID_TOKEN_NAME)
+        return os.path.join(tempfile.gettempdir(), _PRODUCTION_TOKEN_NAME)
+    if not getattr(ctx, "sandboxed", False):
+        return os.path.join(tempfile.gettempdir(), _PRODUCTION_TOKEN_NAME)
+    nonce = str(getattr(ctx, "nonce", "") or "").strip()
+    if not nonce:
+        return os.path.join(tempfile.gettempdir(), _INVALID_TOKEN_NAME)
+    return os.path.join(tempfile.gettempdir(),
+                        f"fastprompter_ipc_{nonce}.token")
 
 #: Hard ceiling on one assembled frame. A valid authentication frame is a UUID
 #: token plus the fixed grammar, so a few hundred bytes already carries huge
@@ -54,7 +125,7 @@ def try_connect_to_server(retries: int = 3, delay: float = 0.05) -> QLocalSocket
     Returns a connected ``QLocalSocket`` if another instance is already
     listening, or ``None`` if no instance is found (caller should start a new one).
     """
-    token_file = os.path.join(tempfile.gettempdir(), "fastprompter_ipc.token")
+    token_file = _token_path()
     token = ""
     if os.path.exists(token_file):
         try:
@@ -63,9 +134,10 @@ def try_connect_to_server(retries: int = 3, delay: float = 0.05) -> QLocalSocket
         except Exception:
             logger.debug("Failed to read IPC token file %s", token_file)
 
+    listening = _server_name()
     for _ in range(retries):
         sock = QLocalSocket()
-        sock.connectToServer(SERVER_NAME)
+        sock.connectToServer(listening)
         if sock.waitForConnected(100):
             if token:
                 sock.setProperty("ipc_token", token)
@@ -142,7 +214,7 @@ def request_show(ack_timeout_ms=_ACK_TIMEOUT_MS, grace_ms=3000) -> bool:
 
 def _get_token() -> str:
     """Read or generate an IPC authentication token."""
-    token_file = os.path.join(tempfile.gettempdir(), "fastprompter_ipc.token")
+    token_file = _token_path()
     token = str(uuid.uuid4())
     try:
         with open(token_file, "w") as f:
@@ -306,11 +378,12 @@ class IpcServer:
         # removeServer clears a name left behind by a process that died
         # without closing it, which is what lets a launch recover from a
         # corpse rather than inheriting its silence.
-        self._server.removeServer(SERVER_NAME)
-        if not self._server.listen(SERVER_NAME):
+        name = _server_name()
+        self._server.removeServer(name)
+        if not self._server.listen(name):
             logger.warning(
                 "IPC: could not own %s (%s); running without single-instance "
-                "handover", SERVER_NAME, self._server.errorString())
+                "handover", name, self._server.errorString())
             return
         self._server.newConnection.connect(self._on_new_connection)
 

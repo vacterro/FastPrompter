@@ -17,7 +17,7 @@ import os
 import sqlite3
 import threading
 
-from fastprompter.core import sound_library
+from fastprompter.core import native_backend, sound_library
 from fastprompter.core.voice_engine import COUNTDOWN_THRESHOLDS, VoicePack
 
 VOICE_DB_NAME = "audio.db"
@@ -139,7 +139,7 @@ def import_pack_files(paths, pack_type: str) -> int:
     return written
 
 
-def parse_thresholds(raw: object) -> list[int]:
+def _py_parse_thresholds(raw: object) -> list[int]:
     known = {seconds for seconds, _label in COUNTDOWN_THRESHOLDS}
     if isinstance(raw, (list, tuple, set)):
         parts = list(raw)
@@ -154,6 +154,72 @@ def parse_thresholds(raw: object) -> list[int]:
         if value in known and value not in out:
             out.append(value)
     return sorted(out, reverse=True)
+
+
+def _encodable_text(value) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _heal_row(value):
+    """(kind, text, int, float) classification for the native binding."""
+    if isinstance(value, bool):
+        return (0, None, 1 if value else 0, None)
+    if isinstance(value, int):
+        if not (-(2**63) <= value < 2**63):
+            return None
+        return (1, None, value, None)
+    if isinstance(value, float):
+        return (2, None, None, value)
+    if isinstance(value, str):
+        if not _encodable_text(value):
+            return None
+        return (3, value, None, None)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        # int(b"300") parses like int("300") in the canon.
+        try:
+            text = bytes(value).decode("ascii")
+        except (UnicodeDecodeError, ValueError):
+            return (4, None, None, None)
+        if not _encodable_text(text):
+            return None
+        return (3, text, None, None)
+    return (4, None, None, None)
+
+
+def parse_thresholds(raw: object) -> list[int]:
+    if isinstance(raw, (list, tuple, set)):
+        rows = []
+        supported = True
+        for part in raw:
+            row = _heal_row(part)
+            if row is None:
+                supported = False
+                break
+            rows.append(row)
+        scalar_text = None
+    else:
+        rows = []
+        scalar_text = str(raw or "")
+        # split(",") pieces keep their whitespace for the native
+        # per-part strip; a surrogate anywhere refuses native.
+        supported = _encodable_text(scalar_text)
+
+    def native_parse(native):
+        got = native.voice_store_parse_thresholds(rows, scalar_text)
+        if got is None:
+            # Canon raises OverflowError (inf element); reproduce.
+            return _py_parse_thresholds(raw)
+        return got
+
+    return native_backend.dispatch(
+        "voice_store.parse_thresholds",
+        lambda: _py_parse_thresholds(raw),
+        native_parse,
+        unsupported_reason=None if supported else "voice_store.part")
 
 
 class VoiceStore:

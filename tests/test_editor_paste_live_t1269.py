@@ -755,6 +755,9 @@ def test_no_rich_branch_returns_silently_when_text_is_present(win, sounds,
     """
     editor = _reset(win)
     editor.setPlainText("")
+    # This test is about the CONTENT/fallback contract; T-1541's path mode is
+    # covered by its own cases below and would settle on the path instead.
+    monkeypatch.setitem(win.data, "text_file_paste_style", "content")
     # ``_insert_from_mime_data`` consults the silo folder for images.
     editor.main_win._silo_folder_dir = lambda *a, **k: str(tmp_path)
 
@@ -936,3 +939,90 @@ exist in QTest: the event is delivered to the widget, so the shortcut never
         shortcut.setEnabled(False)
         shortcut.deleteLater()
         _APP.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# T-1541: a copied text file pastes as its path when the setting says so
+# ---------------------------------------------------------------------------
+
+def _text_file(tmp_path, name="note.md", body="SECRET-CONTENT-1541"):
+    target = tmp_path / name
+    target.write_text(body, encoding="utf-8")
+    return target
+
+
+def test_copied_text_file_pastes_its_path_by_default(win, tmp_path, monkeypatch):
+    editor = _reset(win)
+    editor.setPlainText("")
+    target = _text_file(tmp_path)
+    monkeypatch.setitem(win.data, "text_file_paste_style", "path")
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(target))])
+
+    _direct_mime_for_branch_coverage(editor, data)
+    _APP.processEvents()
+
+    text = editor.toPlainText()
+    assert target.name in text
+    assert "SECRET-CONTENT-1541" not in text
+    assert editor.paste_diagnostics()[-1]["branch"] == "urls_file_path"
+
+
+def test_copied_text_file_pastes_its_contents_when_configured(win, tmp_path,
+                                                              monkeypatch):
+    editor = _reset(win)
+    editor.setPlainText("")
+    target = _text_file(tmp_path)
+    monkeypatch.setitem(win.data, "text_file_paste_style", "content")
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(target))])
+
+    _direct_mime_for_branch_coverage(editor, data)
+    _APP.processEvents()
+
+    text = editor.toPlainText()
+    assert "SECRET-CONTENT-1541" in text
+    assert str(target) not in text
+    assert editor.paste_diagnostics()[-1]["branch"] == "urls_file_text"
+
+
+def test_a_plain_text_file_path_pastes_as_the_path_in_path_mode(win, tmp_path,
+                                                               monkeypatch):
+    editor = _reset(win)
+    editor.setPlainText("")
+    target = _text_file(tmp_path)
+    monkeypatch.setitem(win.data, "text_file_paste_style", "path")
+    data = QMimeData()
+    data.setText(str(target))
+
+    _direct_mime_for_branch_coverage(editor, data)
+    _APP.processEvents()
+
+    text = editor.toPlainText()
+    assert str(target) in text
+    assert "SECRET-CONTENT-1541" not in text
+    assert editor.paste_diagnostics()[-1]["branch"] == "text_path_path"
+
+
+def test_a_malformed_text_file_paste_style_falls_back_to_path(win):
+    from fastprompter.ui.editor import text_file_paste_style
+
+    original = win.data.get("text_file_paste_style")
+    try:
+        win.data["text_file_paste_style"] = "not-a-style"
+        assert text_file_paste_style(win) == "path"
+        win.data.pop("text_file_paste_style", None)
+        assert text_file_paste_style(win) == "path"
+    finally:
+        if original is None:
+            win.data.pop("text_file_paste_style", None)
+        else:
+            win.data["text_file_paste_style"] = original
+
+
+def test_settings_expose_the_text_file_paste_choice(win):
+    win._ensure_settings_built()
+    combo = win.cb_text_file_paste
+    values = [combo.itemData(i) for i in range(combo.count())]
+    assert values == ["content", "path"]
+    assert combo.currentData() in ("content", "path")

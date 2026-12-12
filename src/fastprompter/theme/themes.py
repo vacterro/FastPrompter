@@ -1,4 +1,105 @@
-def clamp_byte(v):
+"""Theme palettes and the QSS they generate.
+
+The pure color/QSS stage (hex parsing, blending, the three fragment
+builders and ``generate_custom_theme``) dispatches through
+``native_backend`` to the Rust port in ``fastprompter-core`` (T-1582);
+the Python implementations below stay canonical and are the fallback
+for every mode except ``strict_rust``. ``theme_raw_colors`` reads a Qt
+widget cache and the static ``THEMES`` table is literal data, so both
+stay Python by design.
+"""
+
+from __future__ import annotations
+
+import math
+
+from fastprompter.core import native_backend
+
+# --- native eligibility gates --------------------------------------------
+# The native binding takes typed values. A call whose Python argument is
+# outside the representable contract (non-finite blend factors, a palette
+# that is not a str->value dict, lone-surrogate text PyO3 cannot carry)
+# stays on the Python path so the original exception/behaviour is
+# preserved exactly. django-style ``_py_`` bodies below are the canon.
+
+def _text_ok(value) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _encodable(value) -> bool:
+    if not isinstance(value, str):
+        return True
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _palette_ok(value) -> bool:
+    """Native-eligible palette: a dict of str keys to str values only.
+
+    ``.get(key, default)`` in the canon returns a present non-string
+    verbatim (``5`` interpolates into the QSS), while the native row
+    contract carries strings only, so such palettes stay on the canon
+    in every mode instead of being silently healed here.
+    ``generate_custom_theme`` is the one exception: its own boundary
+    heals non-strings, so its gate accepts them (handled there).
+    """
+    return isinstance(value, dict) and all(
+        isinstance(k, str) and _encodable(k) and isinstance(v, str)
+        and _encodable(v)
+        for k, v in value.items())
+
+
+def _finite_number(value) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _palette_rows(value) -> list:
+    """(key, str-value-or-None) rows in dict order for the native call."""
+    return [
+        (k, v if isinstance(v, str) else None) for k, v in value.items()
+    ]
+
+
+def _healed_items(value) -> dict:
+    """The dict ``generate_custom_theme`` would start from, healed.
+
+    Non-string values become the key default (grey for unknown keys) --
+    the same generation-boundary healing the ``_py_`` canon performs --
+    so the native batch sees canonical strings only.
+    """
+    healed = {}
+    for k, v in dict(value or {}).items():
+        if isinstance(v, str):
+            healed[k] = v
+        else:
+            healed[k] = CUSTOM_COLOR_DEFAULTS.get(k, "#808080")
+    return healed
+
+
+def _themes_native_reason(text) -> str | None:
+    if not isinstance(text, str):
+        return "themes.text"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "themes.lone_surrogate"
+    return None
+
+
+def _float_reason(value, label: str) -> str | None:
+    if not _finite_number(value):
+        return f"themes.{label}"
+    return None
+
+
+def _py_clamp_byte(v):
     return max(0, min(255, int(round(v))))
 
 
@@ -21,9 +122,16 @@ def theme_raw_colors(main_win, fallback):
     return raw
 
 
-def hex_to_rgb(h):
+def _py_hex_to_rgb(h):
     """#rgb or #rrggbb -> (r, g, b). Invalid input falls back to mid grey."""
-    h = (h or "").strip().lstrip("#")
+    if not isinstance(h, str):
+        # The documented fallback must cover EVERY invalid input. Persisted
+        # custom-colour mappings can carry an int/list/dict (the settings codec
+        # validates only the top-level type); calling .strip() on those raised
+        # AttributeError inside theme generation, which apply_theme runs during
+        # window construction -- so one corrupt value stopped the app starting.
+        return (128, 128, 128)
+    h = h.strip().lstrip("#")
     if len(h) == 3:
         h = "".join(ch * 2 for ch in h)
     if len(h) != 6:
@@ -34,7 +142,7 @@ def hex_to_rgb(h):
         return (128, 128, 128)
 
 
-def blend_hex(c1, c2, t):
+def _py_blend_hex(c1, c2, t):
     """Blend two hex colors: t=0 -> c1, t=1 -> c2.
 
     Shared by every widget that has to derive a theme-aware shade from the
@@ -42,12 +150,12 @@ def blend_hex(c1, c2, t):
     highlighter, header bar) — previously each kept its own private copy.
     """
     t = max(0.0, min(1.0, float(t)))
-    r1, g1, b1 = hex_to_rgb(c1)
-    r2, g2, b2 = hex_to_rgb(c2)
-    return f"#{clamp_byte(r1 + (r2 - r1) * t):02x}{clamp_byte(g1 + (g2 - g1) * t):02x}{clamp_byte(b1 + (b2 - b1) * t):02x}"
+    r1, g1, b1 = _py_hex_to_rgb(c1)
+    r2, g2, b2 = _py_hex_to_rgb(c2)
+    return f"#{_py_clamp_byte(r1 + (r2 - r1) * t):02x}{_py_clamp_byte(g1 + (g2 - g1) * t):02x}{_py_clamp_byte(b1 + (b2 - b1) * t):02x}"
 
 
-def header_tint(raw):
+def _py_header_tint(raw):
     """Background of the header/toolbar bar for a theme's raw colours.
 
     Lives here because two places need the identical value: theme_mixin
@@ -56,17 +164,17 @@ def header_tint(raw):
     behind it when it was built and showed the Default theme's tint on every
     other theme - a visible square that never followed the theme.
     """
-    return blend_hex(raw.get("bg_main", "#1a1a1a"),
+    return _py_blend_hex(raw.get("bg_main", "#1a1a1a"),
                      raw.get("accent", "#bfa65e"), 0.16)
 
 
-def hex_to_rgba(h, alpha):
+def _py_hex_to_rgba(h, alpha):
     """Hex color -> 'rgba(r, g, b, a)' for QSS. alpha is 0.0-1.0."""
-    r, g, b = hex_to_rgb(h)
+    r, g, b = _py_hex_to_rgb(h)
     return f"rgba({r}, {g}, {b}, {max(0.0, min(1.0, float(alpha))):.2f})"
 
 
-def scrollbar_qss(raw_colors):
+def _py_scrollbar_qss(raw_colors):
     """Thin, ghost-until-hovered scrollbars tinted from the active theme.
 
     Native scrollbars dominate the window visually; this keeps them 7px,
@@ -77,16 +185,16 @@ def scrollbar_qss(raw_colors):
 QScrollBar:vertical {{ background: transparent; width: 7px; margin: 0px; }}
 QScrollBar:horizontal {{ background: transparent; height: 7px; margin: 0px; }}
 QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
-    background: {hex_to_rgba(accent, 0.28)}; border: none; border-radius: 0px; min-height: 24px; min-width: 24px;
+    background: {_py_hex_to_rgba(accent, 0.28)}; border: none; border-radius: 0px; min-height: 24px; min-width: 24px;
 }}
-QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: {hex_to_rgba(accent, 0.85)}; }}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: {_py_hex_to_rgba(accent, 0.85)}; }}
 QScrollBar::handle:vertical:pressed, QScrollBar::handle:horizontal:pressed {{ background: {accent}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0px; width: 0px; border: none; background: none; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 
-def header_view_qss(raw_colors):
+def _py_header_view_qss(raw_colors):
     """Table/list headers and grid lines, tinted from the active theme.
 
     Nothing in any theme sheet mentioned `QHeaderView` or `gridline-color`
@@ -108,7 +216,7 @@ def header_view_qss(raw_colors):
     # little: dark themes get a subtly lighter dark row, and a pale theme
     # (Vintage Classic has a white bg_text) gets a subtly darker one — never
     # the unstyled white default either way.
-    alt_bg = blend_hex(view_bg, fg, 0.08)
+    alt_bg = _py_blend_hex(view_bg, fg, 0.08)
     return f"""
 QHeaderView {{ background-color: {bg}; border: none; }}
 QHeaderView::section {{
@@ -127,7 +235,7 @@ QTableCornerButton::section {{ background-color: {bg}; border: none; }}
 """
 
 
-def control_surfaces_qss(raw_colors):
+def _py_control_surfaces_qss(raw_colors):
     """Sub-controls the theme sheets never mentioned (T-1461).
 
     Every sheet styles the *frame* of a checkbox, combo, spin box, etc., but
@@ -223,7 +331,7 @@ CUSTOM_COLOR_DEFAULTS = {
     "notif_btn_pressed": "#434343",
 }
 
-def generate_custom_theme(c):
+def _py_generate_custom_theme(c):
     # copy first: this used to c.setdefault() straight into the caller's dict,
     # silently mutating shared config references
     c = dict(c or {})
@@ -239,20 +347,20 @@ def generate_custom_theme(c):
         "notif_header_text": c["accent"],
         "notif_title": c["accent"],
         "notif_text": c["text_main"],
-        "notif_info": blend_hex(c["text_main"], c["border_light"], 0.5),
+        "notif_info": _py_blend_hex(c["text_main"], c["border_light"], 0.5),
         "notif_accent": c["accent"],
         "notif_border": c["border_light"],
         "notif_border_dark": c["border_dark"],
         "notif_btn_bg": c["btn_bg"],
         "notif_btn_text": c["accent"],
-        "notif_btn_pressed": blend_hex(c["btn_bg"], c["border_light"], 0.5),
+        "notif_btn_pressed": _py_blend_hex(c["btn_bg"], c["border_light"], 0.5),
     }
 
     # Backward heal missing 6 new tokens if the old 6 were present
     if "notif_header_text" not in c and "notif_accent" in c:
         c["notif_header_text"] = c["notif_accent"]
     if "notif_info" not in c and "notif_text" in c and "notif_border" in c:
-        c["notif_info"] = blend_hex(c["notif_text"], c["notif_border"], 0.5)
+        c["notif_info"] = _py_blend_hex(c["notif_text"], c["notif_border"], 0.5)
     if "notif_border_dark" not in c and "border_dark" in c:
         c["notif_border_dark"] = c["border_dark"]
     if "notif_btn_bg" not in c and "notif_header" in c:
@@ -260,7 +368,7 @@ def generate_custom_theme(c):
     if "notif_btn_text" not in c and "notif_accent" in c:
         c["notif_btn_text"] = c["notif_accent"]
     if "notif_btn_pressed" not in c and "notif_header" in c and "notif_border" in c:
-        c["notif_btn_pressed"] = blend_hex(c["notif_header"], c["notif_border"], 0.5)
+        c["notif_btn_pressed"] = _py_blend_hex(c["notif_header"], c["notif_border"], 0.5)
 
     for k, v in derived.items():
         c.setdefault(k, v)
@@ -268,6 +376,16 @@ def generate_custom_theme(c):
     # 3. Any remaining from defaults
     for k, v in CUSTOM_COLOR_DEFAULTS.items():
         c.setdefault(k, v)
+
+    # 4. A present-but-invalid value must never leave this boundary. Paint
+    #    consumers call QColor(raw_value) unguarded, and Qt raises TypeError
+    #    for anything that is not a str -- inside a paintEvent slot, which
+    #    PyQt treats as fatal. Replace non-strings with the key's default
+    #    (grey for unknown extra keys) so every consumer receives text.
+    for key, value in list(c.items()):
+        if not isinstance(value, str):
+            c[key] = CUSTOM_COLOR_DEFAULTS.get(key, "#808080")
+
     return {
         "stylesheet": f"""
 QWidget {{ background-color: {c['bg_main']}; color: {c['text_main']}; font-size: 11px; }}
@@ -307,7 +425,7 @@ QDockWidget::title {{ padding: 1px; border: 1px solid {c['border_dark']}; backgr
 
 THEMES = {
     # You can easily add your own themes! Just uncomment the block below and adjust colors:
-    # "My Awesome Theme": generate_custom_theme({
+    # "My Awesome Theme": _py_generate_custom_theme({
     #     "bg_main": "#1a1a1a", "bg_text": "#2c2c2c", "text_main": "#c0c0c0",
     #     "border_light": "#4d4d4d", "border_dark": "#0a0a0a",
     #     "btn_bg": "#2b2b2b", "btn_pressed": "#141414", "btn_text": "#c0c0c0",
@@ -320,43 +438,43 @@ THEMES = {
     # pressed state, exactly how ProblipScreen.kt uses it), Surface->btn_bg,
     # Bevel->border_light, BDark->border_dark, TextMain->text_main,
     # TextDim->btn_text, Gold->accent.  No existing palette is modified.
-    'Dark Golden (Win95)': generate_custom_theme({
+    'Dark Golden (Win95)': _py_generate_custom_theme({
         "bg_main": "#342012", "bg_text": "#24170C", "text_main": "#E2CA95",
         "border_light": "#826941", "border_dark": "#1C1208",
         "btn_bg": "#4A341B", "btn_pressed": "#24170C", "btn_text": "#C5AB6E",
         "accent": "#D3B57A"
     }),
-    'Claude Code': generate_custom_theme({
+    'Claude Code': _py_generate_custom_theme({
         "bg_main": "#29241D", "bg_text": "#1C1914", "text_main": "#E0B997",
         "border_light": "#75644F", "border_dark": "#15130F",
         "btn_bg": "#3B362A", "btn_pressed": "#1C1914", "btn_text": "#C39870",
         "accent": "#D1A27C"
     }),
-    'Antigravity': generate_custom_theme({
+    'Antigravity': _py_generate_custom_theme({
         "bg_main": "#1B1F2C", "bg_text": "#12151E", "text_main": "#95DEE2",
         "border_light": "#4B6678", "border_dark": "#0D0F17",
         "btn_bg": "#272B3E", "btn_pressed": "#12151E", "btn_text": "#6EBFC5",
         "accent": "#7AD0D3"
     }),
-    'K-Lite (MPC-HC)': generate_custom_theme({
+    'K-Lite (MPC-HC)': _py_generate_custom_theme({
         "bg_main": "#212325", "bg_text": "#171819", "text_main": "#B8BABF",
         "border_light": "#5E6165", "border_dark": "#111213",
         "btn_bg": "#303235", "btn_pressed": "#171819", "btn_text": "#95989E",
         "accent": "#A2A5AB"
     }),
-    'FreeBuff': generate_custom_theme({
+    'FreeBuff': _py_generate_custom_theme({
         "bg_main": "#1B232B", "bg_text": "#13181D", "text_main": "#A0E295",
         "border_light": "#506B5F", "border_dark": "#0E1116",
         "btn_bg": "#28303D", "btn_pressed": "#13181D", "btn_text": "#7AC56E",
         "accent": "#89D37A"
     }),
-    'CodeNomad': generate_custom_theme({
+    'CodeNomad': _py_generate_custom_theme({
         "bg_main": "#1C242A", "bg_text": "#13181D", "text_main": "#B099DE",
         "border_light": "#575776", "border_dark": "#0E1216",
         "btn_bg": "#29313C", "btn_pressed": "#13181D", "btn_text": "#9C84C8",
         "accent": "#9D86D1"
     }),
-    "Default": generate_custom_theme({
+    "Default": _py_generate_custom_theme({
         "bg_main": "#1a1a1a", "bg_text": "#2c2c2c", "text_main": "#c0c0c0",
         "border_light": "#4d4d4d", "border_dark": "#0a0a0a",
         "btn_bg": "#2b2b2b", "btn_pressed": "#141414", "btn_text": "#c0c0c0",
@@ -364,7 +482,7 @@ THEMES = {
     }),
     "Golden Vintage": {
         "stylesheet": """
-QWidget { background-color: #1a1a1a; color: #c4ba9f; font-size: 11px; }
+QWidget { background-color: #1a1a1a; color: #c4ba9f; }
 QMainWindow { background-color: #1a1a1a; border: 1px solid #4a4a4a; }
 QTextEdit { background-color: #0f0f0f; color: #dcd3b6; border: 1px inset #050505; padding: 2px; }
 QPushButton { background-color: #2b2b2b; color: #bfa65e; border: 1px outset #4a4a4a; padding: 2px 4px; }
@@ -408,7 +526,7 @@ QDockWidget::title { padding: 2px; border: 1px outset #4a4a4a; background-color:
     },
     "Golden Default": {
         "stylesheet": """
-QWidget { background-color: #232018; color: #d4c89a; font-size: 11px; }
+QWidget { background-color: #232018; color: #d4c89a; }
 QMainWindow { background-color: #232018; border: 1px solid #5a5040; }
 QTextEdit { background-color: #1a1810; color: #d4c89a; border: 1px inset #100e08; padding: 2px; }
 QPushButton { background-color: #332e22; color: #f0d060; border: 1px outset #5a5040; padding: 2px 4px; }
@@ -452,7 +570,7 @@ QDockWidget::title { padding: 2px; border: 1px outset #5a5040; background-color:
     },
     "Vintage Dark": {
         "stylesheet": """
-QWidget { background-color: #1b1b1b; color: #c0c0c0; font-size: 11px; }
+QWidget { background-color: #1b1b1b; color: #c0c0c0; }
 QMainWindow { background-color: #1b1b1b; border: 2px solid #4d4d4d; }
 QTextEdit { background-color: #181818; color: #c0c0c0; border: 2px solid; border-top-color: #0a0a0a; border-left-color: #0a0a0a; border-right-color: #4d4d4d; border-bottom-color: #4d4d4d; padding: 2px; }
 QPushButton { background-color: #2b2b2b; color: #c0c0c0; border: 2px solid; border-top-color: #4d4d4d; border-left-color: #4d4d4d; border-right-color: #0a0a0a; border-bottom-color: #0a0a0a; padding: 2px 4px; }
@@ -496,7 +614,7 @@ QDockWidget::title { padding: 1px; border: 2px solid; border-top-color: #4d4d4d;
     },
     "Vintage Classic": {
         "stylesheet": """
-QWidget { background-color: #c0c0c0; color: #000000; font-size: 11px; }
+QWidget { background-color: #c0c0c0; color: #000000; }
 QMainWindow { background-color: #c0c0c0; border: 2px solid #808080; }
 QTextEdit { background-color: #ffffff; color: #000000; border: 2px inset #808080; padding: 4px; }
 QPushButton { background-color: #c0c0c0; color: #000000; border: 2px outset #ffffff; padding: 3px 6px; }
@@ -540,7 +658,7 @@ QDockWidget::title { padding: 2px; border: 2px outset #ffffff; background-color:
     },
     "Dark 2 (OLED)": {
         "stylesheet": """
-QWidget { background-color: #000000; color: #a0a0a0; font-size: 11px; }
+QWidget { background-color: #000000; color: #a0a0a0; }
 QMainWindow { background-color: #000000; border: 1px solid #1a1a1a; }
 QTextEdit { background-color: #000000; color: #b0b0b0; border: 1px solid #1a1a1a; padding: 2px; }
 QPushButton { background-color: #0a0a0a; color: #a0a0a0; border: 1px solid #1a1a1a; padding: 2px 4px; }
@@ -585,22 +703,140 @@ QDockWidget::title { padding: 1px; border: 1px solid #1a1a1a; background-color: 
     # Popular community palettes. Built through generate_custom_theme() so
     # they carry the same 15-key raw_colors schema every theme-aware widget
     # reads — no extra wiring needed for any of them.
-    "Dracula": generate_custom_theme({
+    "Dracula": _py_generate_custom_theme({
         "bg_main": "#282a36", "bg_text": "#21222c", "text_main": "#f8f8f2",
         "border_light": "#6272a4", "border_dark": "#191a21",
         "btn_bg": "#44475a", "btn_pressed": "#565a72", "btn_text": "#f8f8f2",
         "accent": "#bd93f9",
     }),
-    "Nord": generate_custom_theme({
+    "Nord": _py_generate_custom_theme({
         "bg_main": "#2e3440", "bg_text": "#272c36", "text_main": "#d8dee9",
         "border_light": "#4c566a", "border_dark": "#232831",
         "btn_bg": "#3b4252", "btn_pressed": "#4c566a", "btn_text": "#eceff4",
         "accent": "#88c0d0",
     }),
-    "Solarized Dark": generate_custom_theme({
+    "Solarized Dark": _py_generate_custom_theme({
         "bg_main": "#002b36", "bg_text": "#073642", "text_main": "#93a1a1",
         "border_light": "#586e75", "border_dark": "#001f27",
         "btn_bg": "#073642", "btn_pressed": "#0a4655", "btn_text": "#eee8d5",
         "accent": "#268bd2",
     }),
 }
+
+
+# --- public API -----------------------------------------------------------
+# Each wrapper dispatches to the Rust port under the selected backend mode
+# and falls back to the ``_py_`` canon above. ``THEMES`` is built at import
+# time through ``_py_generate_custom_theme`` so the static table never
+# depends on the optional extension.
+
+def clamp_byte(v):
+    reason = _float_reason(v, "clamp_byte_value")
+    return native_backend.dispatch(
+        "themes.clamp_byte",
+        lambda: _py_clamp_byte(v),
+        lambda native: native.themes_clamp_byte(
+            float(v) if _finite_number(v) else v),
+        unsupported_reason=reason)
+
+
+def hex_to_rgb(h):
+    reason = _themes_native_reason(h) if isinstance(h, str) else None
+    return native_backend.dispatch(
+        "themes.hex_to_rgb",
+        lambda: _py_hex_to_rgb(h),
+        lambda native: native.themes_hex_to_rgb(h if isinstance(h, str) else None),
+        unsupported_reason=reason)
+
+
+def blend_hex(c1, c2, t):
+    reason = None
+    if isinstance(c1, str):
+        reason = _themes_native_reason(c1)
+    if reason is None and isinstance(c2, str):
+        reason = _themes_native_reason(c2)
+    if reason is None:
+        reason = _float_reason(t, "blend_hex_t")
+    # Adoption Policy 2.0 (T-1598): measured 0.841x — one lerped hex
+    # triple cannot pay a crossing. Python-intentional.
+    return native_backend.dispatch_to_python(
+        "themes.blend_hex",
+        lambda: _py_blend_hex(c1, c2, t),
+        "adoption.python_intentional:blend_hex_0.841x")
+
+
+def header_tint(raw):
+    reason = None if _palette_ok(raw) else "themes.header_tint_raw"
+    return native_backend.dispatch(
+        "themes.header_tint",
+        lambda: _py_header_tint(raw),
+        lambda native: native.themes_header_tint(_palette_rows(raw)),
+        unsupported_reason=reason)
+
+
+def hex_to_rgba(h, alpha):
+    reason = _themes_native_reason(h) if isinstance(h, str) else None
+    if reason is None:
+        reason = _float_reason(alpha, "hex_to_rgba_alpha")
+    return native_backend.dispatch(
+        "themes.hex_to_rgba",
+        lambda: _py_hex_to_rgba(h, alpha),
+        lambda native: native.themes_hex_to_rgba(
+            h if isinstance(h, str) else None, float(alpha)),
+        unsupported_reason=reason)
+
+
+def scrollbar_qss(raw_colors):
+    # Adoption Policy 2.0 (T-1598): measured 0.805x (themes_bench.json).
+    # Palette-row extraction + crossing exceeds the f-string build.
+    return native_backend.dispatch_to_python(
+        "themes.scrollbar_qss",
+        lambda: _py_scrollbar_qss(raw_colors),
+        "adoption.python_intentional:scrollbar_qss_0.805x")
+
+
+def header_view_qss(raw_colors):
+    reason = None if _palette_ok(raw_colors) else "themes.header_view_raw"
+    return native_backend.dispatch(
+        "themes.header_view_qss",
+        lambda: _py_header_view_qss(raw_colors),
+        lambda native: native.themes_header_view_qss(_palette_rows(raw_colors)),
+        unsupported_reason=reason)
+
+
+def control_surfaces_qss(raw_colors):
+    reason = None if _palette_ok(raw_colors) else "themes.control_surfaces_raw"
+    return native_backend.dispatch(
+        "themes.control_surfaces_qss",
+        lambda: _py_control_surfaces_qss(raw_colors),
+        lambda native: native.themes_control_surfaces_qss(_palette_rows(raw_colors)),
+        unsupported_reason=reason)
+
+
+def generate_custom_theme(c):
+    reason = None
+    if c is not None and not isinstance(c, dict):
+        reason = "themes.generate_custom_theme_input"
+    elif isinstance(c, dict) and not all(
+            isinstance(k, str) and _encodable(k) for k in c):
+        # Keys must be strings the binding can carry; VALUES may be
+        # anything -- the canon's own healing replaces non-strings
+        # before formatting, and _healed_items mirrors that here.
+        reason = "themes.generate_custom_theme_keys"
+    elif isinstance(c, dict) and not all(
+            _encodable(v) for v in c.values() if isinstance(v, str)):
+        reason = "themes.generate_custom_theme_lone_surrogate"
+    healed = _healed_items(c) if reason is None else {}
+
+    def _python_result():
+        return _py_generate_custom_theme(healed)
+
+    # Adoption Policy 2.0 (T-1598): measured 0.765x / 0.700x
+    # (themes_bench.json) — healing mirrors + row extraction + flat-dict
+    #977 rebuild dwarf the native stylesheet build. Python-intentional;
+    # the earlier ``reason`` classification is preserved inside the
+    # canon call itself (healed == {}), exactly as before.
+    return native_backend.dispatch_to_python(
+        "themes.generate_custom_theme",
+        _python_result,
+        "adoption.python_intentional:generate_custom_theme_0.765x")

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.silo_presets",
+  "corpus": {
+    "names": 16,
+    "big": 503
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.label_for_small_x20000": 102.104,
+      "public.label_for_big_x200": 515.323
+    },
+    "rust": {
+      "public.label_for_small_x20000": 80.217,
+      "public.label_for_big_x200": 425.916
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.label_for_small_x20000": 97.754,
+    "direct_native.label_for_small_x20000": 14.521,
+    "direct_python.label_for_big_x200": 532.208,
+    "direct_native.label_for_big_x200": 89.296
+  },
+  "public_speedup_rust_vs_python": {
+    "label_for_small_x20000": 1.273,
+    "label_for_big_x200": 1.21
+  },
+  "outputs_identical": true
+}

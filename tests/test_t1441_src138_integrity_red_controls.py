@@ -746,7 +746,6 @@ def test_src138_04_wallet_row_reports_the_units_the_snapshot_declares():
     as_fb = _tooltip(_fb_snap(daily=10.0, wallet=15.0, total=25.0))
     assert "Wallet: <b>15 FB</b>" in as_fb
 
-    _tooltip(_fb_snap(daily=10.0, wallet=15.0, total=25.0))
     snapshot = _fb_snap(daily=10.0, wallet=15.0, total=25.0)
     snapshot.provider_metadata["unit"] = "hrs"
     hours_html = _tooltip(snapshot)
@@ -792,7 +791,7 @@ def test_src138_07_ledger_reports_missing_evidence_instead_of_mapping(tmp_path):
     # Collection runs a real pytest against the LIVE tree, so it cannot answer
     # for a synthetic root. This test is about the evidence rule, not about
     # collection, so the counts are seeded through the same seam the CLI uses.
-    mod.collected_counts = lambda files: {f: 1 for f in files}
+    mod.collected_counts = lambda files, root=None: {f: 1 for f in files}
 
     # A ledger that claims a run which does not exist.
     (root / "docs" / "audit" / "MECHANISM_COVERAGE.json").write_text(

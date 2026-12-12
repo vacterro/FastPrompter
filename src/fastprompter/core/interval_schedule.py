@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import datetime
 
+from fastprompter.core import native_backend
+
 #: The phase reference for clock-aligned rules. Any fixed instant works; a
 #: round local midnight keeps every divisor of 1440 on its historical times.
 ANCHOR = datetime.datetime(2000, 1, 1, 0, 0)
@@ -149,6 +151,21 @@ def next_window_open(moment: datetime.datetime, start: int, end: int):
     return None
 
 
+def _py_window_probe(first, period, start, end, limit):
+    """Find the first eligible boundary, skipping entire closed spans."""
+    minute = first
+    index = 0
+    while index < min(limit, 1440):
+        if in_active_window(minute, start, end):
+            return index
+        gap = (start - minute) % 1440
+        index += (gap + period - 1) // period
+        minute = (first + index * period) % 1440
+        if minute == first:
+            break  # repeating the same daily phase cannot reveal another window
+    return None
+
+
 def next_clock_occurrence(rule: dict, moment: datetime.datetime,
                           *, inclusive: bool) -> datetime.datetime | None:
     """The next clock-aligned occurrence that the window actually allows.
@@ -168,19 +185,21 @@ def next_clock_occurrence(rule: dict, moment: datetime.datetime,
         return probe
     start, end = window
     horizon = moment + _TD(days=HORIZON_DAYS)
-    for _ in range(MAX_PROBES):
-        if probe > horizon:
-            return None
-        if in_active_window(minute_of_day(probe), start, end):
-            return probe
-        # CORE-004 (audit/18): ``inclusive=False`` ALREADY advances to the
-        # next boundary, so adding a minute here skipped an eligible boundary
-        # whenever ``minutes`` was 1. The search could walk straight past the
-        # only valid minute of a narrow window and report no occurrence while
-        # the scheduler still fired it. Ask for the exclusive next boundary
-        # from the current probe, which keeps the probe order strict.
-        probe = next_clock_boundary(probe, minutes, inclusive=False)
-    return None
+    if probe > horizon or MAX_PROBES <= 0:
+        return None
+    first = minute_of_day(probe)
+    if in_active_window(first, start, end):
+        return probe
+    # Count the first boundary, even when it is closed. Keep the absolute
+    # cadence through midnight, including periods that do not divide a day.
+    limit = min(MAX_PROBES, (horizon - probe) // _TD(minutes=1) // minutes + 1)
+    if limit <= 1:
+        return None
+    offset = native_backend.dispatch(
+        "interval_schedule.window_probe",
+        lambda: _py_window_probe(first, minutes, start, end, limit),
+        lambda native: native.interval_window_probe(first, minutes, start, end, limit))
+    return None if offset is None else probe + _TD(minutes=offset * minutes)
 
 
 def next_elapsed_occurrence(rule: dict, moment: datetime.datetime,

@@ -66,8 +66,10 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 #: The durable artifacts live OUTSIDE `audit/`. That directory is SAIPEN's
@@ -225,16 +227,38 @@ DOMAINS: dict[str, tuple[str, list[str]]] = {
     ),
     "DOMAIN_22_BACKUPS_RECOVERY": (
         "Backups, Recovery and Portability",
-        ["state", "portable_backup", "backup_dialog", "project_sync", "path_safety"],
+        ["state", "portable_backup", "backup_dialog", "project_sync",
+         "path_safety", "backup_config", "db_backup", "storage_context"],
     ),
 }
 
 
+_IMPORT_CACHE: dict[tuple[str, str], frozenset[str]] = {}
+
+
 def imported_modules(path: pathlib.Path) -> set[str]:
-    """Every dotted module path this test file could import a name from."""
+    """Every dotted module path this test file could import a name from.
+
+    Memoized on (path, content digest): `derive()` asks for the same file once
+    per domain that imports it, and a 22-domain tree parsed each test up to 22
+    times (measured: 31.8 s of a 39 s derivation before this cache). The key is
+    the bytes, never size+mtime: a source file can be replaced while its
+    metadata is preserved (archive restore, sync, checkout), and a metadata key
+    would hand the old parse to the new file (T-1511 P1-B).
+    """
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        raw = path.read_bytes()
+    except OSError:
+        return set()
+    digest = hashlib.sha256(raw).hexdigest()
+    key = (str(path), digest)
+    cached = _IMPORT_CACHE.get(key)
+    if cached is not None:
+        return set(cached)
+    try:
+        tree = ast.parse(raw.decode("utf-8", "replace"))
     except SyntaxError:
+        _IMPORT_CACHE[key] = frozenset()
         return set()
     out: set[str] = set()
     for node in ast.walk(tree):
@@ -244,11 +268,428 @@ def imported_modules(path: pathlib.Path) -> set[str]:
             base = node.module or ""
             out.add(base)
             out.update(f"{base}.{alias.name}" if base else alias.name for alias in node.names)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            value = node.value
-            if value.startswith("fastprompter") and "." in value:
-                out.add(value)
-    return out
+        elif _is_import_with_stubs_call(node):
+            # `tests/_qt_stub.import_with_stubs("fastprompter.x", ...)` is a
+            # real import edge; an arbitrary string constant that merely names
+            # a module (an assert message, a docstring, a ledger control's
+            # sample literal) is not. The earlier blanket scan mapped the
+            # ledger's own red-control test into DOMAIN_05 through the literal
+            # `"fastprompter.core.topbar_visibility"` in an assertion, which
+            # made the ledger depend on its own self-test.
+            for argument in node.args:
+                if (isinstance(argument, ast.Constant)
+                        and isinstance(argument.value, str)):
+                    value = argument.value
+                    if value.startswith("fastprompter") and "." in value:
+                        out.add(value)
+    _IMPORT_CACHE[key] = frozenset(out)
+    return set(out)
+
+
+def _is_import_with_stubs_call(node) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    function = node.func
+    if isinstance(function, ast.Name):
+        return function.id == "import_with_stubs"
+    if isinstance(function, ast.Attribute):
+        return function.attr == "import_with_stubs"
+    return False
+
+
+#: T-1510 (P1-A): collection does not only depend on the test file. A module
+#: imported at module scope can drive `@pytest.mark.parametrize` values, and a
+#: helper imported by that module can do the same. The inventory therefore
+#: keys each entry on a *dependency closure* digest, not only the file's own
+#: bytes. Parsing is memoized because one `derive()` asks about ~600 files and
+#: they share most of their closure.
+_MODULE_LEVEL_CACHE: dict[
+    tuple[str, str],
+    tuple[frozenset[str], frozenset[str], tuple[tuple[int, str, tuple[str, ...]], ...], bool],
+] = {}
+
+
+def _module_name_for_path(rel: str, root: pathlib.Path) -> str:
+    """The name pytest's default prepend import mode gives this file.
+
+    The basedir is the first directory upward that has no `__init__.py`; that
+    directory is what pytest inserts into `sys.path`, so `src/fastprompter/pkg/a.py`
+    is `fastprompter.pkg.a` and `tests/_qt_retire.py` is `_qt_retire`.
+    """
+    parts = list(pathlib.PurePosixPath(rel).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts:
+        return ""
+    dirs = parts[:-1]
+    keep_from = 0
+    for index in range(len(dirs) - 1, -1, -1):
+        if not (root.joinpath(*dirs[:index + 1]) / "__init__.py").is_file():
+            keep_from = index + 1
+            break
+    return ".".join(parts[keep_from:]) or parts[-1]
+
+
+class _ModuleLevelScan(ast.NodeVisitor):
+    """Names imported by EXECUTING a module, plus module-level dynamism.
+
+    Function bodies run only when called, so an `importlib.import_module` in a
+    lazy loader cannot change what pytest collects. Module scope (including
+    `if`/`try`/`with`/`for` bodies and class bodies) executes at import and is
+    tracked. An import we cannot resolve statically makes the whole entry
+    UNCERTAIN, which is never reused.
+    """
+
+    def __init__(self) -> None:
+        self.names: set[str] = set()
+        self.relative: list[tuple[int, str, tuple[str, ...]]] = []
+        self.plugin_modules: set[str] = set()
+        self.dynamic = False
+
+    def visit_Import(self, node: ast.Import) -> None:
+        self.names.update(alias.name for alias in node.names)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        base = node.module or ""
+        if node.level:
+            self.relative.append(
+                (node.level, base, tuple(alias.name for alias in node.names)))
+            return
+        if base:
+            self.names.add(base)
+        self.names.update(
+            f"{base}.{alias.name}" if base else alias.name for alias in node.names)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.visit(default)
+
+    visit_FunctionDef = _visit_function
+    visit_AsyncFunctionDef = _visit_function
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.visit(default)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self._track_pytest_plugins(node.targets, node.value)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self._track_pytest_plugins([node.target], node.value)
+        self.generic_visit(node)
+
+    def _track_pytest_plugins(self, targets: list[ast.expr], value: ast.expr | None) -> None:
+        if not any(isinstance(t, ast.Name) and t.id == "pytest_plugins" for t in targets):
+            return
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            self.plugin_modules.add(value.value)
+            return
+        if isinstance(value, (ast.List, ast.Tuple)) and all(
+                isinstance(item, ast.Constant) and isinstance(item.value, str)
+                for item in value.elts):
+            self.plugin_modules.update(item.value for item in value.elts)
+            return
+        self.dynamic = True
+
+    def visit_Call(self, node: ast.Call) -> None:
+        func = node.func
+        name = ""
+        if isinstance(func, ast.Name):
+            name = func.id
+        elif isinstance(func, ast.Attribute):
+            owner = func.value
+            if isinstance(owner, ast.Name):
+                name = f"{owner.id}.{func.attr}"
+        if name in {"__import__", "importlib.import_module", "import_module",
+                    "exec", "eval", "runpy.run_module", "runpy.run_path"}:
+            self.dynamic = True
+        self.generic_visit(node)
+
+
+def _module_level_scan(
+    path: pathlib.Path,
+    digest: str | None = None,
+) -> tuple[frozenset[str], frozenset[str], tuple[tuple[int, str, tuple[str, ...]], ...], bool]:
+    """Module-scope imports of one file, memoized on the content digest.
+
+    `digest` lets the caller hand over a hash it already computed for the same
+    bytes; otherwise the file is read and hashed here. Never keyed on
+    size+mtime (T-1511 P1-B): the parse must describe the bytes being scanned.
+    """
+    if digest is not None:
+        key = (str(path), digest)
+        cached = _MODULE_LEVEL_CACHE.get(key)
+        if cached is not None:
+            return cached
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return frozenset(), frozenset(), (), True
+    if digest is None:
+        digest = hashlib.sha256(raw).hexdigest()
+    key = (str(path), digest)
+    cached = _MODULE_LEVEL_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        tree = ast.parse(raw.decode("utf-8", "replace"))
+    except SyntaxError:
+        result = (frozenset(), frozenset(), (), True)
+    else:
+        scan = _ModuleLevelScan()
+        scan.visit(tree)
+        result = (
+            frozenset(scan.names),
+            frozenset(scan.plugin_modules),
+            tuple(scan.relative),
+            scan.dynamic,
+        )
+    _MODULE_LEVEL_CACHE[key] = result
+    return result
+
+
+def _project_python_files(root: pathlib.Path) -> list[str]:
+    """Every project Python file collection can execute (T-1510 P1-A).
+
+    `src` (the PYTHONPATH root), the two test roots, `tools` (tests do import
+    helpers from there) and root-level modules such as `conftest.py`.
+    `os.walk` instead of `rglob`: the graph is rebuilt on every tree change,
+    and pathlib's `relative_to` made the first implementation cost 0.18 s per
+    call on Windows.
+    """
+    rels: set[str] = set()
+    for directory in ("src", "tests", "tests_smoke", "tools"):
+        base = root / directory
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [name for name in dirnames if name != "__pycache__"]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = pathlib.Path(dirpath) / name
+                rels.add(path.relative_to(root).as_posix())
+    try:
+        for name in os.listdir(root):
+            if name.endswith(".py") and (root / name).is_file():
+                rels.add(name)
+    except OSError:
+        pass
+    return sorted(rels)
+
+
+def _content_key(root: pathlib.Path, rel: str) -> tuple[str, str]:
+    try:
+        return (rel, hashlib.sha256((root / rel).read_bytes()).hexdigest())
+    except OSError:
+        return (rel, "MISSING")
+
+
+def _tree_key(root: pathlib.Path) -> tuple[tuple[tuple[str, str], ...], str]:
+    """Whole-project Python identity, addressed by CONTENT (T-1511 P1-B).
+
+    The previous identity was (path, size, mtime_ns), which assumed metadata
+    equality implies byte equality. Files can be replaced while timestamps are
+    preserved (archive extraction, synchronization, builds, checkouts), so the
+    same-size/same-mtime edit produced a false cache hit. The identity is now
+    the bytes themselves; a measured read+sha256 pass over the ~800 project
+    files costs ~0.05 s warm, well under the previous 0.14-0.22 s warm path.
+    """
+    entries = tuple(_content_key(root, rel) for rel in _project_python_files(root))
+    digest = hashlib.sha256(
+        "\n".join(f"{rel}\0{content}" for rel, content in entries)
+        .encode("utf-8")).hexdigest()
+    return entries, digest
+
+
+class _CollectionGraph:
+    """One parsed import graph; per-file dependency digests are linear queries.
+
+    T-1510's first implementation walked a fresh BFS per test file and cost
+    57 s for 528 files. The graph is parsed once per tree, resolved through an
+    exact module index, and every closure is a reachability set, so the same
+    answer costs milliseconds while keeping source-driven invalidation exact.
+
+    `digests` is supplied by the caller when it already content-hashed the
+    tree, so one collection pass never reads the same file twice for identity.
+    """
+
+    def __init__(
+        self,
+        root: pathlib.Path,
+        rels: list[str],
+        digests: dict[str, str] | None = None,
+    ) -> None:
+        self.root = root
+        self.digests = (
+            {rel: digests[rel] for rel in rels if rel in digests}
+            if digests is not None else
+            {rel: _file_digest(root / rel) for rel in rels}
+        )
+        for rel in rels:
+            self.digests.setdefault(rel, "MISSING")
+        self.index: dict[str, list[str]] = {}
+        module_names: dict[str, str] = {}
+        for rel in rels:
+            module = _module_name_for_path(rel, root)
+            module_names[rel] = module
+            aliases = {module, rel[:-3].replace("/", ".")}
+            for alias in aliases:
+                if alias:
+                    self.index.setdefault(alias, []).append(rel)
+        self.edges: dict[str, tuple[str, ...]] = {}
+        self.uncertain: set[str] = set()
+        for rel in rels:
+            names, plugins, relative, dynamic = _module_level_scan(
+                root / rel, digest=self.digests[rel])
+            if dynamic:
+                self.uncertain.add(rel)
+            module = module_names[rel]
+            package = module.split(".")[:-1]
+            resolved = set(plugins)
+            for level, base, aliases in relative:
+                keep = len(package) - (level - 1)
+                if keep < 0:
+                    self.uncertain.add(rel)
+                    continue
+                base_parts = package[:keep] + ([base] if base else [])
+                if base_parts:
+                    resolved.add(".".join(base_parts))
+                    if not base:
+                        resolved.update(
+                            ".".join([*base_parts, alias]) for alias in aliases)
+            deps: set[str] = set()
+            for name in names | resolved:
+                deps.update(self._resolve(name))
+            self.edges[rel] = tuple(sorted(deps))
+        self._closures: dict[str, frozenset[str]] = {}
+        self._dependency: dict[str, str] = {}
+        self._tokens = {
+            rel: hashlib.sha256(
+                rel.encode("utf-8", "replace") + b"\0"
+                + self.digests[rel].encode("ascii")).digest()
+            for rel in rels
+        }
+        self.global_digest = hashlib.sha256(
+            "\n".join(f"{rel}\0{self.digests[rel]}" for rel in rels).encode("utf-8")
+        ).hexdigest()
+
+    def _resolve(self, name: str) -> list[str]:
+        parts = [part for part in name.split(".") if part]
+        for size in range(len(parts), 0, -1):
+            hits = self.index.get(".".join(parts[:size]))
+            if hits:
+                return hits
+        return []
+
+    def closure(self, rel: str) -> frozenset[str] | None:
+        if rel in self._closures:
+            return self._closures[rel]
+        if rel not in self.digests:
+            return None
+        seen: set[str] = set()
+        stack = [rel]
+        while stack:
+            node = stack.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            stack.extend(dep for dep in self.edges.get(node, ()) if dep not in seen)
+        closure = frozenset(seen)
+        self._closures[rel] = closure
+        return closure
+
+    def dependency(self, rel: str) -> str:
+        """Order-independent digest of the collection dependency closure."""
+        cached = self._dependency.get(rel)
+        if cached is not None:
+            return cached
+        closure = self.closure(rel)
+        if closure is None or closure & self.uncertain:
+            self._dependency[rel] = "UNCERTAIN"
+            return "UNCERTAIN"
+        accumulator = 0
+        for node in closure:
+            token = self._tokens.get(node)
+            if token is None:
+                self._dependency[rel] = "UNCERTAIN"
+                return "UNCERTAIN"
+            accumulator ^= int.from_bytes(token, "big")
+        digest = hashlib.sha256(accumulator.to_bytes(32, "big")).hexdigest()
+        self._dependency[rel] = digest
+        return digest
+
+
+_COLLECTION_GRAPH_CACHE: dict[tuple, _CollectionGraph] = {}
+_COLLECTION_GRAPH_ORDER: list[tuple] = []
+
+
+def _collection_graph(
+    root: pathlib.Path,
+    tree_key: tuple[tuple[tuple[str, str], ...], str] | None = None,
+) -> _CollectionGraph:
+    """The graph for the current tree bytes, rebuilt when any content changes."""
+    entries, _digest = tree_key if tree_key is not None else _tree_key(root)
+    cached = _COLLECTION_GRAPH_CACHE.get(entries)
+    if cached is None:
+        cached = _CollectionGraph(
+            root, [entry[0] for entry in entries],
+            {rel: content for rel, content in entries})
+        _COLLECTION_GRAPH_CACHE[entries] = cached
+        _COLLECTION_GRAPH_ORDER.append(entries)
+        while len(_COLLECTION_GRAPH_ORDER) > 4:
+            _COLLECTION_GRAPH_CACHE.pop(_COLLECTION_GRAPH_ORDER.pop(0), None)
+    return cached
+
+
+def _conftest_rels(root: pathlib.Path) -> list[str]:
+    rels: list[str] = []
+    for conftest in [root / "conftest.py", *sorted((root / "tests").rglob("conftest.py")),
+                     *sorted((root / "tests_smoke").rglob("conftest.py"))]:
+        if not conftest.is_file():
+            continue
+        try:
+            rels.append(conftest.relative_to(root).as_posix())
+        except ValueError:
+            continue
+    return rels
+
+
+def _conftest_dependency_digest(
+    root: pathlib.Path, graph: _CollectionGraph | None = None,
+) -> str:
+    """One digest for every conftest's import closure (T-1510 P1-A).
+
+    A helper edit behind an unchanged conftest still changes collection, so
+    this is part of the inventory identity. An UNCERTAIN conftest closure
+    falls back to the whole-project Python digest: any edit invalidates.
+    """
+    graph = graph or _collection_graph(root)
+    parts: list[str] = []
+    for rel in _conftest_rels(root):
+        dependency = graph.dependency(rel)
+        if dependency == "UNCERTAIN":
+            return "GLOBAL:" + graph.global_digest
+        parts.append(f"{rel}:{dependency}")
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _dependency_digest(rel: str, root: pathlib.Path) -> str:
+    """Stable digest of every project module that can affect what `rel` collects."""
+    try:
+        return _collection_graph(root).dependency(rel)
+    except Exception:  # noqa: BLE001 - uncertainty must never look like a hit
+        return "UNCERTAIN"
+
+
+def _global_python_digest(root: pathlib.Path) -> str:
+    """Whole-tree fallback used only when a conftest closure is UNCERTAIN."""
+    return _collection_graph(root).global_digest
 
 
 def python_executable() -> str:
@@ -256,37 +697,397 @@ def python_executable() -> str:
 
 
 def child_env() -> dict[str, str]:
+    """The collection subprocess environment, with `src` guaranteed on the path.
+
+    `setdefault` used to leave an inherited `PYTHONPATH` untouched, so a
+    harness that exported its own path made `from helper import CASES` fail and
+    the collection look like a repository defect (T-1510 probe). The project's
+    own source root belongs on the path deterministically.
+    """
     env = dict(os.environ)
-    env.setdefault("PYTHONPATH", "src")
+    parts = [part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part]
+    if "src" not in parts:
+        parts.insert(0, "src")
+    env["PYTHONPATH"] = os.pathsep.join(parts)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     return env
 
 
-def collected_counts(files: list[str]) -> dict[str, int]:
-    """Per-file collected test counts from ONE pytest collection pass.
+class CollectionError(RuntimeError):
+    """A pytest collection pass that cannot be trusted as an inventory."""
+
+
+#: One collection answer per validated fingerprint per process. The red-control
+#: tests call `derive()` several times with the same union; without this each
+#: call re-collected ~8,000 tests, and the later calls crossed the per-test
+#: pytest timeout when the full suite ran them under load.
+_COLLECTED_COUNTS_CACHE: dict[str, dict[str, int]] = {}
+
+#: `2 tests collected` or `1/2 tests collected (1 deselected)`: the inventory
+#: stores the cases that would RUN under this configuration, which is the
+#: first number (T-1510: a deselection is a collection-contract change).
+_SUMMARY_TESTS = re.compile(r"^(\d+)(?:/\d+)?\s+tests?\s+collected\b", re.MULTILINE)
+_CACHE_DIR = pathlib.Path(".saipen") / "cache" / "test_collection"
+
+
+def _file_digest(path: pathlib.Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return "MISSING"
+
+
+def collection_context(root: pathlib.Path) -> str:
+    """Everything that can change collection for ANY file in the tree.
+
+    A per-file count is reusable only while this context is identical: the
+    repository root, every conftest together with its own import closure,
+    pytest configuration, the interpreter, pytest and its plugins, and the
+    environment variables pytest itself reads. The measured file's content and
+    its collection dependency closure are keyed per entry (T-1510), so an edit
+    invalidates exactly the entries that could observe it.
+    """
+    digest = hashlib.sha256()
+    # The root is part of the identity: two temp trees with byte-identical
+    # tests are different inventories, and a process-level cache must never
+    # hand one tree's answer to the other.
+    digest.update(b"root\0" + str(root.resolve()).encode("utf-8", "replace") + b"\n")
+    for conftest in [root / "conftest.py", *sorted((root / "tests").rglob("conftest.py")),
+                     *sorted((root / "tests_smoke").rglob("conftest.py"))]:
+        digest.update(b"conftest\0")
+        try:
+            rel = conftest.relative_to(root).as_posix()
+        except ValueError:
+            rel = str(conftest)
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(_file_digest(conftest).encode("ascii"))
+        digest.update(b"\n")
+    # T-1510 (P1-A): a conftest's own import closure belongs to the inventory
+    # identity, not to the per-call context: `_conftest_dependency_digest`
+    # checks it only when the tree key changed. See `collected_counts`.
+    for name in ("pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini"):
+        digest.update(b"config\0")
+        digest.update(name.encode("ascii"))
+        digest.update(b"\0")
+        digest.update(_file_digest(root / name).encode("ascii"))
+        digest.update(b"\n")
+    digest.update(b"python\0" + sys.version.encode("utf-8", "replace") + b"\n")
+    try:
+        from importlib import metadata
+        digest.update(b"pytest\0" + metadata.version("pytest").encode("ascii") + b"\n")
+        plugins = []
+        for entry_point in metadata.entry_points(group="pytest11"):
+            version = "?"
+            try:
+                version = entry_point.dist.version
+            except Exception:  # noqa: BLE001 - provenance is best effort
+                pass
+            plugins.append(f"{entry_point.name}={entry_point.value}@{version}")
+        digest.update(b"plugins\0" + "\n".join(sorted(plugins)).encode("utf-8") + b"\n")
+    except Exception:  # noqa: BLE001 - missing metadata must not disable collection
+        digest.update(b"pytest\0UNKNOWN\n")
+    # The EFFECTIVE child environment, not the caller's: `child_env()` fills
+    # the defaults the collection subprocess actually runs with, so a parent
+    # without PYTHONPATH and a `--verify` subprocess with PYTHONPATH=src still
+    # describe the same collection.
+    effective_env = child_env()
+    for name in ("PYTHONPATH", "QT_QPA_PLATFORM", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
+        digest.update(name.encode("ascii") + b"\0"
+                      + effective_env.get(name, "").encode("utf-8", "replace") + b"\n")
+    return digest.hexdigest()
+
+
+def _files_key(
+    context: str,
+    digests: dict[str, str],
+    dependencies: dict[str, str] | None = None,
+) -> str:
+    digest = hashlib.sha256(context.encode("ascii"))
+    for rel, value in sorted(digests.items()):
+        digest.update(b"\0" + rel.encode("utf-8") + b"\0" + value.encode("ascii"))
+        if dependencies is not None:
+            digest.update(b"\0deps\0" + dependencies.get(rel, "UNCERTAIN").encode("ascii"))
+    return digest.hexdigest()
+
+
+def collection_fingerprint(files: list[str], root: pathlib.Path) -> str:
+    """The exact key for one collection answer: context + file + dependencies.
+
+    If any ingredient cannot be read or its collection dependency cannot be
+    established, the ingredient degrades to MISSING/UNCERTAIN and the entry
+    simply will not match a future run -- collection is redone, never guessed.
+    """
+    digests = {rel: _file_digest(root / rel) for rel in files}
+    graph = _collection_graph(root)
+    dependencies = {rel: graph.dependency(rel) for rel in files}
+    return _files_key(collection_context(root), digests, dependencies)
+
+
+def _inventory_path(root: pathlib.Path) -> pathlib.Path:
+    return root / _CACHE_DIR / "inventory.json"
+
+
+#: The inventory's own identity scheme. A record written under another scheme
+#: (the pre-T-1511 stat key) cannot be compared with a content digest, so it is
+#: discarded instead of being reinterpreted.
+_INVENTORY_IDENTITY = "content-v1"
+
+
+def _load_inventory(
+    root: pathlib.Path, context: str,
+) -> tuple[dict[str, dict], str, str]:
+    """(entries, tree_digest, conftest_dependency) measured under `context`.
+
+    An entry without a dependency digest is a pre-T-1510 record: its identity
+    is not proven for source-driven parametrization, so it is discarded and
+    re-collected. A malformed or non-hex digest can never become a cache hit.
+    A record written under the old size+mtime identity is discarded too: its
+    tree digest describes metadata, not bytes (T-1511 P1-B).
+    """
+    try:
+        data = json.loads(_inventory_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, "", ""
+    if (data.get("context") != context
+            or data.get("identity") != _INVENTORY_IDENTITY
+            or not isinstance(data.get("files"), dict)):
+        return {}, "", ""
+    tree = data.get("tree") if isinstance(data.get("tree"), str) else ""
+    conftest = data.get("conftest") if isinstance(data.get("conftest"), str) else ""
+    clean: dict[str, dict] = {}
+    for rel, entry in data["files"].items():
+        if not isinstance(entry, dict):
+            continue
+        file_digest = entry.get("digest")
+        dependency = entry.get("dependency")
+        if not isinstance(file_digest, str) or not isinstance(dependency, str):
+            continue
+        if dependency != "UNCERTAIN" and not re.fullmatch(r"[0-9a-f]{64}", dependency):
+            continue
+        if not (file_digest == "MISSING" or re.fullmatch(r"[0-9a-f]{64}", file_digest)):
+            continue
+        try:
+            count = int(entry.get("count"))
+        except (TypeError, ValueError):
+            continue
+        # `True` is an int in Python and would become a silent 1-case record;
+        # a doctored entry must never be evidence (T-1511 CACHE20).
+        if type(entry.get("count")) is not int or count < 0:
+            continue
+        clean[str(rel)] = {
+            "digest": file_digest,
+            "dependency": dependency,
+            "count": count,
+        }
+    return clean, tree, conftest
+
+
+def _save_inventory(
+    root: pathlib.Path,
+    context: str,
+    entries: dict[str, dict],
+    tree: str,
+    conftest: str,
+) -> None:
+    payload = {
+        "identity": _INVENTORY_IDENTITY,
+        "context": context,
+        "tree": tree,
+        "conftest": conftest,
+        "files": entries,
+    }
+    try:
+        path = _inventory_path(root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n",
+                             encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        # An unwritable cache is slow, never wrong.
+        pass
+
+
+def _read_cached_collection(cache_path: pathlib.Path) -> dict[str, int] | None:
+    """A single-pass cache entry is valid only if its own arithmetic holds."""
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        counts = data["files"]
+        total = int(data["collected_total"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(counts, dict) or total <= 0:
+        return None
+    if sum(counts.values()) != total:
+        return None
+    return {str(k): int(v) for k, v in counts.items() if int(v) > 0}
+
+
+#: How long one `pytest --collect-only` pass over a whole plane may take.
+#: The pass is bounded by the test sandbox too, but its default (120 s, or
+#: 0.75x pytest-timeout) is tuned for a quiet box: under a full-suite load a
+#: ~430-file collection exceeded it and raised TimeoutExpired from the derive
+#: fixture, ERRORing the freshness controls and making the run unrecordable.
+COLLECT_TIMEOUT_S = 600.0
+
+
+def _collect_files(root: pathlib.Path, files: list[str]) -> dict[str, int]:
+    """One validated `pytest --collect-only` pass over exactly `files`.
+
+    The child runs with a fresh `PYTHONPYCACHEPREFIX` so no in-tree
+    `__pycache__` can answer for replaced source bytes: Python validates a pyc
+    against the source's size and mtime, and a same-size/same-mtime replacement
+    would load the stale bytecode and make the "independent" collection agree
+    with the stale inventory (T-1511 P1-B, CACHE17). A lost bytecode cache
+    costs one compile pass; a stale one costs a false inventory.
+    """
+    with tempfile.TemporaryDirectory(prefix="fp-pycache-") as pycache:
+        env = child_env()
+        env["PYTHONPYCACHEPREFIX"] = pycache
+        proc = subprocess.run(
+            [python_executable(), "-m", "pytest", *files, "--collect-only", "-q",
+             "-p", "no:randomly", "-p", "no:cacheprovider"],
+            capture_output=True,
+            text=True,
+            cwd=root,
+            env=env,
+            timeout=COLLECT_TIMEOUT_S,
+        )
+    combined = proc.stdout + proc.stderr
+    if proc.returncode == 5 and re.search(r"no tests (ran|collected)", combined):
+        return {}
+    if proc.returncode != 0:
+        tail = "\n".join(combined.splitlines()[-20:])
+        raise CollectionError(
+            f"pytest --collect-only exited {proc.returncode}; a partial "
+            f"collection is not an inventory:\n{tail}")
+    counts: dict[str, int] = {}
+    for line in proc.stdout.splitlines():
+        if "::" not in line or line[:1].isspace():
+            continue
+        path = line.split("::", 1)[0].replace("\\", "/")
+        if path.endswith(".py"):
+            counts[path] = counts.get(path, 0) + 1
+    totals = _SUMMARY_TESTS.findall(proc.stdout)
+    if not totals:
+        tail = "\n".join(proc.stdout.splitlines()[-10:])
+        raise CollectionError(
+            "pytest --collect-only printed no 'N tests collected' summary; "
+            f"refusing to cache a partial inventory:\n{tail}")
+    expected = int(totals[-1])
+    if expected <= 0:
+        raise CollectionError("pytest --collect-only collected zero tests")
+    if sum(counts.values()) != expected:
+        raise CollectionError(
+            "parsed nodeids do not match the collected total: "
+            f"parsed={sum(counts.values())} summary={expected}")
+    unexpected = sorted(set(counts) - set(files))
+    if unexpected:
+        raise CollectionError(
+            "collection answered with files that were not requested: "
+            + ", ".join(unexpected[:5]))
+    return {path: count for path, count in counts.items() if count > 0}
+
+
+def collected_counts(
+    files: list[str], root: pathlib.Path | None = None,
+) -> dict[str, int]:
+    """Per-file collected test counts from a validated per-file inventory.
 
     Counting per domain by summing per-file counts keeps the domain rows
     additive and exact, but the domain totals must not be summed into a grand
     total: shared modules make test files appear in several domains. The
     summary therefore reports the UNION count, which is what a run executes.
+
+    ONLY files whose content digest differs from the stored entry, or whose
+    entry does not exist, are collected. That is what makes a red control that
+    appends one case cost one file instead of the whole plane. A collection
+    that exits non-zero, prints no summary, or disagrees with its own total is
+    never stored.
+
+    T-1510 fast path: when the whole-project CONTENT key matches the
+    inventory's recorded tree, every project Python byte is unchanged, so the
+    stored dependency digests are still valid and no import graph is built.
+    T-1511 (P1-B) replaced the old size+mtime key with that content key: the
+    metadata key could return a stale count when a file was replaced with
+    identical size and timestamp. A changed tree pays one graph build (~seconds,
+    once per change) and then reuses every entry whose file content and
+    dependency closure still match.
+
+    This is COLLECTION evidence, never execution evidence: it can size a
+    plan, it can never mark a test as passing.
     """
     if not files:
         return {}
-    proc = subprocess.run(
-        [python_executable(), "-m", "pytest", *files, "--collect-only", "-q",
-         "-p", "no:randomly"],
-        capture_output=True,
-        text=True,
-        env=child_env(),
-    )
+    root = (root or pathlib.Path.cwd()).resolve()
+    context = collection_context(root)
+    tree_entries, tree_digest = _tree_key(root)
+    fingerprint = "tree:" + tree_digest + ":" + context + ":" + ",".join(sorted(files))
+    cached = _COLLECTED_COUNTS_CACHE.get(fingerprint)
+    if cached is not None:
+        return dict(cached)
+
+    inventory, stored_tree, stored_conftest = _load_inventory(root, context)
     counts: dict[str, int] = {}
-    for line in proc.stdout.splitlines():
-        if "::" not in line:
-            continue
-        path = line.split("::", 1)[0].replace("\\", "/")
-        if path.endswith(".py"):
-            counts[path] = counts.get(path, 0) + 1
-    return counts
+    missing: list[str] = []
+    digests: dict[str, str] = {}
+    dependencies: dict[str, str] = {}
+    conftest_digest = stored_conftest
+
+    if inventory and stored_tree == tree_digest:
+        # Every project Python BYTE is unchanged since these entries were
+        # written (content key, T-1511 P1-B). No graph, no second read pass.
+        # An UNCERTAIN dependency is still never reused: the entry's count is
+        # not provably bound to the bytes, even when the bytes are proven.
+        for rel in files:
+            entry = inventory.get(rel)
+            if entry is None or entry["dependency"] == "UNCERTAIN":
+                missing.append(rel)
+            else:
+                counts[rel] = entry["count"]
+        digests = {rel: inventory[rel]["digest"] for rel in files if rel in inventory}
+    else:
+        graph = _collection_graph(root, (tree_entries, tree_digest))
+        conftest_digest = _conftest_dependency_digest(root, graph)
+        if conftest_digest != stored_conftest:
+            # A conftest's import closure changed: it can affect EVERY file.
+            inventory = {}
+        digests = {rel: graph.digests.get(rel, "MISSING") for rel in files}
+        dependencies = {rel: graph.dependency(rel) for rel in files}
+        for rel in files:
+            entry = inventory.get(rel)
+            reusable = (
+                entry is not None
+                and entry["digest"] == digests[rel]
+                and entry["dependency"] == dependencies[rel]
+                and dependencies[rel] != "UNCERTAIN"
+            )
+            if reusable:
+                counts[rel] = entry["count"]
+            else:
+                missing.append(rel)
+
+    if missing:
+        fresh = _collect_files(root, missing)
+        for rel in missing:
+            counts[rel] = fresh.get(rel, 0)
+            if rel not in digests:
+                digests[rel] = _file_digest(root / rel)
+            if rel not in dependencies:
+                dependencies[rel] = _dependency_digest(rel, root)
+        updated = dict(inventory)
+        for rel in missing:
+            updated[rel] = {
+                "digest": digests[rel],
+                "dependency": dependencies[rel],
+                "count": counts[rel],
+            }
+        _save_inventory(root, context, updated, tree_digest, conftest_digest)
+
+    result = {rel: count for rel, count in counts.items() if count > 0}
+    _COLLECTED_COUNTS_CACHE[fingerprint] = dict(result)
+    return result
 
 
 def module_exists(src: pathlib.Path, name: str) -> bool:
@@ -310,7 +1111,8 @@ def module_paths(src: pathlib.Path, name: str) -> list[pathlib.Path]:
 
 
 def classify_planes(
-    paths: list[pathlib.Path], root: pathlib.Path
+    paths: list[pathlib.Path], root: pathlib.Path,
+    imports: dict[pathlib.Path, set[str]] | None = None,
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
     """Which evidence class each test file contributes, judged from its source.
 
@@ -342,7 +1144,9 @@ def classify_planes(
         except OSError:
             continue
         rel = path.relative_to(root).as_posix()
-        imported = imported_modules(path)
+        imported = imports.get(path) if imports is not None else None
+        if imported is None:
+            imported = imported_modules(path)
 
         def imports_any(roots: tuple[str, ...]) -> bool:
             return any(
@@ -664,11 +1468,6 @@ def derive(
     # indistinguishable from "the ledger was never recorded", so a vanished
     # evidence file would downgrade the document without saying why.
     record_missing: str | None = None
-    # The inventory is a rendering of THIS derivation, so it must carry the
-    # identity of the recorded generation rather than whichever checkout happens
-    # to run the gate. A fresh `--record` stamps the live HEAD; a verification
-    # re-derivation restores the identity from the committed ledger.
-    source_identity = head_commit(root)
     if record is not None:
         # An explicit --record names the run for THIS generation, so the
         # committed document can point a later --verify back at it. Resolve it
@@ -685,7 +1484,6 @@ def derive(
             prior = json.loads(_resolve(LEDGER, root).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             prior = {}
-        source_identity = prior.get("source_identity") or source_identity
         recorded = prior.get("record") or {}
         if recorded.get("path"):
             candidate = root / recorded["path"]
@@ -730,7 +1528,7 @@ def derive(
             files |= hits
         rel = sorted(p.relative_to(root).as_posix() for p in files)
         files_sorted = sorted(files)
-        planes, plane_sources = classify_planes(files_sorted, root)
+        planes, plane_sources = classify_planes(files_sorted, root, index)
         module_files: list[pathlib.Path] = []
         for module in modules:
             for path in module_paths(src, module):
@@ -754,7 +1552,15 @@ def derive(
         }
 
     union = sorted({f for e in domains.values() for f in e["test_files"]})
-    counts = collected_counts(union)
+    # Only files pytest would collect are submitted to --collect-only. Helper
+    # modules (`_smoke_support.py`, `_fresh_conflict_oracle.py`) are named by
+    # import edges but are not tests; one of them raises at import unless its
+    # own harness exported an env var, and a single collector error used to be
+    # invisible because the old parser read stdout and ignored the exit code.
+    # They stay in the union for the helper-module accounting below, with a
+    # collected count of zero.
+    collectable = [f for f in union if pathlib.Path(f).name.startswith("test_")]
+    counts = collected_counts(collectable, root)
     for entry in domains.values():
         entry["test_count"] = sum(counts.get(f, 0) for f in entry["test_files"])
 
@@ -854,12 +1660,24 @@ def derive(
         }
 
     total_files = sorted({f for e in domains.values() for f in e["test_files"]})
+    # A test file can reach the application only through a conftest fixture and
+    # still fail; it then has no parsed import edge and belongs to no domain.
+    # Excluding it from every domain is correct, but hiding its failure is not:
+    # the artifact must name what its plane does not cover.
+    domain_files = set(total_files)
+    unmapped_failures = {
+        f: int(n) for f, n in (failures or {}).items()
+        if n and f not in domain_files
+    }
     summary = {
         "total_domains": len(domains),
         "total_test_files": len(total_files),
         # UNION, not the sum of the per-domain counts: shared modules put one
         # file in several domains, and a run executes each file once.
         "total_test_count": sum(counts.get(f, 0) for f in total_files),
+        # Failures the recorded run saw in files with no domain import edge.
+        # These are visible evidence, not a domain verdict.
+        "unmapped_failures": dict(sorted(unmapped_failures.items())),
         "by_status": {},
         # The three numbers a reader must not conflate: import-plane verdict,
         # behavioural acceptance and visual acceptance.
@@ -881,7 +1699,7 @@ def derive(
         "schema_version": SCHEMA_VERSION,
         "audit_campaign": "TOTAL MECHANISM AUDIT AND AUTONOMOUS REPAIR",
         "baseline_version": "0.8.72",
-        "source_identity": source_identity,
+        "source_identity": head_commit(root),
         "record": (
             {
                 "path": _relative_or_absolute(record_path, root),
@@ -893,6 +1711,10 @@ def derive(
             if record_path is not None
             else None
         ),
+        # T-1511 P1-E: the same immutable run record that the planner, tiers and
+        # performance report consume. An XML without one is UNKNOWN, never a
+        # verified identity.
+        "provenance": xml_provenance(record_path, root),
         "method": {
             "test_selection": "parsed import edges (ast.Import, ast.ImportFrom, "
                               "plus fastprompter.* string literals); no filename globs",
@@ -913,6 +1735,45 @@ def derive(
         },
         "domains": domains,
         "summary": summary,
+    }
+
+
+def xml_provenance(
+    record_path: pathlib.Path | None, root: pathlib.Path,
+) -> dict:
+    """The run-record projection bound to the recorded JUnit XML (T-1511 P1-E).
+
+    One authority: `tools/test_perf.py` owns the record format; this reader
+    only checks that the XML hash matches its record and that the tree did not
+    move during the run. Missing evidence is UNKNOWN -- never assumed stable.
+    """
+    if record_path is None:
+        return {"state": "UNKNOWN", "reason": "no JUnit XML supplied"}
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from test_perf import ProvenanceError, load_run_record, validate_run_record
+    except Exception:  # noqa: BLE001 - a missing reader must not break a report
+        return {"state": "UNKNOWN", "reason": "run-record reader unavailable"}
+    path = record_path if record_path.is_absolute() else root / record_path
+    carrier = pathlib.Path(str(path) + ".run.json")
+    if not carrier.is_file():
+        return {
+            "state": "UNKNOWN",
+            "reason": f"no run record beside {path.name}",
+        }
+    try:
+        record = load_run_record(carrier)
+        projection = validate_run_record(record, path)
+    except ProvenanceError as exc:
+        return {"state": "INVALID", "reason": str(exc)}
+    return {
+        "state": projection["state"],
+        "source_identity": projection["source_identity"],
+        "source_stable": projection["source_stable"],
+        "exit_code": projection["exit_code"],
+        "scope": projection.get("scope"),
+        "junit_sha256": projection["junit_sha256"],
+        "record": _relative_or_absolute(carrier, root),
     }
 
 
@@ -1015,6 +1876,23 @@ def render_inventory(ledger: dict) -> str:
         f"Test files: {summary['total_test_files']}. "
         f"Collected tests: {summary['total_test_count']}.**",
         "",
+    ]
+    unmapped = summary.get("unmapped_failures") or {}
+    if unmapped:
+        lines += [
+            "## Recorded failures outside the import-edge plane",
+            "",
+            "These files failed the recorded run but have no parsed import edge to",
+            "a domain module — typically their application dependency arrives",
+            "through a conftest fixture. They are NOT covered by any domain",
+            "verdict, so a domain-level `VERIFIED` must never be read as a green",
+            "full suite.",
+            "",
+        ]
+        for rel, count in sorted(unmapped.items()):
+            lines.append(f"- `{rel}` — {count} failing case(s)")
+        lines.append("")
+    lines += [
         "Status legend: `VERIFIED` every module on disk with an importing test, a",
         "non-zero collected count, and zero failing cases in the recorded run;",
         "`REVERIFY_REQUIRED` a module changed after the run was recorded, so its",
@@ -1243,6 +2121,9 @@ def compare(committed: dict, fresh: dict) -> list[str]:
             problems.append(f"{domain_id} mechanism entrypoint list changed")
     if committed.get("summary", {}).get("total_test_count") != fresh["summary"]["total_test_count"]:
         problems.append("summary total_test_count is stale")
+    if (committed.get("summary", {}).get("unmapped_failures") or {}) != (
+            fresh["summary"].get("unmapped_failures") or {}):
+        problems.append("summary unmapped_failures changed")
     return problems
 
 

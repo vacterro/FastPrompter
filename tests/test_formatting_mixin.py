@@ -477,3 +477,18 @@ class TestBulletConversionLogic:
         lines = ["  - indented item"]
         result = [re.sub(r"^(\s*)-\s+", r"\1• ", line) for line in lines]
         assert result == ["  • indented item"]
+
+
+class TestScenarioBlanksSurviveCorruptGlobals:
+    """T-1579: the per-scenario overrides were guarded, the globals were not."""
+
+    def test_corrupt_global_blanks_fall_back_to_the_documented_defaults(self):
+        m = FormattingMixin()
+        m.data = {"ctrlw_blanks_before": "abc", "ctrlw_blanks_after": "12.5"}
+        assert m._scenario_blanks("s1") == (2, 3)
+        assert m._scenario_blanks("s6") == (2, 3)
+
+    def test_valid_global_blanks_are_unchanged(self):
+        m = FormattingMixin()
+        m.data = {"ctrlw_blanks_before": "4", "ctrlw_blanks_after": "5"}
+        assert m._scenario_blanks("s1") == (4, 5)

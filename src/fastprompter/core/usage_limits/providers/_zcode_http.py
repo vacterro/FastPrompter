@@ -51,6 +51,7 @@ Security posture, since this is the only usage source that leaves the machine:
 from __future__ import annotations
 
 import json
+import math
 import os
 import ssl
 import time
@@ -199,7 +200,12 @@ def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     value = float(value)
-    return None if value != value else value      # drop NaN
+    # Non-finite is not a meter value: ``1e999`` is valid JSON and parses to
+    # infinity, and an inf/inf ratio would clamp to 100% remaining (inventing
+    # quota) instead of being refused as unreadable.
+    if not math.isfinite(value):
+        return None
+    return value
 
 
 def _epoch(value) -> float | None:

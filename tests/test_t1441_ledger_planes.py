@@ -250,6 +250,9 @@ def test_s08_a_module_changed_after_the_run_is_not_still_verified(mod, tmp_path)
     domain claiming VERIFIED on the strength of the pre-repair run.
     """
     record = json.loads((ROOT / mod.LEDGER).read_text(encoding="utf-8"))["record"]
+    if not isinstance(record, dict):
+        pytest.skip("ledger is MAPPED (no recorded run yet); the digest stamps "
+                    "exist only after a two-plane run is recorded")
     stamp = record.get("module_sha256") or {}
     assert stamp, "the ledger must stamp module digests at --record time"
     target = "src/fastprompter/ui/limit_gauges.py"

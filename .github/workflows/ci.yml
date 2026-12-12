@@ -5,8 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+# Three independent lanes (T-1595). A lane is green only for what it
+# actually executed: the python baseline never claims native coverage,
+# and the rust lane fails closed when the extension is missing/stale —
+# strict_rust parity tests skip per-fixture when no module is installed,
+# so the lane proves presence FIRST (receipt step) and never lets a
+# Python fallback masquerade as a native PASS.
+
 jobs:
-  test:
+  python-baseline:
+    name: PYTHON BASELINE (3.11, no native)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -37,7 +45,7 @@ jobs:
         run: uv run python -m compileall -q src FastPrompter.pyw
 
       - name: Lint
-        run: uv run ruff check src/ tests/ tests_smoke/
+        run: uv run ruff check src/ tests/ tests_smoke/ tools/
 
       - name: Security scan (Medium+ only)
         # Low findings are intentional local desktop operations (startfile,
@@ -50,5 +58,170 @@ jobs:
         # sounds-redistributable.manifest disagree in either direction.
         run: uv run python tools/verify_sound_allowlist.py
 
-      - name: Test
+      - name: Test (Python only — native tests self-classify as skipped)
+        # Expected skips here, explicitly: every test_rust_* parity test
+        # and native-admission gate skips its non-python params with
+        # "optional extension not installed" because Python 3.11 cannot
+        # load the abi3-py312 extension. That is the design contract of
+        # this lane, not coverage: native proof lives in the rust lane.
         run: uv run pytest tests/ tests_smoke/ -q
+
+  rust-native:
+    name: RUST NATIVE (3.12+, strict)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain (pinned by rust/rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+
+      - name: Install dependencies (+ maturin, dev-only)
+        run: |
+          uv sync --group dev --extra build
+          uv pip install "maturin>=1.7,<2"
+
+      - name: Cargo fmt
+        run: cargo fmt --manifest-path rust/Cargo.toml --all --check
+
+      - name: Cargo clippy (warnings are errors)
+        # XI §5: the advisory baseline is paid (type aliases at the
+        # PyO3 boundary, ptr_arg/manual-pattern fixes in core). A new
+        # warning fails the lane — no hidden continue-on-error.
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test --manifest-path rust/Cargo.toml
+
+      - name: Build native extension (release, provenance-bound)
+        # tools/native_build.py computes the source fingerprint BEFORE
+        # compiling, embeds it, and refuses a stale/cached artifact.
+        run: uv run python tools/native_build.py --build --json
+
+      - name: Native receipt (missing/stale extension FAILS here)
+        # Admission + export inventory + artifact-vs-sources provenance
+        # + a strict_rust probe that only a real native execution can
+        # satisfy. Runs BEFORE pytest so a missing extension can never
+        # hide behind per-test skips.
+        run: uv run python tools/ci_native_receipt.py | Tee-Object -FilePath native-receipt.json
+
+      - name: Strict differential tests (all parity suites, all modes)
+        # XI §5: discovery, not a hand-named list — every
+        # tests/test_rust_*.py suite runs, so a newly added native
+        # suite can never silently miss CI. The [strict_rust] params
+        # are the proof for dispatch()-claimed functions: they raise
+        # instead of falling back, so green means native execution.
+        # Python-owned paths (dispatch_to_python) answer the canon in
+        # strict too and record python_intentional — never native
+        # coverage, and covered by test_native_routing_t1598.py.
+        run: |
+          $parity = Get-ChildItem tests/test_rust_*.py | ForEach-Object { $_.FullName }
+          Write-Host "parity suites: $($parity.Count)"
+          uv run pytest $parity tests/test_topbar_healing_t1594.py tests/test_native_routing_t1598.py tests/test_strict_hybrid_gui_t1601.py tests/test_native_admission_t1547.py tests/test_native_admission_hardening_t1553.py tests/test_native_foundation_t1545.py tests/test_native_acceptance_contract_t1520.py tests/test_native_acceptance_contract_t1521.py tests/test_data_integrity_lifecycle_t1596.py -q -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload native receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-receipt
+          path: native-receipt.json
+          if-no-files-found: ignore
+
+  packaged-windows:
+    name: PACKAGED WINDOWS (native on/off launch)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain (pinned by rust/rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+
+      - name: Install dependencies (+ maturin, dev-only)
+        run: |
+          uv sync --group dev --extra build
+          uv pip install "maturin>=1.7,<2"
+
+      - name: Build native extension (release, provenance-bound)
+        run: uv run python tools/native_build.py --build --json
+
+      - name: Package (Nuitka onefile, native-enabled)
+        # tools/build.py is the existing release packager: sound
+        # allowlist preflight, pinned Nuitka, build_report.json with
+        # toolchain + artifact identity.
+        run: uv run python tools/build.py
+
+      - name: Locate packaged executable + identity
+        id: exe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter "FastPrompter.exe" build/ | Select-Object -First 1
+          if (-not $exe) { throw "packaged FastPrompter.exe not found under build/" }
+          "path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Out-File -Encoding ascii exe-sha256.txt
+          Get-Content exe-sha256.txt
+
+      - name: Packaged readiness probe (native-enabled, strict)
+        shell: pwsh
+        env:
+          EXE_PATH: ${{ steps.exe.outputs.path }}
+        run: |
+          # XI §6: readiness handshake, not survival polling. The probe
+          # launches the packaged EXE in its own storage sandbox, waits
+          # for the database + the app's committed probe marker, closes
+          # gracefully, and relaunches. Exit at ANY point (early, late,
+          # never-ready) fails the check — no exitedEarly loophole.
+          uv run python tools/probe_release.py $env:EXE_PATH --sandbox --native
+          if ($LASTEXITCODE -ne 0) { throw "packaged native readiness probe failed (exit $LASTEXITCODE); see build/probe_release_result.json" }
+          Copy-Item build/probe_release_result.json probe_native_result.json -ErrorAction SilentlyContinue
+
+      - name: Packaged readiness probe (python-only fallback)
+        shell: pwsh
+        env:
+          EXE_PATH: ${{ steps.exe.outputs.path }}
+          FASTPROMPTER_RUST_BACKEND: "python"
+        run: |
+          # Same handshake in python-only mode: proves the packaged
+          # build launches and persists without the native extension.
+          uv run python tools/probe_release.py $env:EXE_PATH --sandbox
+          if ($LASTEXITCODE -ne 0) { throw "packaged python-mode readiness probe failed (exit $LASTEXITCODE); see build/probe_release_result.json" }
+          Copy-Item build/probe_release_result.json probe_python_result.json -ErrorAction SilentlyContinue
+
+      - name: Upload packaged artifact identity
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-windows-identity
+          path: |
+            exe-sha256.txt
+            build/build_report.json
+            build/_native_build_identity.json
+            probe_native_result.json
+            probe_python_result.json
+          if-no-files-found: ignore

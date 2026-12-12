@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.ui.shortcut_display",
+  "corpus": {
+    "owners": 4,
+    "keys": 5,
+    "descs": 5,
+    "chords": 4
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.tooltip_x20000": 40.104,
+      "public.value_x20000": 43.344
+    },
+    "rust": {
+      "public.tooltip_x20000": 55.03,
+      "public.value_x20000": 46.677
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.tooltip_x20000": 9.265,
+    "direct_native.tooltip_x20000": 12.395,
+    "direct_python.value_strip_x20000": 0.152,
+    "direct_native.value_x20000": 0.497
+  },
+  "public_speedup_rust_vs_python": {
+    "tooltip_x20000": 0.729,
+    "value_x20000": 0.929
+  },
+  "outputs_identical": true
+}

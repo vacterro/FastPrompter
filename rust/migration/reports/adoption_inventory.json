@@ -1,0 +1,550 @@
+{
+  "schema": "fastprompter-native-adoption-inventory/1",
+  "ticket": "T-1598",
+  "policy": "Adoption Policy 2.0: >=1.20x representative public-path speedup activates; below -> python-intentional routing or size gate; parity-verified kernels stay as direct exports",
+  "threshold": 1.2,
+  "modules": {
+    "core.code_detection.detect_all": [
+      {
+        "function": "code30_document",
+        "public_speedup": 26.707,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "prose200_document",
+        "public_speedup": 13.787,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "mixed_x20_fences",
+        "public_speedup": 2.541,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "powershell30",
+        "public_speedup": 22.33,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "small_fence",
+        "public_speedup": 1.305,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.duration": [
+      {
+        "function": "parse_duration",
+        "public_speedup": 1.681,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "parse_when",
+        "public_speedup": 0.996,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      },
+      {
+        "function": "format_remaining",
+        "public_speedup": 0.668,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      },
+      {
+        "function": "resolve_target",
+        "public_speedup": 0.972,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      }
+    ],
+    "core.hashtags": [
+      {
+        "function": "collect_all_50_silos",
+        "public_speedup": 2.503,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "extract_tags_1MB",
+        "public_speedup": 2.982,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "find_occurrences",
+        "public_speedup": 3.048,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "tag_at",
+        "public_speedup": 0.931,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      },
+      {
+        "function": "tags_in_line",
+        "public_speedup": 1.026,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      }
+    ],
+    "core.limits.scan_text": [
+      {
+        "function": "scan_text",
+        "public_speedup": 1.114,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      }
+    ],
+    "core.markdown_hints.inline_mask": [
+      {
+        "function": "inline_mask_rich",
+        "public_speedup": 0.991,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      },
+      {
+        "function": "inline_mask_lines",
+        "public_speedup": 1.035,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      }
+    ],
+    "core.markdown_refs.find_markdown_refs": [
+      {
+        "function": "find_markdown_refs",
+        "public_speedup": 6.179,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.rich_preview": [
+      {
+        "function": "render_vrv",
+        "public_speedup": 2.057,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "render_bbcode",
+        "public_speedup": 1.794,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "raw_stage_vrv",
+        "public_speedup": 5.951,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "raw_stage_bbcode",
+        "public_speedup": 6.823,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "detect_syntax",
+        "public_speedup": 0.543,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      }
+    ],
+    "core.silo_bundle": [
+      {
+        "function": "sanitize_prose2000",
+        "public_speedup": 26.32,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "sanitize_leaky2000",
+        "public_speedup": 22.3,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "sanitize_posix2000",
+        "public_speedup": 35.135,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "find_local_refs",
+        "public_speedup": 8.909,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "selection_words",
+        "public_speedup": 5.051,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "portable_markdown",
+        "public_speedup": 1.22,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.silo_export": [
+      {
+        "function": "drag_filename",
+        "public_speedup": 1.48,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "title_from",
+        "public_speedup": 1.432,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.silo_index": [
+      {
+        "function": "extract_plain_text_2000",
+        "public_speedup": 1.469,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "extract_priority_nowhere",
+        "public_speedup": 0.507,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      },
+      {
+        "function": "contains_absolute_local_path_clean",
+        "public_speedup": 8.761,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "build_silo_index_2000reqs",
+        "public_speedup": 1.671,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.silo_presets.label_for": [
+      {
+        "function": "small",
+        "public_speedup": 1.273,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "big",
+        "public_speedup": 1.21,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.text_stats.word_count": [
+      {
+        "function": "word_count_big",
+        "public_speedup": 3.009,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "word_count_paragraph",
+        "public_speedup": 2.595,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.timers": [
+      {
+        "function": "on_date",
+        "public_speedup": 1.481,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "month_markers",
+        "public_speedup": 1.464,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "alarm_display",
+        "public_speedup": 6.785,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "heal_sound_rules",
+        "public_speedup": 1.012,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      },
+      {
+        "function": "temperature_color",
+        "public_speedup": 2.672,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.topbar_visibility": [
+      {
+        "function": "normalize",
+        "public_speedup": 1.15,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      },
+      {
+        "function": "requested",
+        "public_speedup": 1.506,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "range",
+        "public_speedup": 1.429,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "default",
+        "public_speedup": 0.658,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      }
+    ],
+    "core.typecheck.find_unknown": [
+      {
+        "function": "text_100k_clean",
+        "public_speedup": 1.859,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "text_100k_typos",
+        "public_speedup": 1.045,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      },
+      {
+        "function": "text_50k_clean",
+        "public_speedup": 1.967,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "text_5k_clean",
+        "public_speedup": 0.976,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      },
+      {
+        "function": "text_500_clean",
+        "public_speedup": 0.997,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      }
+    ],
+    "core.voice_store.parse_thresholds": [
+      {
+        "function": "parse_text",
+        "public_speedup": 2.607,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "parse_list",
+        "public_speedup": 1.178,
+        "state": "PARITY_VERIFIED_BELOW_THRESHOLD",
+        "note": "dispatches today; below 1.20x public gain \u2014 candidate for next routing pass"
+      }
+    ],
+    "theme.themes": [
+      {
+        "function": "generate_custom_theme",
+        "public_speedup": 0.765,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      },
+      {
+        "function": "generate_custom_theme_default",
+        "public_speedup": 0.7,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      },
+      {
+        "function": "scrollbar_qss",
+        "public_speedup": 0.805,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      },
+      {
+        "function": "blend_hex",
+        "public_speedup": 0.841,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      }
+    ],
+    "ui.clipboard_tsv": [
+      {
+        "function": "decode_grid_1000x10",
+        "public_speedup": 3.473,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "encode_grid_1000x10",
+        "public_speedup": 2.101,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "has_multiline_1000x10",
+        "public_speedup": 0.428,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      },
+      {
+        "function": "scan_shape_10MB",
+        "public_speedup": 81.109,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "ui.qt_text_coords": [
+      {
+        "function": "qt_to_py",
+        "public_speedup": 105.829,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "convert_spans_py_to_qt",
+        "public_speedup": 201.415,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "ui.shortcut_display": [
+      {
+        "function": "tooltip",
+        "public_speedup": 0.729,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      },
+      {
+        "function": "value",
+        "public_speedup": 0.929,
+        "state": "PYTHON_INTENTIONAL",
+        "note": "T-1598 dispatch_to_python; strict refuses; kernel parity via direct export"
+      }
+    ],
+    "ui.silo_kanban.parse": [
+      {
+        "function": "public_parse",
+        "public_speedup": 0.733,
+        "state": "NOT_ADOPTED",
+        "note": "reference-only (existing decision in bench receipt)"
+      }
+    ],
+    "ui.silo_region.table_region": [
+      {
+        "function": "table_at_end",
+        "public_speedup": 1.89,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "ui.silo_table.parse": [
+      {
+        "function": "public_parse",
+        "public_speedup": 9.211,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "small_table",
+        "public_speedup": 3.96,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "utils.path_safety": [
+      {
+        "function": "validate_component",
+        "public_speedup": 1.277,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "fs_component",
+        "public_speedup": 1.226,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      },
+      {
+        "function": "alloc_fs_names_405",
+        "public_speedup": 0.812,
+        "state": "SIZE_GATED",
+        "note": "T-1598/checkpoint gate: small inputs python-intentional, large dispatch natively"
+      }
+    ],
+    "core.link_tokens.tokenize_block": [
+      {
+        "function": "public_tokenize_block",
+        "public_speedup": 4.743,
+        "state": "ACTIVATED",
+        "note": "dispatches in rust/shadow modes; default mode stays python (env-reversible)"
+      }
+    ],
+    "core.usage_limits.identity": [
+      {
+        "function": "fingerprint_of",
+        "public_speedup": 0.857,
+        "state": "REFERENCE_ONLY",
+        "note": "no dispatch wrapper exists (pure python by design); bench measured hypothetical crossing"
+      },
+      {
+        "function": "cache_scope_key",
+        "public_speedup": 0.5,
+        "state": "REFERENCE_ONLY",
+        "note": "no dispatch wrapper exists (pure python by design); bench measured hypothetical crossing"
+      },
+      {
+        "function": "group_by_identity",
+        "public_speedup": 0.386,
+        "state": "REFERENCE_ONLY",
+        "note": "no dispatch wrapper exists (pure python by design); bench measured hypothetical crossing"
+      },
+      {
+        "function": "unique_identity_count",
+        "public_speedup": 0.493,
+        "state": "REFERENCE_ONLY",
+        "note": "no dispatch wrapper exists (pure python by design); bench measured hypothetical crossing"
+      },
+      {
+        "function": "duplicate_report",
+        "public_speedup": 0.547,
+        "state": "REFERENCE_ONLY",
+        "note": "no dispatch wrapper exists (pure python by design); bench measured hypothetical crossing"
+      }
+    ]
+  },
+  "counts": {
+    "ACTIVATED": 49,
+    "PARITY_VERIFIED_BELOW_THRESHOLD": 10,
+    "PYTHON_INTENTIONAL": 9,
+    "SIZE_GATED": 6,
+    "NOT_ADOPTED": 1,
+    "REFERENCE_ONLY": 5,
+    "modules": 26,
+    "functions": 80
+  }
+}

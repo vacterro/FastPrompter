@@ -1,0 +1,77 @@
+{
+  "mode": "median_us",
+  "rounds": 7,
+  "cases": {
+    "sanitize_prose2000": {
+      "python_median_us": 179907.8,
+      "python_min_us": 80186.1,
+      "rust_median_us": 6835.5,
+      "rust_min_us": 4960.6,
+      "speedup_median": 26.32,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "sanitize_leaky2000": {
+      "python_median_us": 195358.9,
+      "python_min_us": 104241.2,
+      "rust_median_us": 8760.4,
+      "rust_min_us": 8582.9,
+      "speedup_median": 22.3,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "sanitize_posix2000": {
+      "python_median_us": 4760564.1,
+      "python_min_us": 3570832.0,
+      "rust_median_us": 135492.7,
+      "rust_min_us": 130604.0,
+      "speedup_median": 35.135,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "find_local_refs_leaky2000": {
+      "python_median_us": 80118.4,
+      "python_min_us": 69086.2,
+      "rust_median_us": 8993.0,
+      "rust_min_us": 7675.5,
+      "speedup_median": 8.909,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "find_local_refs_prose2000": {
+      "python_median_us": 61101.1,
+      "python_min_us": 52377.5,
+      "rust_median_us": 7986.6,
+      "rust_min_us": 7730.4,
+      "speedup_median": 7.65,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "extract_selection_words2000": {
+      "python_median_us": 46436.6,
+      "python_min_us": 42601.1,
+      "rust_median_us": 9193.9,
+      "rust_min_us": 8862.6,
+      "speedup_median": 5.051,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": []
+    },
+    "portable_markdown_leaky2000": {
+      "python_median_us": 586263.0,
+      "python_min_us": 536817.0,
+      "rust_median_us": 480662.2,
+      "rust_min_us": 437847.4,
+      "speedup_median": 1.22,
+      "results_equal": true,
+      "mismatches": [],
+      "fallbacks": [],
+      "note": "re-measured interleaved (python/rust/python/rust, 9 rounds each); first run rust median was a GC/environment outlier (min 410829us vs median 2720ms)"
+    }
+  }
+}

@@ -426,14 +426,26 @@ def test_r13b_the_picker_offers_one_entry_per_effective_file(tmp_path,
 # R14 / R15 / R16 / R17 -- publication boundary
 # --------------------------------------------------------------------------
 
-def test_r14_the_shipped_sound_folder_matches_the_allowlist():
+def test_r14_the_staged_release_sound_folder_matches_the_allowlist(tmp_path):
+    """R14: the PUBLICATION boundary is the release tree, not the dev tree.
+
+    The operator's checkout also holds the private library in the packaged
+    folder (T-1505). A release may still carry only manifested WAVs, which
+    ``tools/stage_release.py`` proves by pruning COPIES: the source inventory
+    must stay byte-identical while the staged folder equals the manifest.
+    """
+    import tools.stage_release as staging
     import tools.verify_sound_allowlist as gate
 
     root = Path(__file__).resolve().parents[1]
+    report = staging.stage_release_tree(root, tmp_path / "release")
     manifest = {name.lower() for name in gate.read_manifest(root)}
-    shipped = set(gate.shipped_wavs(root))
+    shipped = set(gate.shipped_wavs(tmp_path / "release"))
 
     assert shipped == manifest
+    assert report["verify"] == "PASS"
+    assert report["source_unchanged"] is True
+    assert not (tmp_path / "release" / staging.SOUNDS_REL / "_vault").exists()
 
 
 def test_r16_audio_inside_a_tracked_zip_is_detected():

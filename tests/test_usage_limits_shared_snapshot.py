@@ -95,6 +95,25 @@ def test_discovers_only_its_own_vendor(tmp_path):
     assert [a.stable_id for a in oc.discover_accounts()] == ["oc-key-1"]
 
 
+def test_mistral_vibe_code_discovers_two_independent_monthly_pools(tmp_path):
+    """Mistral ships as another shared-snapshot vendor; its two pools must not merge."""
+    path = _write(tmp_path, [_account(
+        "mistral_vibe_code", "mistral-key-abc", "Mistral Vibe Code",
+        plan="INDIVIDUAL",
+        windows=[
+            _window("monthly@vibe", 99.99, duration=43200, reset=1_796_083_200),
+            _window("monthly@api", 99.95, duration=43200, reset=1_796_083_200),
+        ],
+    )])
+    provider = SharedSnapshotProvider("mistral_vibe_code", path=path)
+    refs = provider.discover_accounts()
+    assert [r.stable_id for r in refs] == ["mistral-key-abc"]
+    assert refs[0].display_name == "Mistral Vibe Code"
+    shot = provider.probe(refs[0], __import__("time").monotonic() + 10)
+    assert shot.status == OK
+    assert {w.key for w in shot.windows} == {"monthly@vibe", "monthly@api"}
+
+
 def test_identical_display_names_stay_distinct_accounts(tmp_path):
     path = _write(tmp_path, [
         _account("commandcode", "cc-id-1", "vacuum34"),

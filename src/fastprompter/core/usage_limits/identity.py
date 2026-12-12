@@ -22,6 +22,14 @@ The rules this module owns, once, so no caller re-derives them:
 ponytail: fingerprints are 16 hex chars of SHA-256 over the provider's own
 subject id. There is no key registry and no rotation scheme; if a provider ever
 needs to rotate its subject encoding, bump the version prefix then.
+
+T-1552 / RUST-001 pilot 5 measured this module for the incremental Rust
+migration and REJECTED adoption: a parity-exact Rust port exists
+(`fastprompter_core::identity`), but every public path was slower through the
+PyO3 boundary (0.32x-0.93x) because the workload is object marshalling, not
+computation. The public functions below therefore stay pure Python; the port
+remains as a parity-controlled reference and the measurement lives in
+`rust/migration/reports/identity_bench.json`. No slower path was adopted.
 """
 
 from __future__ import annotations

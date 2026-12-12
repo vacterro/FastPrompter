@@ -527,3 +527,35 @@ class TestIconButtonTagging:
         btn.setText("NEW")
         m.apply_button_size(btn, 24)
         assert btn.property("fp_icon_button") is False
+
+
+class TestThePersistedUiScaleIsSanitized:
+    """T-1578: a corrupt ui_scale must never reach geometry arithmetic as
+    inf/nan. float('1e999') is inf without raising; int(round(24*inf)) then
+    aborted startup/layout with OverflowError, and 'nan' raised ValueError."""
+
+    @staticmethod
+    def _host(value):
+        from fastprompter.main import FastPrompter
+
+        class _Host:
+            data = {"ui_scale": value}
+            _ui_scale = FastPrompter._ui_scale
+            _sidebar_min_width = FastPrompter._sidebar_min_width
+
+        return _Host()
+
+    def test_non_finite_and_garbage_values_become_finite_in_range(self):
+        import math
+
+        for bad in ("1e999", "Infinity", "-Infinity", "nan", "abc", None):
+            host = self._host(bad)
+            scale = host._ui_scale
+            assert math.isfinite(scale), bad
+            assert 0.5 <= scale <= 1.75, bad
+            assert isinstance(host._sidebar_min_width(), int), bad
+
+    def test_valid_stored_values_are_unchanged(self):
+        assert self._host("0.50")._ui_scale == 0.5
+        assert self._host("1.25")._ui_scale == 1.25
+        assert self._host("1.75")._ui_scale == 1.75

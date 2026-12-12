@@ -133,6 +133,19 @@ class TestRunCli:
         assert result["ok"] is False
         assert result["stdout"] == ""
 
+    def test_post_kill_drain_never_raises(self):
+        """A pipe held open after kill() must not surface as an exception.
+
+        The guarded path calls this after TerminateProcess; a second
+        TimeoutExpired escaping from here used to turn a plain vendor timeout
+        into an unhandled error, which the usage panel drew as a dead row.
+        """
+        class _Stubborn:
+            def communicate(self, timeout=None):
+                raise subprocess.TimeoutExpired("stub", timeout)
+
+        assert cli_tools._drain_after_kill(_Stubborn()) == ("", "")
+
     def test_no_shell_is_used(self, tmp_path):
         """An argument must never be reinterpreted by a shell."""
         argv = self._script(tmp_path, "import sys; print(sys.argv[1])")
@@ -176,6 +189,18 @@ class TestClaudeUsageParser:
         assert windows["weekly"]["used"] == 64.0
         assert windows["five_hour"]["resets_at"] is not None
         assert windows["weekly"]["resets_at"] > windows["five_hour"]["resets_at"]
+
+    def test_the_elapsed_window_segment_is_tolerated(self):
+        """Newer CLI builds add "· 3h 9m of 5h" / "· day 4 of 7" before resets."""
+        now = datetime.datetime(2026, 12, 11, 18, tzinfo=datetime.UTC).timestamp()
+        windows = _claude_cli.parse_usage_text(
+            "Current session: 100% used · 3h 9m of 5h · resets Dec 11, 8pm (Europe/Kyiv)\n"
+            "Current week (all models): 14% used · day 4 of 7 · resets Dec 15, 4pm (Europe/Kyiv)",
+            now=now)
+        assert windows["five_hour"]["used"] == 100.0
+        assert windows["weekly"]["used"] == 14.0
+        assert windows["five_hour"]["resets_at"] is not None
+        assert windows["weekly"]["resets_at"] is not None
 
     def test_reset_without_a_zone_keeps_local_time_fallback(self):
         epoch = _claude_cli.parse_reset("Sep 3, 4:49pm",

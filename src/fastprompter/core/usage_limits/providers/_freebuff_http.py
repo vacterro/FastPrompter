@@ -47,6 +47,7 @@ or vendor strings only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import ssl
 import time
@@ -514,7 +515,15 @@ def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     value = float(value)
-    return None if value != value else value      # drop NaN
+    # A non-finite number is not a quota reading. JSON's grammar admits
+    # ``1e999`` (parsed to infinity) and Python's reader also accepts the
+    # ``Infinity`` literal; accepting either here reaches the UI as an amount
+    # whose ``int(round(...))`` raises OverflowError in a paint slot, and as an
+    # inf/inf percent ratio that reads as 100% remaining. The window is
+    # therefore treated as unreadable, never reshaped.
+    if not math.isfinite(value):
+        return None
+    return value
 
 
 def _epoch_from_iso(value) -> float | None:

@@ -1,6 +1,6 @@
 [project]
 name = "fastprompter"
-version = "0.8.75"
+version = "0.8.76"
 description = "FastPrompter - A robust snippet management tool"
 requires-python = ">=3.11"
 dependencies = [
@@ -48,4 +48,9 @@ dev = [
 timeout = 180
 timeout_method = "thread"
 testpaths = ["tests", "tests_smoke"]
+markers = [
+    # T-1509: high-iteration lifecycle stress. Tiers 1/2 exclude it, the
+    # release tier (3) and the stress lane (4) always run it.
+    "stress: high-iteration lifecycle/stress coverage (T-1509 tier policy)",
+]
 

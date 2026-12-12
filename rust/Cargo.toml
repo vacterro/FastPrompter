@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/fastprompter-core", "crates/fastprompter-python"]
+
+[workspace.package]
+version = "0.8.73"
+edition = "2021"
+rust-version = "1.97"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+fastprompter-core = { path = "crates/fastprompter-core" }
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py312"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -162,6 +162,28 @@ def test_reset_alone_does_not_invent_quota():
     assert r.reset_pending is True
 
 
+def test_non_finite_percentages_are_unknown_never_full():
+    """A JSON ``1e999``/``Infinity`` reaches a window as inf; it is not a reading.
+
+    RED control: before the guard, ``round(inf)`` raised OverflowError inside
+    ``effective_remaining_percent``/``resolved_windows`` (a paint-slot crash),
+    ``round(nan)`` raised ValueError, and an inf/inf ratio would have been
+    clamped to "100% remaining" — an invented full quota.
+    """
+    import math as _math
+
+    for bad in (float("inf"), float("-inf"), float("nan")):
+        w = UsageWindow(key=WEEKLY, duration_minutes=10080, available=True,
+                        used_percent=None, remaining_percent=bad)
+        assert effective_remaining_percent(w) is None
+        assert window_usable(w) is False        # unknown is not usable
+        assert exhausted_key(w) is False        # unknown is not "dead"
+        r = resolved_windows([w])[0]            # must not raise
+        assert (r.remaining_percent == bad) or (
+            _math.isnan(bad) and _math.isnan(r.remaining_percent)), \
+            "raw telemetry is preserved, never reshaped"
+
+
 def test_fresh_post_reset_reading_reopens_the_pool():
     w = _win(WEEKLY, 10080, 50)
     r = resolved_windows([w])[0]

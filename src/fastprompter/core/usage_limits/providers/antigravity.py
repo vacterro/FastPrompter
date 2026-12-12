@@ -155,22 +155,41 @@ class AntigravityProvider(UsageProvider):
             return _unavailable(account, "deadline_exceeded",
                                 "no time left in this sweep to read "
                                 "Antigravity's quota")
+        cli_failure = ""
         if self._use_cli:
-            snapshot = self._cli_snapshot(account, deadline)
+            snapshot, cli_failure = self._cli_snapshot(account, deadline)
             if snapshot is not None:
                 return snapshot
-        return self._journal_snapshot(account)
+        return self._journal_snapshot(account, cli_failure)
 
     # -- source 0: the CLI ------------------------------------------------
-    def _cli_snapshot(self, account: AccountRef,
-                      deadline: float) -> UsageSnapshot | None:
-        """Every pool the CLI reported, or None when it could not answer."""
-        reading = _antigravity_cli.read_usage(deadline, binary=self._cli_binary)
-        if "error" in reading:
+    def _cli_snapshot(self, account: AccountRef, deadline: float
+                      ) -> tuple[UsageSnapshot | None, str]:
+        """Every pool the CLI reported, or ``(None, failure_code)``.
+
+        A timed-out or unreadable answer is retried once while the sweep
+        budget allows it. The CLI shares three worker slots with the other
+        vendors' probes and has measured 29-32s under that load; treating the
+        first miss as "the CLI never answered" is what painted a healthy
+        account as unavailable. ``cli_not_logged_in`` is not retried: the
+        vendor was explicit about the state and an immediate retry can only
+        trigger its browser flow again.
+        """
+        failure = ""
+        attempt = 0
+        while True:
+            reading = _antigravity_cli.read_usage(
+                deadline, binary=self._cli_binary)
+            if "error" not in reading:
+                break
             code, summary = reading["error"]
             if code == "cli_not_logged_in":
-                return _auth_required(account, summary)
-            return None
+                return _auth_required(account, summary), ""
+            failure = code
+            transient = code in ("cli_failed", "cli_bad_output")
+            if not transient or attempt or deadline - time.monotonic() < 20.0:
+                return None, failure
+            attempt += 1
         windows = [
             UsageWindow(
                 # Pool-qualified: two pools each report a "weekly", and a
@@ -211,22 +230,33 @@ class AntigravityProvider(UsageProvider):
                 "observed_at": reading["captured_at"],
                 **_identity_fragment(),
             },
-        )
+        ), ""
 
     # -- source 1: the refusal journal ------------------------------------
-    def _journal_snapshot(self, account: AccountRef) -> UsageSnapshot:
+    def _journal_snapshot(self, account: AccountRef,
+                          cli_failure: str = "") -> UsageSnapshot:
         now = time.time()
         try:
             refusal = latest_refusal(account.source_path, now=now)
         except Exception:
             refusal = {}
         if not refusal:
+            if _cli_failed(cli_failure):
+                return _unavailable(
+                    account, "cli_unreadable",
+                    "the Antigravity CLI did not answer this sweep; the next "
+                    "refresh retries")
             return _unavailable(
                 account, "no_refusal_recorded",
                 "install the Antigravity CLI for exact quota — without it "
                 "Antigravity only reports a limit when it refuses work")
         resets_at = refusal["resets_at"]
         if resets_at <= now - RESET_GRACE_S:
+            if _cli_failed(cli_failure):
+                return _unavailable(
+                    account, "cli_unreadable",
+                    "the Antigravity CLI did not answer this sweep; the next "
+                    "refresh retries")
             return _unavailable(
                 account, "quota_unknown",
                 "last Antigravity block already reset — install the "
@@ -253,6 +283,15 @@ class AntigravityProvider(UsageProvider):
                 **_identity_fragment(),
             },
         )
+
+
+def _cli_failed(code: str) -> bool:
+    """Whether a CLI probe was attempted and failed for a reason other than
+    "the binary is absent". A missing CLI is a machine state with an install
+    remedy; a CLI that exists but timed out is contention, and saying "install
+    it" there sends the user to fix something already fixed.
+    """
+    return bool(code) and code != "cli_not_installed"
 
 
 def _unavailable(account: AccountRef, code: str, summary: str) -> UsageSnapshot:

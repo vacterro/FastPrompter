@@ -243,3 +243,110 @@ class TestShiftedSymbolsResolveToTheirPhysicalKey:
                     "Ctrl+Q", "Ctrl+D", "Ctrl+F", "Alt+Shift+C", "F5"]
         dead = [h for h in defaults if parse_hotkey(h)[1] == 0]
         assert dead == [], f"unregistrable on this layout: {dead}"
+
+
+class TestThePlusKeyRoundTripsThroughTheCaptureGrammar:
+    """T-1571: the plus key is also the separator, and the Settings capture
+    widget renders it as a trailing "++". Splitting on '+' alone left an empty
+    key name, so the binding was saved and silently never registered."""
+
+    def test_a_captured_plus_binding_parses_like_its_physical_key(self):
+        for prefix in ("", "Ctrl+", "Alt+", "Ctrl+Shift+", "Win+Alt+"):
+            captured = prefix + "+"
+            # the widget joins modifiers with '+', so the captured string is
+            # exactly "Ctrl++", "Ctrl+Shift++", ... and a bare "+".
+            assert parse_hotkey(captured) == parse_hotkey(prefix + "="), captured
+        mods, vk = parse_hotkey("Ctrl++")
+        assert mods == MOD_CONTROL
+        assert vk > 0, "the captured plus binding must resolve to a real key"
+
+    def test_a_bare_plus_is_the_plus_key(self):
+        assert parse_hotkey("+") == parse_hotkey("=")
+        assert parse_hotkey("+")[1] > 0
+
+    def test_shift_and_plus_keep_both_modifiers(self):
+        mods, vk = parse_hotkey("Ctrl+Shift++")
+        assert mods == (MOD_CONTROL | MOD_SHIFT)
+        assert vk == parse_hotkey("Ctrl+Shift+=")[1]
+
+    def test_the_rest_of_the_shifted_row_still_parses(self):
+        for ch in "~!@#$%^&*()_{}|:\"<>?":
+            assert parse_hotkey("Ctrl+" + ch)[1] > 0, ch
+
+
+class TestAnUnregistrableSpecIsReported:
+    def test_a_spec_resolving_to_vk_zero_is_logged_not_silent(self, caplog):
+        """P1-8: a failed registration is REPORTED; F25 parses but has no VK."""
+        from fastprompter.ui.hotkey_mixin import HotkeyMixin
+
+        class _Host(HotkeyMixin):
+            data = {}
+            registered_hotkeys = []
+            _current_lang = "EN"
+
+        with caplog.at_level("ERROR"):
+            ok = _Host()._register_single("F25", 1)
+        assert ok is False
+        assert "no virtual key" in caplog.text
+
+
+class TestTheCaptureVocabularyRoundTrips:
+    """T-1573: the Settings widget stores Qt's spellings of six keys; the
+    parser knew only the canonical names, so the saved binding was VK 0."""
+
+    QT_ALIASES = {
+        "Return": "Enter",
+        "Ins": "Insert",
+        "Del": "Delete",
+        "PgUp": "PageUp",
+        "PgDown": "PageDown",
+        "Print": "PrintScreen",
+    }
+
+    def test_every_qt_spelling_matches_its_canonical_vk(self):
+        for qt_name, canonical in self.QT_ALIASES.items():
+            captured = parse_hotkey("Ctrl+" + qt_name)
+            assert captured == parse_hotkey("Ctrl+" + canonical), qt_name
+            assert captured[1] > 0, f"{qt_name} still resolves to an unregistrable VK"
+
+    def test_case_does_not_matter_for_the_aliases(self):
+        for qt_name in self.QT_ALIASES:
+            assert parse_hotkey(qt_name.lower()) == parse_hotkey(qt_name)
+
+
+class TestANationalLetterGoesThroughTheLayoutScanner:
+    """T-1572: the capture widget emits 'Alt+Ö' on a non-US layout, but
+    _resolve_vk only consulted VkKeyScanW for the ASCII symbol set, so every
+    national letter resolved to VK 0 and the binding never registered."""
+
+    def test_a_non_ascii_letter_consults_the_scanner(self, monkeypatch):
+        from fastprompter.core import hotkeys
+
+        calls = []
+
+        def scanner(ch):
+            calls.append(ch)
+            return 0x00BA
+
+        monkeypatch.setattr(hotkeys, "_VkKeyScanW", scanner)
+        assert hotkeys._resolve_vk("Ö") == 0xBA
+        assert calls == ["Ö"]
+        assert hotkeys.parse_hotkey("Alt+Ö") == (MOD_ALT, 0xBA)
+
+    def test_a_statically_known_key_keeps_the_fast_path(self, monkeypatch):
+        from fastprompter.core import hotkeys
+
+        def forbidden(_ch):
+            raise AssertionError("the scanner must not be consulted for A/F5")
+
+        monkeypatch.setattr(hotkeys, "_VkKeyScanW", forbidden)
+        assert hotkeys._resolve_vk("A") == 0x41
+        assert hotkeys._resolve_vk("F5") == 0x74
+        assert hotkeys._resolve_vk("SPACE") == 0x20
+
+    def test_a_scanner_failure_falls_back_to_zero(self, monkeypatch):
+        from fastprompter.core import hotkeys
+
+        monkeypatch.setattr(hotkeys, "_VkKeyScanW", lambda _ch: -1)
+        assert hotkeys._resolve_vk("Ö") == 0
+        assert hotkeys._resolve_vk("NO_SUCH_KEY") == 0

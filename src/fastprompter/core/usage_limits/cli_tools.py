@@ -140,6 +140,22 @@ def resolve_binary(tool: CliTool | str) -> str:
     return ""
 
 
+def _drain_after_kill(proc, grace: float = 2.0) -> tuple:
+    """(stdout, stderr) from a just-killed child; never raises.
+
+    ``communicate()`` after ``kill()`` can still time out -- a killed parent
+    can leave a pipe held open, and the guarded path exists precisely for a
+    CLI that misbehaves. Letting that second TimeoutExpired escape broke
+    ``run_cli``'s "never raises" contract and surfaced a vendor probe timeout
+    as an unhandled exception per account (the panel drew a dead row instead
+    of STALE). A damaged pipe therefore reports empty output, not a raise.
+    """
+    try:
+        return proc.communicate(timeout=grace)
+    except subprocess.TimeoutExpired:
+        return "", ""
+
+
 def _guarded_windows_process(argv: list[str], timeout: float, *,
                              cwd: str | None, env: dict | None) -> dict:
     """Run one process while Windows forbids it from spawning children.
@@ -246,7 +262,7 @@ def _guarded_windows_process(argv: list[str], timeout: float, *,
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             process.kill()
-            stdout, stderr = process.communicate(timeout=2)
+            stdout, stderr = _drain_after_kill(process)
             detail = (stderr or "").strip().splitlines()
             return {"ok": False, "stdout": stdout or "",
                     "error": (detail[0][:160] if detail else "timeout")}
@@ -277,7 +293,11 @@ def run_cli(argv: list[str], deadline: float, *, cwd: str | None = None,
     remaining = deadline - time.monotonic()
     if remaining <= 0.1:
         return {"ok": False, "stdout": "", "error": "deadline_exceeded"}
-    timeout = min(remaining, 30.0)
+    # The window is deliberately above every vendor's measured solo answer: a
+    # sweep runs three probes at once, and ``agy`` measured 29-32s on a loaded
+    # machine. A 30s cap turned that ordinary contention into "timeout" and
+    # then into a phantom unavailable account.
+    timeout = min(remaining, 60.0)
     if block_child_processes:
         if os.name != "nt":
             return {"ok": False, "stdout": "",

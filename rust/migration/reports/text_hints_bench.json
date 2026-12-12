@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.text_stats+markdown_hints",
+  "corpus": {
+    "paragraph_chars": 2310,
+    "rich_chars": 2640,
+    "big_chars": 69300,
+    "plain_lines": 2000
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.word_count_big_x200": 72.477,
+      "public.word_count_paragraph_x2000": 34.692,
+      "public.inline_mask_rich_x2000": 4.742,
+      "public.inline_mask_lines_x20000": 18.287
+    },
+    "rust": {
+      "public.word_count_big_x200": 24.086,
+      "public.word_count_paragraph_x2000": 13.369,
+      "public.inline_mask_rich_x2000": 4.785,
+      "public.inline_mask_lines_x20000": 17.668
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.word_count_big_x200": 75.105,
+    "direct_native.word_count_big_x200": 22.408,
+    "direct_python.inline_mask_rich_x2000": 1.27,
+    "direct_native.inline_mask_rich_x2000": 0.462
+  },
+  "short_gate_median_ms": {
+    "direct_python.inline_mask_short_x50000": 17.357,
+    "direct_native.inline_mask_short_x50000": 6.528
+  },
+  "public_speedup_rust_vs_python": {
+    "word_count_big_x200": 3.009,
+    "word_count_paragraph_x2000": 2.595,
+    "inline_mask_rich_x2000": 0.991,
+    "inline_mask_lines_x20000": 1.035
+  },
+  "outputs_identical": true
+}

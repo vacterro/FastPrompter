@@ -1,0 +1,56 @@
+{
+  "unit": "fastprompter.core.typecheck.find_unknown",
+  "dictionary": {
+    "pool_size": 39174,
+    "script_counts": {
+      "latin": 39174
+    }
+  },
+  "crossing_note": "pool crosses as borrowed &str; per-call HashSet build over 39174 words dominates small docs. Probe size gate: native only when len(text)>=20000 or pool<=4000; pool validation is one C-speed sweep (map(type)+join/encode).",
+  "cases": {
+    "text_100k_clean": {
+      "chars": 100000,
+      "hits": 2000,
+      "python_ms_median": 44.716,
+      "rust_ms_median": 24.048,
+      "speedup_public_path": 1.859,
+      "rust_gate_fallback": []
+    },
+    "text_100k_typos": {
+      "chars": 100000,
+      "hits": 2000,
+      "python_ms_median": 46.167,
+      "rust_ms_median": 44.184,
+      "speedup_public_path": 1.045,
+      "rust_gate_fallback": []
+    },
+    "text_50k_clean": {
+      "chars": 50000,
+      "hits": 1412,
+      "python_ms_median": 29.56,
+      "rust_ms_median": 15.029,
+      "speedup_public_path": 1.967,
+      "rust_gate_fallback": []
+    },
+    "text_5k_clean": {
+      "chars": 5000,
+      "hits": 142,
+      "python_ms_median": 2.979,
+      "rust_ms_median": 3.053,
+      "speedup_public_path": 0.976,
+      "rust_gate_fallback": [
+        "typecheck.small_text"
+      ]
+    },
+    "text_500_clean": {
+      "chars": 500,
+      "hits": 15,
+      "python_ms_median": 0.294,
+      "rust_ms_median": 0.295,
+      "speedup_public_path": 0.997,
+      "rust_gate_fallback": [
+        "typecheck.small_text"
+      ]
+    }
+  }
+}

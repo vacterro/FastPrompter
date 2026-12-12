@@ -54,6 +54,22 @@ def _requirements_txt():
     return lines
 
 
+def _healthy_venv(monkeypatch):
+    """T-1513: a synthetic venv has no real interpreter, so its health report
+    is supplied. The launcher now diagnoses before re-exec; these admission
+    tests are about the capability probe, not about pointer health (which has
+    its own controls in tests/test_venv_health_t1513.py)."""
+    from fastprompter.core import venv_health
+
+    monkeypatch.setattr(
+        venv_health, "diagnose",
+        lambda venv_dir: {
+            "venv_dir": venv_dir, "present": True, "home": "",
+            "home_exists": True, "interpreter": "", "trampoline": False,
+            "prefix": venv_dir, "prefix_ok": True, "problems": [],
+        })
+
+
 def _outside_venv(monkeypatch, mod, tmp_path):
     """Point the launcher at a project dir whose .venv is a synthetic tmp tree.
 
@@ -61,6 +77,7 @@ def _outside_venv(monkeypatch, mod, tmp_path):
     SystemExit so a successful re-exec is observable instead of fatal.
     """
     venv_py = os.path.join(str(tmp_path), "project", ".venv", "Scripts", "python.exe")
+    _healthy_venv(monkeypatch)
     monkeypatch.setattr(mod, "__file__", os.path.join(str(tmp_path), "project", "FastPrompter.pyw"))
     monkeypatch.setattr(sys, "executable", os.path.join(str(tmp_path), "system", "python.exe"))
     calls = []

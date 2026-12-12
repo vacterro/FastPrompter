@@ -27,6 +27,8 @@ from __future__ import annotations
 import os
 import re
 
+from fastprompter.core import native_backend
+
 # Characters Windows refuses in a filename. Presence is a hard reject — the
 # user's intent is preserved ("the name contains '\\'") instead of silently
 # rewriting it into a different name.
@@ -36,7 +38,7 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f]")
 _RESERVED_RE = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
 
 
-def validate_component(name):
+def _py_validate_component(name):
     """Return (safe_name_or_None, reason) for one filename/folder-name.
 
     ``safe_name`` may differ from the input only by Windows's own trailing
@@ -268,6 +270,62 @@ def _readable_prefix(name):
     return prefix
 
 
+def _py_fs_component(name, fallback="unnamed", digest_len=8):
+    clean, _ = _py_validate_component(name)
+    if clean is not None:
+        return clean, False
+    readable = _readable_prefix(name) or fallback
+    return f"{readable}_{_digest(name, digest_len)}", True
+
+
+def _py_alloc_fs_names(names, fallback="unnamed", digest_len=8):
+    result = {}
+    claimed = {}          # _ci_component_key(component) -> logical name that holds it
+    for name in names:
+        base, _ = _py_fs_component(name, fallback, digest_len)
+        comp = base
+        key = _ci_component_key(comp)
+        if key in claimed and claimed[key] != name:
+            comp = f"{base}_{_digest(name, digest_len)}"
+            key = _ci_component_key(comp)
+        if key in claimed and claimed[key] != name:   # identical-digest guard
+            comp = _digest(name, 12)
+            key = _ci_component_key(comp)
+        claimed[key] = name
+        result[name] = comp
+    return result
+
+
+# --- native eligibility ---------------------------------------------------
+# The Rust binding takes real ``str`` only. A lone-surrogate string cannot
+# cross as UTF-8/UTF-16 losslessly, so it stays on the canon; a non-str
+# name is likewise canon-only (validate_component's "not a string" arm).
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def validate_component(name):
+    """Return (safe_name_or_None, reason) for one filename/folder-name.
+
+    ``safe_name`` may differ from the input only by Windows's own trailing
+    dot/space stripping. Returns ``None`` when the name cannot be made safe,
+    with a human-readable reason.
+    """
+    return native_backend.dispatch(
+        "path_safety.validate_component",
+        lambda: _py_validate_component(name),
+        lambda native: native.path_safety_validate_component(name),
+        unsupported_reason=None
+        if _native_text_ok(name) else "path_safety.name")
+
+
 def fs_component(name, fallback="unnamed", digest_len=8):
     """(component, needed_transform) for one logical name.
 
@@ -276,11 +334,14 @@ def fs_component(name, fallback="unnamed", digest_len=8):
     where the digest is of the ORIGINAL logical name — two different logical
     names can never collapse onto the same path.
     """
-    clean, _ = validate_component(name)
-    if clean is not None:
-        return clean, False
-    readable = _readable_prefix(name) or fallback
-    return f"{readable}_{_digest(name, digest_len)}", True
+    return native_backend.dispatch(
+        "path_safety.fs_component",
+        lambda: _py_fs_component(name, fallback, digest_len),
+        lambda native: native.path_safety_fs_component(
+            name, fallback, digest_len),
+        unsupported_reason=None
+        if _native_text_ok(name) and _native_text_ok(fallback)
+        else "path_safety.name")
 
 
 def alloc_fs_names(names, fallback="unnamed", digest_len=8):
@@ -293,18 +354,21 @@ def alloc_fs_names(names, fallback="unnamed", digest_len=8):
     digest of the ORIGINAL name appended, so the first name keeps the clean
     form and the later one never silently overwrites it.
     """
-    result = {}
-    claimed = {}          # _ci_component_key(component) -> logical name that holds it
-    for name in names:
-        base, _ = fs_component(name, fallback, digest_len)
-        comp = base
-        key = _ci_component_key(comp)
-        if key in claimed and claimed[key] != name:
-            comp = f"{base}_{_digest(name, digest_len)}"
-            key = _ci_component_key(comp)
-        if key in claimed and claimed[key] != name:   # identical-digest guard
-            comp = _digest(name, 12)
-            key = _ci_component_key(comp)
-        claimed[key] = name
-        result[name] = comp
-    return result
+    names = list(names)
+    # Adoption Policy 2.0 (T-1598): 405-name bench measured 0.812x —
+    # per-name validation stays in Python and dominates; the batch
+    # crossing saves nothing at realistic sizes (<1024 names).
+    # Python-intentional below the gate; dispatch above it.
+    if len(names) < 1024:
+        return native_backend.dispatch_to_python(
+            "path_safety.alloc_fs_names",
+            lambda: _py_alloc_fs_names(names, fallback, digest_len),
+            "adoption.python_intentional:alloc_fs_names_small_0.812x")
+    supported = _native_text_ok(fallback) and all(
+        _native_text_ok(n) for n in names)
+    return native_backend.dispatch(
+        "path_safety.alloc_fs_names",
+        lambda: _py_alloc_fs_names(names, fallback, digest_len),
+        lambda native: dict(native.path_safety_alloc_fs_names(
+            names, fallback, digest_len)),
+        unsupported_reason=None if supported else "path_safety.name")

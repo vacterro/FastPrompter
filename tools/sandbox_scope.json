@@ -1,7 +1,14 @@
 {
-  "schema": 1,
-  "modules": {
-    "test_usage_limits_visibility_t1462.py": [],
-    "test_acceptance_mapping_t1461.py": []
-  }
+ "schema": 1,
+ "modules": [
+  "test_acceptance_mapping_t1461.py",
+  "test_core_unit_entry.py",
+  "test_impact.py",
+  "test_mistral_vibe_code_t1464.py",
+  "test_perf.py",
+  "test_tier.py",
+  "test_usage_limits_visibility_t1462.py",
+  "test_venv_health.py",
+  "test_verified_baseline.py"
+ ]
 }

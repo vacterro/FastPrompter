@@ -26,6 +26,7 @@ from fastprompter.core.link_tokens import (
     tokenize_block,
 )
 from fastprompter.core.logging import logger
+from fastprompter.core.text_stats import word_count
 from fastprompter.core.translations import tr
 from fastprompter.ui.edit_guard import edit_block
 from fastprompter.ui.interaction_undo import (
@@ -113,6 +114,25 @@ def _read_text_file(path):
     """Read a file as UTF-8 text for pasting into the editor."""
     with open(path, encoding="utf-8", errors="replace") as f:
         return f.read()
+
+
+TEXT_FILE_PASTE_STYLES = ("content", "path")
+
+
+def text_file_paste_style(main_win):
+    """How a pasted text-file path lands: ``content`` or ``path``.
+
+    The setting is a plain preference, not document state; a missing or
+    malformed value falls back to the new path behaviour the operator asked
+    for, never to an exception in the middle of a paste. The canonical
+    resolver is shared with the settings loader/combo and the bake tool.
+    """
+    from fastprompter.core.state import normalize_text_file_paste_style
+    try:
+        value = main_win.data.get("text_file_paste_style", "path")
+    except Exception:
+        return "path"
+    return normalize_text_file_paste_style(value)
 
 
 def describe_clipboard_mime(mime):
@@ -478,14 +498,13 @@ class _BlockData(QTextBlockUserData):
     field the caller did not know about.
     """
 
-    __slots__ = ("ts", "queue_id", "fold_count", "word_count")
+    __slots__ = ("ts", "queue_id", "fold_count")
 
     def __init__(self, ts=None, queue_id=""):
         super().__init__()
         self.ts = ts
         self.queue_id = queue_id
         self.fold_count = 0
-        self.word_count = -1
 
 
 # Kept so existing callers and tests can still say _LineHeat(ts).
@@ -515,6 +534,72 @@ if sys.platform == "win32":
         0x08: Qt.Key.Key_7, 0x09: Qt.Key.Key_8, 0x0A: Qt.Key.Key_9,
         0x0B: Qt.Key.Key_0,
     }
+
+
+def toggle_checkboxes(editor):
+    """Toggle markdown checkboxes in the current block/selection.
+
+    T-1470: shared by the legacy VaultTextEdit (Ctrl+Return) and secondary
+    panes. It operates on ANY QTextEdit's own document/cursor, so a pane
+    never edits the legacy editor's document. The strike helpers are pure
+    string transforms borrowed from VaultTextEdit (imported lazily to avoid
+    a module-load cycle).
+    """
+    from fastprompter.ui.edit_guard import edit_block
+    from fastprompter.ui.editor import VaultTextEdit as _VTE
+
+    doc = editor.document()
+    cursor = editor.textCursor()
+    if cursor.hasSelection():
+        start_block = doc.findBlock(cursor.selectionStart())
+        end_block = doc.findBlock(cursor.selectionEnd())
+    else:
+        start_block = end_block = cursor.block()
+    with edit_block(cursor, editor):
+        block = start_block
+        while True:
+            text = block.text()
+            stripped = text.lstrip()
+            if not stripped:
+                if block == end_block:
+                    break
+                block = block.next()
+                continue
+            indent = text[:len(text) - len(stripped)]
+            if stripped.startswith("[x] ") or stripped.startswith("[X] "):
+                new_text = f"{indent}{_VTE.strip_strike(stripped[4:])}"
+            elif stripped.startswith("[ ] "):
+                new_text = f"{indent}[x] {_VTE.wrap_strike(stripped[4:])}"
+            else:
+                new_text = f"{indent}[ ] {stripped}"
+            if new_text != text:
+                bcursor = QTextCursor(block)
+                bcursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+                bcursor.movePosition(
+                    QTextCursor.MoveOperation.EndOfBlock,
+                    QTextCursor.MoveMode.KeepAnchor)
+                bcursor.insertText(new_text)
+            if block == end_block:
+                break
+            block = block.next()
+
+
+def is_strike_shortcut(event):
+    """Ctrl+T on the physical T key, whatever the active keyboard layout.
+
+    T-1470: one canonical decision for both the legacy editor and the
+    secondary-pane filter. A Russian layout reports a Cyrillic character in
+    ``event.key()``; the Windows scan code names the physical T key and keeps
+    the chord working there (and keeps Ctrl+T from firing on another key).
+    """
+    if event.modifiers() != Qt.KeyboardModifier.ControlModifier:
+        return False
+    if event.isAutoRepeat():
+        return False
+    physical = _SCAN_TO_KEY.get(event.nativeScanCode())
+    if physical is not None:
+        return physical == Qt.Key.Key_T
+    return Qt.Key(event.key()) == Qt.Key.Key_T
 
 
 def block_data(block, create=False):
@@ -753,6 +838,9 @@ class VaultTextEdit(QTextEdit):
         doc_gen = getattr(doc, "_fastprompter_generation", 0)
         text_len = max(0, doc.characterCount() - 1)
 
+        context = mw._interaction_view_context(self, doc) if mw and hasattr(mw, "_interaction_view_context") else None
+        if context is None:
+            return False
         record = SelectionInteractionRecord(
             before=before,
             after=after,
@@ -761,6 +849,11 @@ class VaultTextEdit(QTextEdit):
             text_length=text_len,
             text_undo_steps=text_steps,
             action_seq=seq,
+            view_id=context.editor_id,
+            pane=context.pane,
+            silo_id=context.silo_id,
+            profile_id=context.profile_id,
+            view_generation=context.view_generation,
         )
         history.push(record)
 
@@ -787,7 +880,7 @@ class VaultTextEdit(QTextEdit):
         return blk if blk.isValid() else None
 
     def _refresh_checkbox_flag(self, first=None, last=None):
-        """Update checkbox/code flags. Early-exit when both already True.
+        """Update checkbox/code flags and report fences in the edited range.
 
         These flags control gutter auto-show for code blocks. Once a
         document has a checkbox or code fence there is nothing new to discover — the
@@ -810,9 +903,10 @@ class VaultTextEdit(QTextEdit):
         if not doc or sip.isdeleted(doc):
             return
 
-        # Both flags already set — nothing to find. This is the steady-state
-        # for any document that contains a checkbox or code fence.
-        if self._doc_has_checkbox and self._doc_has_code:
+        # A document attach only needs the flags. Edits also need to know
+        # whether this particular range contains a fence, even in a code silo.
+        editing = first is not None and last is not None
+        if not editing and self._doc_has_checkbox and self._doc_has_code:
             return
 
         if first is None or last is None:
@@ -836,6 +930,7 @@ class VaultTextEdit(QTextEdit):
 
         has_cb = self._doc_has_checkbox  # continue from current state
         has_code = self._doc_has_code
+        fence_touched = False
 
         for i in range(first, last + 1):
             if i >= doc.blockCount():
@@ -843,9 +938,10 @@ class VaultTextEdit(QTextEdit):
             txt = doc.findBlockByNumber(i).text()
             if not has_cb and "[" in txt:
                 has_cb = True
-            if not has_code and txt.lstrip().startswith("```"):
+            if not fence_touched and txt.lstrip().startswith("```"):
+                fence_touched = True
                 has_code = True
-            if has_cb and has_code:
+            if has_cb and has_code and (not editing or fence_touched):
                 break
 
         changed = False
@@ -867,6 +963,7 @@ class VaultTextEdit(QTextEdit):
             doc._fastprompter_has_code = self._doc_has_code
         except (AttributeError, RuntimeError):
             pass
+        return fence_touched
 
     def _reconcile_edits(self, position, removed, added):
         """T-815: incrementally maintain derived block metadata.
@@ -883,7 +980,7 @@ class VaultTextEdit(QTextEdit):
             return
         first = doc.findBlock(position)
         last = doc.findBlock(max(position, position + added))
-        self._refresh_checkbox_flag(first.blockNumber(), last.blockNumber())
+        fence_touched = self._refresh_checkbox_flag(first.blockNumber(), last.blockNumber())
 
         # T-1349: an edit can delete or rewrite the token an inline Copy is
         # still holding. Drop the control and its grace the moment its target
@@ -897,13 +994,6 @@ class VaultTextEdit(QTextEdit):
         # A fence line (```` ``` ````) is the only edit that can change code
         # membership or opener parity, so only a fence-touching edit must
         # invalidate them. Everything else keeps the cached state valid.
-        fb = first.blockNumber()
-        lb = min(last.blockNumber(), doc.blockCount() - 1)
-        fence_touched = False
-        for i in range(fb, lb + 1):
-            if doc.findBlockByNumber(i).text().lstrip().startswith("```"):
-                fence_touched = True
-                break
         if fence_touched:
             self._opener_cache = None
             self._code_sel_dirty = True
@@ -5903,9 +5993,10 @@ class VaultTextEdit(QTextEdit):
         urls = _mime_urls(source) if has_urls else []
         if has_urls and (not has_image or any(u.isLocalFile() for u in urls)):
             # Paste of copied files (Ctrl+V from Explorer) — no drag overlay.
-            # A text-based file lands as its CONTENT, no dialog (T-752): the
-            # user asked the silo to read files, so a copied .md/.py/.txt
-            # pastes what it holds. Binary files keep the file/link choice.
+            # A text-based file normally lands as its CONTENT (T-752), but the
+            # operator can switch the paste to the path itself; binary files
+            # keep the file/link choice either way.
+            path_mode = text_file_paste_style(self.main_win) == "path"
             labels = []
             for url in urls:
                 if url.isLocalFile():
@@ -5919,6 +6010,13 @@ class VaultTextEdit(QTextEdit):
                         self._paste_image_inline(self.image_paste_markup(
                             os.path.basename(path), url.toString(QUrl.ComponentFormattingOption.FullyEncoded)))
                     elif ext in TEXT_EXTENSIONS or not ext:
+                        if path_mode:
+                            labels.append("urls_file_path")
+                            self._paste_settled = True
+                            if labels.count("urls_file_path") > 1:
+                                self.insertPlainText("\n")
+                            self.insertPlainText(path)
+                            continue
                         try:
                             text_to_insert = _read_text_file(path)
                             labels.append("urls_file_text")
@@ -6076,6 +6174,10 @@ class VaultTextEdit(QTextEdit):
                         return "text_path_image"
                     elif os.path.splitext(name)[1].lower() in TEXT_EXTENSIONS \
                             or not os.path.splitext(name)[1]:
+                        if text_file_paste_style(self.main_win) == "path":
+                            self.insertPlainText(normalized)
+                            self._paste_settled = True
+                            return "text_path_path"
                         try:
                             text_to_insert = _read_text_file(normalized)
                             self.insertPlainText(text_to_insert)
@@ -6252,7 +6354,7 @@ class VaultTextEdit(QTextEdit):
                     event.accept()
                     return
 
-        if mods == Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_T:
+        if is_strike_shortcut(event):
             # Strikethrough is non-configurable (not in hotkey settings)
             try:
                 if hasattr(mw, "play_sound"):
@@ -6625,14 +6727,11 @@ class VaultTextEdit(QTextEdit):
         self._arm_word_count_settle()
 
     def _arm_word_count_settle(self):
-        """Schedule the deferred recount that clears a dirty aggregate.
-
-        PERF-004: an authoritative recount is a walk over every block. It is
-        cheap per block but it is still O(block count), and it used to run
-        inside the textChanged handler — i.e. between two keystrokes, on the
-        GUI thread — for every structural edit. One settle per burst costs the
-        same walk once and keeps typing latency flat.
-        """
+        """Coalesce structural edits only when the word estimate is visible."""
+        settings = getattr(self.main_win, "data", {})
+        if (settings.get("show_token_count") != "True"
+                or settings.get("token_mode") != "words"):
+            return
         timer = getattr(self, "_word_count_settle_timer", None)
         if timer is None or sip.isdeleted(timer):
             return
@@ -6647,34 +6746,33 @@ class VaultTextEdit(QTextEdit):
         expensive. None means "no honest answer cached yet" — the settle timer
         will publish one shortly.
         """
-        if getattr(self, "_words_dirty", True):
+        if (getattr(self, "_words_dirty", True)
+                or self.document().revision() != self._word_count_revision):
+            # Switching from character estimates to words can be the first
+            # request since an edit. Do not postpone an already pending count.
+            self._words_dirty = True
+            if not self._word_count_settle_timer.isActive():
+                self._arm_word_count_settle()
             return None
-        return getattr(self, "_aggregate_word_count", None)
+        return self._aggregate_word_count
 
     def document_word_count(self):
-        """Exact total word count: O(1) cached, O(B) when the cache is stale.
-
-        A stale aggregate still only re-splits the blocks whose per-block
-        cache was invalidated — every untouched block contributes its cached
-        integer — so the traversal is a sum, not a re-tokenisation.
-        """
+        """One Qt snapshot per stale aggregate, without touching block metadata."""
         doc = self.document()
         if not doc:
             return 0
-        if getattr(self, "_words_dirty", True) or getattr(self, "_aggregate_word_count", None) is None:
-            total = 0
-            block = doc.begin()
-            while block.isValid():
-                data = block.userData()
-                if data is None:
-                    data = _BlockData()
-                    block.setUserData(data)
-                wc = getattr(data, 'word_count', -1)
-                if wc == -1:
-                    wc = len(block.text().split())
-                    data.word_count = wc
-                total += wc
-                block = block.next()
+        if (getattr(self, "_words_dirty", True)
+                or doc.revision() != self._word_count_revision):
+            # Plain text maps Qt frame/table boundaries to whitespace. Raw
+            # text leaves U+FDD0/U+FDD1 between cells, merging adjacent words.
+            text = None
+            if getattr(self.main_win, "text_area", None) is self:
+                snapshot = getattr(self.main_win, "_editor_text_snapshot", None)
+                if callable(snapshot):
+                    text = snapshot()
+            total = word_count(doc.toPlainText() if text is None else text)
+            self._word_count_revision = doc.revision()
+            self._word_count_units = doc.characterCount()
             self._aggregate_word_count = total
             self._words_dirty = False
             timer = getattr(self, "_word_count_settle_timer", None)
@@ -6724,50 +6822,37 @@ class VaultTextEdit(QTextEdit):
                     kinds = mw._undo_kinds()
                     if kinds and "interaction" in kinds:
                         mw._undo_kinds()[:] = [k for k in kinds if k != "interaction"]
-            first = doc.findBlock(position)
-            last = doc.findBlock(max(position, position + added))
-
-            # PERF-004 fast path: a PURE insertion inside ONE block. That is
-            # the only shape whose aggregate delta is provably just this
-            # block's own difference — nothing was removed, and no other
-            # block's cached count became wrong.
-            #
-            # A deletion (even one that lands inside a single block, which is
-            # what `first == last` used to match) can REMOVE whole blocks, and
-            # Qt has already destroyed their userData by the time this handler
-            # runs: their contribution is unrecoverable here. Merging two lines
-            # through that path inflated the aggregate by the removed block's
-            # words on every merge.
-            if (removed == 0 and added > 0 and first == last
-                    and not getattr(self, "_words_dirty", False)):
-                data = first.userData()
-                old_wc = getattr(data, 'word_count', -1) if data is not None else -1
-                if old_wc != -1 and getattr(self, "_aggregate_word_count", None) is not None:
-                    new_wc = len(first.text().split())
-                    data.word_count = new_wc
-                    self._aggregate_word_count += (new_wc - old_wc)
-                else:
-                    self._mark_words_dirty()
+            # A pure insertion can only change runs touching its two edges.
+            # Qt offsets stay in UTF-16 units. Even a single surrogate from
+            # a neighbouring emoji is enough to classify it as non-space.
+            if (removed == 0 and 0 < added <= 4096
+                    and not getattr(self, "_words_dirty", True)
+                    and self._word_count_units + added == doc.characterCount()
+                    and doc.findBlock(position) == doc.findBlock(position + added)):
+                self._aggregate_word_count += self._inserted_word_delta(doc, position, added)
+                self._word_count_units = doc.characterCount()
+                self._word_count_revision = doc.revision()
             else:
                 self._mark_words_dirty()
-                block = first
-                while block.isValid():
-                    data = block.userData()
-                    if hasattr(data, 'word_count'):
-                        data.word_count = -1
-                    if block == last:
-                        break
-                    block = block.next()
         self.refresh_extra_selections()
 
-    def _mark_words_dirty(self):
-        """Invalidate the aggregate and let the settle timer recount it.
+    @staticmethod
+    def _inserted_word_delta(doc, position, added):
+        block = doc.findBlock(position)
+        end = position + added
+        left = doc.characterAt(position - 1) if position > block.position() else ""
+        right = doc.characterAt(end) if end < block.position() + block.length() - 1 else ""
+        if added == 1:
+            inserted = doc.characterAt(position)
+        else:
+            cursor = QTextCursor(doc)
+            cursor.setPosition(position)
+            cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+            inserted = cursor.selectedText()
+        return len((left + inserted + right).split()) - len((left + right).split())
 
-        PERF-004: the recount itself is still exact — every block outside the
-        edited span keeps its cached integer and only the span is re-split —
-        but it now happens once per burst, off the keystroke path, instead of
-        synchronously inside every contentsChange.
-        """
+    def _mark_words_dirty(self):
+        """Defer one exact recount after a deletion, structural edit or large paste."""
         self._words_dirty = True
         self._aggregate_word_count = None
         self._arm_word_count_settle()
@@ -7577,17 +7662,7 @@ class VaultTextEdit(QTextEdit):
         painter.restore()
 
     def _toggle_checkboxes(self):
-        doc = self.document()
-        cursor = self.textCursor()
-        has_sel = cursor.hasSelection()
-        if has_sel:
-            start_block = doc.findBlock(cursor.selectionStart())
-            end_block = doc.findBlock(cursor.selectionEnd())
-        else:
-            start_block = end_block = cursor.block()
-        block = start_block
-        with edit_block(cursor, self):
-            self._toggle_checkbox_run(block, end_block)
+        toggle_checkboxes(self)
 
     def _toggle_checkbox_run(self, block, end_block):
         while True:

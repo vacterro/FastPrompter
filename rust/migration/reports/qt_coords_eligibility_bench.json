@@ -1,0 +1,21 @@
+{
+  "corpus": {
+    "chars": 640000,
+    "spans": 10000
+  },
+  "median_ms": {
+    "direct_python_single": 4.381,
+    "direct_python_spans": 1383.273,
+    "old_eager_eligibility_scan": 5.263,
+    "public_python_single": 4.511,
+    "public_python_spans": 1315.682,
+    "public_rust_spans": 6.692
+  },
+  "module": "fastprompter.ui.qt_text_coords",
+  "outputs_match": true,
+  "program": "RUST-001",
+  "python_dispatch_overhead_ms": -67.591,
+  "removed_eager_scan_ratio": 0.004,
+  "schema_version": 1,
+  "ticket": "T-1555"
+}

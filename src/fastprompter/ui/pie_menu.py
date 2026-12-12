@@ -61,8 +61,20 @@ class QuickListWidget(QWidget):
 
         self.setStyleSheet(f"background-color: {bg}; border: 1px solid {border}; border-radius: 4px;")
 
-        # Combined scale with readable floors (fonts >= 8px equivalents)
-        scale = float(self.main_win.data.get("ui_scale", "0.5"))
+        # Combined scale with readable floors (fonts >= 8px equivalents).
+        # The main window owns the finite, clamped _ui_scale property
+        # (T-1578/T-1581); a host without it falls back to the raw text under
+        # the same guards, and a non-finite/out-of-range value becomes 1.0 so
+        # int(14 * inf) can never run in this constructor.
+        try:
+            scale = float(self.main_win._ui_scale)
+        except (AttributeError, TypeError, ValueError):
+            try:
+                scale = float(self.main_win.data.get("ui_scale", "0.5"))
+            except (TypeError, ValueError):
+                scale = 1.0
+        if not (0.5 <= scale <= 1.75):
+            scale = 1.0
         cat_font = max(11, int(14 * scale))
         snip_font = max(12, int(15 * scale))
 

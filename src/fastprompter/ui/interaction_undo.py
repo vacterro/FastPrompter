@@ -39,6 +39,22 @@ class CursorSelectionState:
 
 
 @dataclass(frozen=True)
+class InteractionViewContext:
+    """Which view produced (and may replay) a selection interaction.
+
+    A document can be shown by more than one editor, and a pane can be
+    retargeted to another Silo or another profile. Document identity alone
+    therefore cannot decide where a recorded cursor state belongs.
+    """
+    pane: int
+    editor_id: int
+    document_id: int
+    silo_id: str
+    profile_id: int
+    view_generation: int
+
+
+@dataclass(frozen=True)
 class SelectionInteractionRecord:
     before: CursorSelectionState
     after: CursorSelectionState
@@ -47,6 +63,33 @@ class SelectionInteractionRecord:
     text_length: int
     text_undo_steps: int
     action_seq: int
+    # View ownership. Defaults are UNSPECIFIED, not "any view": a record
+    # without an explicit view context is only trusted in legacy pane 1.
+    view_id: int = 0
+    pane: int = 0
+    silo_id: str = ""
+    profile_id: int = 0
+    view_generation: int = 0
+
+
+def view_matches(record: SelectionInteractionRecord,
+                 context: InteractionViewContext) -> bool:
+    """Pure oracle for the view half of interaction-record validation."""
+    if record.doc_id != context.document_id:
+        return False
+    if record.view_id == 0 and record.view_generation == 0:
+        # Pre-view-ownership records carry no editor stamp. They are only
+        # trusted in the legacy pane-1 view, never redirected to a secondary.
+        return context.pane == 1
+    if record.view_id != context.editor_id:
+        return False
+    if record.pane and record.pane != context.pane:
+        return False
+    if record.silo_id and record.silo_id != context.silo_id:
+        return False
+    if record.profile_id and record.profile_id != context.profile_id:
+        return False
+    return record.view_generation == context.view_generation
 
 
 def is_meaningful_selection_transition(
@@ -105,6 +148,11 @@ class DocumentInteractionHistory:
             text_length=top.text_length,
             text_undo_steps=top.text_undo_steps,
             action_seq=top.action_seq,
+            view_id=top.view_id,
+            pane=top.pane,
+            silo_id=top.silo_id,
+            profile_id=top.profile_id,
+            view_generation=top.view_generation,
         )
         self.undo_stack[-1] = updated
         return True
@@ -137,6 +185,52 @@ class DocumentInteractionHistory:
     def clear(self) -> None:
         self.undo_stack.clear()
         self.redo_stack.clear()
+
+
+def capture_cursor_state(editor) -> CursorSelectionState:
+    """Capture the visible selection from any QTextEdit-family view."""
+    cursor = editor.textCursor()
+    scroll = editor.verticalScrollBar().value()
+    return CursorSelectionState(
+        anchor=cursor.anchor(), position=cursor.position(), scroll=scroll)
+
+
+def apply_cursor_state(editor, state: CursorSelectionState) -> bool:
+    """Restore a selection on the OWNING view, never on another pane.
+
+    Position validation happens before any widget mutation, so failure leaves
+    the view untouched and the caller can leave the history unchanged.
+    """
+    from PyQt6 import sip
+    from PyQt6.QtGui import QTextCursor
+
+    doc = editor.document()
+    if doc is None or sip.isdeleted(doc) or sip.isdeleted(editor):
+        return False
+    max_pos = max(0, doc.characterCount() - 1)
+    if (state.anchor < 0 or state.position < 0
+            or state.anchor > max_pos or state.position > max_pos):
+        return False
+    previous = getattr(editor, "_suppress_interaction_recording", None)
+    editor._suppress_interaction_recording = True
+    try:
+        cursor = editor.textCursor()
+        cursor.setPosition(state.anchor, QTextCursor.MoveMode.MoveAnchor)
+        cursor.setPosition(state.position, QTextCursor.MoveMode.KeepAnchor)
+        editor.setTextCursor(cursor)
+        if state.scroll is not None:
+            editor.verticalScrollBar().setValue(state.scroll)
+        editor.ensureCursorVisible()
+        editor.setFocus()
+        return True
+    finally:
+        if previous is None:
+            try:
+                del editor._suppress_interaction_recording
+            except AttributeError:
+                pass
+        else:
+            editor._suppress_interaction_recording = previous
 
 
 def get_document_interaction_history(doc) -> DocumentInteractionHistory | None:

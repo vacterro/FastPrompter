@@ -13,10 +13,14 @@ The app can play three separate audio layers:
 Only layer 1 rides in a release, so only layer 1 needs an allowlist.  A WAV in
 that folder which the manifest does not name is either a forgotten deletion or
 a reintroduction of third-party audio; both must stop the build rather than
-ship.  Audio anywhere ELSE in the repository is the same failure -- a snapshot
-copy under ``.saipen/`` already re-published a removed pack once -- so the
-guard also rejects every audio file outside ``src/fastprompter/sound/``.
-This is the same guard SAIPLAN uses (``scripts/verify_release.py``).
+ship.  ANY other file in that folder is the same failure: a private database, a
+container archive or a stray sidecar is not a sound asset, and the earlier
+version of this gate only looked at audio suffixes, so those files passed.  A
+published archive anywhere in the tree that carries audio (directly or nested)
+is rejected too; ``archive_audio_leaks`` existed but was never called.
+
+This is the same guard SAIPLAN uses (``scripts/verify_release.py``), extended
+with the shared canonical path identity in ``tools/path_identity.py``.
 
 Usage:
     python tools/verify_sound_allowlist.py [--root .]
@@ -26,14 +30,29 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
+import stat
 import sys
 import zipfile
 from pathlib import Path
 
+try:
+    from path_identity import (
+        canonical_identity,
+        comparison_key,
+        identity_problems,
+    )
+except ImportError:  # imported as a package module from a test or tool
+    from tools.path_identity import (  # type: ignore[no-redef]
+        canonical_identity,
+        comparison_key,
+        identity_problems,
+    )
+
 SOUNDS_REL = Path("src/fastprompter/sound")
 MANIFEST_REL = Path("sounds-redistributable.manifest")
 AUDIO_SUFFIXES = {".wav", ".mp3", ".ogg", ".flac"}
-ARCHIVE_SUFFIXES = {".zip"}
+ARCHIVE_SUFFIXES = {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"}
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 MAX_ARCHIVE_DEPTH = 4
 MAX_ARCHIVE_ENTRIES = 20000
@@ -41,45 +60,57 @@ MAX_ARCHIVE_ENTRIES = 20000
 # checkout is enumerated by Git itself (see published_audio), which is exact:
 # ignored scratch trees are not coverage, but anything a push would publish is.
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "build", "dist"}
+#: The sound directory is an importable package: its .py modules are source,
+#: not payload.  Everything else must be a manifested WAV.
+SOUND_SOURCE_SUFFIXES = {".py"}
+
+
+def _is_reparse_or_link(path: Path) -> bool:
+    """True for a symlink, junction or other reparse point."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return True
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return bool(attributes & flag)
 
 
 def read_manifest(root: Path) -> list[str]:
+    """Read and canonicalise the manifest; ambiguous declarations are refused."""
     manifest = root / MANIFEST_REL
     if not manifest.is_file():
         raise SystemExit(f"sound allowlist missing: {manifest}")
     names: list[str] = []
-    for line in manifest.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
+    seen: dict[str, str] = {}
+    for number, line in enumerate(
+            manifest.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        names.append(line.replace("\\", "/"))
+        bad = identity_problems(stripped)
+        if bad:
+            raise SystemExit(
+                f"manifest line {number} has no canonical identity: "
+                + "; ".join(bad))
+        rel = canonical_identity(stripped)
+        if Path(rel).suffix.lower() != ".wav":
+            raise SystemExit(
+                f"manifest line {number} is not a WAV: {rel}")
+        key = comparison_key(rel)
+        if key in seen:
+            raise SystemExit(
+                "manifest declares one Windows identity twice: "
+                f"{seen[key]} / {rel}")
+        seen[key] = rel
+        names.append(rel)
     return names
 
 
-def shipped_wavs(root: Path) -> list[str]:
-    sounds = root / SOUNDS_REL
-    if not sounds.is_dir():
-        raise SystemExit(f"shipped sound folder missing: {sounds}")
-    # Cover every audio suffix, not just .wav: the artifact gate and Nuitka
-    # both pick up .mp3/.ogg/... too, so the allowlist must name them as well
-    # or a shipped file would be reported as "manifested but absent".
-    return sorted(
-        path.relative_to(sounds).as_posix().lower()
-        for path in sounds.rglob("*")
-        if path.is_file() and path.suffix.lower() in AUDIO_SUFFIXES
-    )
-
-
-def git_published_audio(root: Path) -> list[str] | None:
-    """Audio paths Git would publish: tracked plus untracked-but-not-ignored.
-
-    A checkout carries ignored debris -- release staging clones, worktrees,
-    scratch builds -- that never reaches the remote.  Reporting those as
-    leaks would train everyone to ignore the guard.  Git's own index and
-    ignore rules answer the real question: what would the next push carry?
-    Returns None when the tree is not a Git work tree, so the caller can fall
-    back to a plain filesystem walk.
-    """
+def _published_paths(root: Path) -> list[str] | None:
+    """Paths Git would publish: tracked plus untracked-but-not-ignored."""
     import subprocess
 
     try:
@@ -92,10 +123,44 @@ def git_published_audio(root: Path) -> list[str] | None:
         return None
     found: list[str] = []
     for raw in proc.stdout.decode("utf-8", "surrogateescape").split("\0"):
-        if not raw or Path(raw).suffix.lower() not in AUDIO_SUFFIXES:
-            continue
-        found.append(raw.replace("\\", "/"))
+        if raw:
+            found.append(raw.replace("\\", "/"))
     return sorted(found)
+
+
+def git_published_audio(root: Path) -> list[str] | None:
+    """Audio paths Git would publish (tracked plus untracked-not-ignored)."""
+    published = _published_paths(root)
+    if published is None:
+        return None
+    return sorted(rel for rel in published
+                  if Path(rel).suffix.lower() in AUDIO_SUFFIXES)
+
+
+def _walk_files(root: Path) -> list[Path]:
+    """Regular files under ``root``; links and reparse points are not followed."""
+    found: list[Path] = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(
+            name for name in dirs
+            if name not in SKIP_DIRS
+            and not _is_reparse_or_link(Path(base) / name))
+        for name in sorted(names):
+            path = Path(base) / name
+            if path.is_file() and not _is_reparse_or_link(path):
+                found.append(path)
+    return found
+
+
+def shipped_wavs(root: Path) -> list[str]:
+    sounds = root / SOUNDS_REL
+    if not sounds.is_dir():
+        raise SystemExit(f"shipped sound folder missing: {sounds}")
+    return sorted(
+        path.relative_to(sounds).as_posix().lower()
+        for path in _walk_files(sounds)
+        if path.suffix.lower() == ".wav"
+    )
 
 
 def stray_audio(root: Path) -> list[str]:
@@ -108,12 +173,10 @@ def stray_audio(root: Path) -> list[str]:
             if not rel.startswith(sounds_rel + "/") and (root / rel).is_file()
         )
     found: list[str] = []
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in AUDIO_SUFFIXES:
+    for path in _walk_files(root):
+        if path.suffix.lower() not in AUDIO_SUFFIXES:
             continue
         rel = path.relative_to(root)
-        if any(part in SKIP_DIRS for part in rel.parts):
-            continue
         try:
             path.relative_to(root / SOUNDS_REL)
         except ValueError:
@@ -121,48 +184,60 @@ def stray_audio(root: Path) -> list[str]:
     return sorted(found)
 
 
-def _archive_contains_audio(data: bytes, depth: int = 0) -> bool:
-    """True if ``data`` (an archive) contains any audio entry, recursively."""
-    if depth > MAX_ARCHIVE_DEPTH or not data or len(data) > MAX_ARCHIVE_BYTES:
-        return False
+def _archive_inspection(data: bytes, depth: int = 0) -> str:
+    """Classify an archive as ``audio``, ``clean`` or ``unknown`` (fail closed).
+
+    ``unknown`` covers every bounded-inspection refusal: oversized input,
+    encrypted members, a nested archive too deep, or bytes that are not a ZIP
+    at all.  A release gate must never read "could not look" as "clean".
+    """
+    if not data or len(data) > MAX_ARCHIVE_BYTES or depth > MAX_ARCHIVE_DEPTH:
+        return "unknown"
     try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
+        bundle = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, OSError, ValueError):
-        return False
+        return "unknown"
     count = 0
-    for info in zf.infolist():
+    for info in bundle.infolist():
         if info.is_dir():
             continue
         count += 1
         if count > MAX_ARCHIVE_ENTRIES:
-            break
-        name = info.filename
-        if Path(name).suffix.lower() in AUDIO_SUFFIXES:
-            return True
-        if (Path(name).suffix.lower() in ARCHIVE_SUFFIXES
-                and info.file_size <= MAX_ARCHIVE_BYTES):
+            return "unknown"
+        suffix = Path(info.filename).suffix.lower()
+        if suffix in AUDIO_SUFFIXES:
+            return "audio"
+        if suffix in ARCHIVE_SUFFIXES:
+            if info.file_size > MAX_ARCHIVE_BYTES:
+                return "unknown"
             try:
-                nested = zf.read(info)
-            except (OSError, RuntimeError, zipfile.BadZipFile):
-                continue
-            if _archive_contains_audio(nested, depth + 1):
-                return True
-    return False
+                nested = bundle.read(info)
+            except (OSError, RuntimeError, zipfile.BadZipFile, ValueError):
+                return "unknown"
+            verdict = _archive_inspection(nested, depth + 1)
+            if verdict != "clean":
+                return verdict
+    return "clean"
+
+
+def _archive_contains_audio(data: bytes, depth: int = 0) -> bool:
+    """Predicate form of the audio scan, kept for the existing red controls.
+
+    Release decisions use ``_archive_inspection`` directly so that an
+    oversized or unreadable archive is reported (``unknown``), never read as
+    clean. This predicate answers only the narrower "did it contain audio?"
+    question.
+    """
+    return _archive_inspection(data, depth) == "audio"
 
 
 def archive_audio_leaks(root: Path) -> list[str]:
-    """Published archives that carry audio (directly or nested)."""
-    published = git_published_audio(root)
+    """Published archives that carry audio or cannot be inspected."""
+    published = _published_paths(root)
     if published is None:
-        found_paths: list[str] = []
-        for path in root.rglob("*"):
-            if not path.is_file() or path.suffix.lower() not in ARCHIVE_SUFFIXES:
-                continue
-            rel = path.relative_to(root)
-            if any(part in SKIP_DIRS for part in rel.parts):
-                continue
-            found_paths.append(rel.as_posix())
-        published = found_paths
+        paths = [path.relative_to(root).as_posix()
+                 for path in _walk_files(root)]
+        published = sorted(paths)
     leaks: list[str] = []
     for rel in published:
         if Path(rel).suffix.lower() not in ARCHIVE_SUFFIXES:
@@ -170,25 +245,60 @@ def archive_audio_leaks(root: Path) -> list[str]:
         full = root / rel
         try:
             if full.stat().st_size > MAX_ARCHIVE_BYTES:
+                leaks.append(rel)
                 continue
             data = full.read_bytes()
         except OSError:
+            leaks.append(rel)
             continue
-        if _archive_contains_audio(data):
+        if _archive_inspection(data) != "clean":
             leaks.append(rel.replace("\\", "/"))
     return sorted(set(leaks))
+
+
+def _sound_payload_problems(root: Path) -> list[str]:
+    """Non-audio payload and ambiguous identities inside the shipped folder."""
+    problems: list[str] = []
+    sounds = root / SOUNDS_REL
+    seen: dict[str, str] = {}
+    for path in _walk_files(sounds):
+        rel = path.relative_to(sounds).as_posix()
+        bad = identity_problems(rel)
+        if bad:
+            problems.append(
+                f"UNEXPECTED FILE IN SOUND FOLDER (no canonical identity): "
+                f"{rel}: " + "; ".join(bad))
+            continue
+        key = comparison_key(rel)
+        earlier = seen.get(key)
+        if earlier is not None:
+            problems.append(
+                "UNEXPECTED FILE IN SOUND FOLDER (Windows-equivalent names): "
+                f"{earlier} / {rel}")
+            continue
+        seen[key] = rel
+        if path.suffix.lower() == ".wav":
+            # Listed vs unlisted WAVs are reported by the allowlist diff above.
+            continue
+        if path.suffix.lower() in SOUND_SOURCE_SUFFIXES:
+            continue
+        problems.append(f"UNEXPECTED FILE IN SOUND FOLDER: {rel}")
+    return problems
 
 
 def verify_sound_allowlist(root: Path | str = ".") -> int:
     """Return 0 when the shipped folder is exactly the manifest, else raise."""
     root = Path(root).resolve()
-    allowed = {name.lower() for name in read_manifest(root)}
+    manifest = read_manifest(root)
     shipped = set(shipped_wavs(root))
 
-    extra = sorted(shipped - allowed)
-    missing = sorted(allowed - shipped)
+    extra = sorted(shipped - {name.casefold() for name in manifest})
+    missing = sorted(name.casefold() for name in manifest
+                     if name.casefold() not in shipped)
     stray = stray_audio(root)
-    if extra or missing or stray:
+    payload = _sound_payload_problems(root)
+    leaks = archive_audio_leaks(root)
+    if extra or missing or stray or payload or leaks:
         lines = ["shipped sound folder does not match the allowlist"]
         for name in extra:
             lines.append(f"  UNLISTED (remove it or add it to the manifest): {name}")
@@ -196,6 +306,10 @@ def verify_sound_allowlist(root: Path | str = ".") -> int:
             lines.append(f"  MANIFESTED BUT ABSENT: {name}")
         for name in stray:
             lines.append(f"  AUDIO OUTSIDE THE SOUND FOLDER: {name}")
+        for problem in payload:
+            lines.append(f"  {problem}")
+        for name in leaks:
+            lines.append(f"  ARCHIVE CARRIES AUDIO OR IS UNINSPECTABLE: {name}")
         lines.append(f"manifest: {root / MANIFEST_REL}")
         raise SystemExit("\n".join(lines))
     return 0

@@ -23,8 +23,28 @@ drifting into disagreeing about what a table is.
 
 from __future__ import annotations
 
+from fastprompter.core import native_backend
 from fastprompter.ui import silo_kanban as sk
 from fastprompter.ui import silo_table as st
+
+
+def _native_region_reason(lines) -> str | None:
+    """Native eligibility for one region call, classified explicitly.
+
+    The native finder can carry a list/tuple of UTF-8 strings. Everything
+    else keeps its historical Python outcome and is never counted as native
+    coverage (same contract as ``silo_table`` parse).
+    """
+    if type(lines) is not list and type(lines) is not tuple:
+        return "silo_region.lines"
+    for line in lines:
+        if type(line) is not str:
+            return "silo_region.line"
+        try:
+            line.encode("utf-8")
+        except UnicodeEncodeError:
+            return "silo_region.lone_surrogate"
+    return None
 
 
 def table_region(lines: list[str]) -> tuple[int, int] | None:
@@ -32,7 +52,20 @@ def table_region(lines: list[str]) -> tuple[int, int] | None:
 
     Lines inside a code fence never qualify: a fenced pipe run is the user's
     sample text, and claiming it would hand it to the table widget to rewrite.
+
+    The Python scan is canonical; the optional native finder computes the
+    fence mask and every candidate in one batch, so a document of pipe rows
+    without a separator no longer re-marshals per candidate.
     """
+    return native_backend.dispatch(
+        "silo_region.table_region",
+        lambda: _py_table_region(lines),
+        lambda native: native.silo_region_table(list(lines)),
+        unsupported_probe=lambda: _native_region_reason(lines),
+    )
+
+
+def _py_table_region(lines: list[str]) -> tuple[int, int] | None:
     mask = st.fenced_mask(lines)
     for i, line in enumerate(lines):
         if mask[i]:
@@ -48,7 +81,20 @@ def table_region(lines: list[str]) -> tuple[int, int] | None:
 
 
 def board_region(lines: list[str]) -> tuple[int, int] | None:
-    """(first, last) of the kanban board, or None if there is none."""
+    """(first, last) of the kanban board, or None if there is none.
+
+    Python is the public backend. The Rust ``silo_region_board`` port
+    remains a reference-only parity control: the public path measured
+    0.746x on a 1000-card board (see
+    ``rust/migration/reports/silo_region_bench.json``), so dispatching to
+    it would make the public call slower. ``table_region`` above does
+    dispatch, since its public path measured 2.5x and it removes the
+    quadratic separator-less pipe-run scan.
+    """
+    return _py_board_region(lines)
+
+
+def _py_board_region(lines: list[str]) -> tuple[int, int] | None:
     return sk.board_span(lines)
 
 

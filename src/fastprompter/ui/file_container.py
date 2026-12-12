@@ -3201,14 +3201,14 @@ class FileContainerPanel(QWidget):
             # Unreadable/wrong-type legacy row: preserve it (no overwrite),
             # surface no crash, and let the listing proceed without layout.
             try:
-                from fastprompter.core.logging import logger
+                from fastprompter.utils.logger import logger
                 logger.warning("silo_chest_order: unreadable mapping (%s), "
                                "preserving stored row", type(raw).__name__)
             except Exception:
                 pass
             return None
         try:
-            from fastprompter.core.logging import logger
+            from fastprompter.utils.logger import logger
             logger.warning("silo_chest_order: wrong top-level type %s, "
                            "preserving stored row", type(raw).__name__)
         except Exception:

@@ -295,7 +295,7 @@ class ThemeMixin:
         try:
             from fastprompter.ui import sound_settings_dialog as _ssd
             _dlg = getattr(_ssd, "_LAST_INSTANCE", None)
-            if _dlg is not None and not _ssd._is_deleted(_dlg):
+            if _dlg is not None and not _ssd._is_deleted(_dlg) and _dlg.isVisible():
                 _dlg.repaint_event_icons()
         except Exception:
             logger.debug("apply_theme: event-icon repaint failed", exc_info=True)
@@ -396,6 +396,13 @@ class ThemeMixin:
             self.preview_area.setFont(font)
         except Exception:
             logger.debug("apply_font: failed to set font on preview_area")
+        # T-1472: secondary panes and every attached QTextDocument keep their
+        # own font; QApplication.setFont does not reach them once a stylesheet
+        # resolved one. Re-assert the ONE persisted font without rebuilding
+        # views or writing the preference.
+        sync = getattr(self, "sync_workspace_fonts", None)
+        if callable(sync):
+            sync(font)
         self._begin_batch_update()
         try:
             self.refresh_snippets_panel()

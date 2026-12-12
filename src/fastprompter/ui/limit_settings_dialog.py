@@ -804,7 +804,10 @@ class LimitSettingsDialog(QDialog):
         self.cmb_notif_duration.addItem(tr('30 seconds'), 30)
         self.cmb_notif_duration.addItem(tr('60 seconds'), 60)
         self.cmb_notif_duration.addItem(tr('Until dismissed'), 0)
-        cur_dur = int(self.data.get("limit_notif_duration_sec", 10))
+        try:
+            cur_dur = int(self.data.get("limit_notif_duration_sec", 10))
+        except (TypeError, ValueError):
+            cur_dur = 10
         dur_idx = self.cmb_notif_duration.findData(cur_dur)
         if dur_idx >= 0:
             self.cmb_notif_duration.setCurrentIndex(dur_idx)

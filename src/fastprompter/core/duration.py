@@ -17,6 +17,8 @@ from __future__ import annotations
 import datetime
 import re
 
+from fastprompter.core import native_backend
+
 # Longest-first so "months" can't be eaten by "mo", and Russian stems are
 # truncated to what survives every case ending ("недел|я|и|ю").
 _UNITS: list[tuple[tuple[str, ...], float]] = [
@@ -64,7 +66,7 @@ def _match_unit(word: str) -> float | None:
     return None
 
 
-def parse_duration(text: str) -> datetime.timedelta | None:
+def _py_parse_duration(text: str) -> datetime.timedelta | None:
     """"4 days 11 hours" -> timedelta. None if nothing usable."""
     if not text:
         return None
@@ -119,7 +121,7 @@ def parse_duration(text: str) -> datetime.timedelta | None:
     return datetime.timedelta(seconds=round(total))
 
 
-def parse_when(text: str, now: datetime.datetime | None = None) -> datetime.datetime | None:
+def _py_parse_when(text: str, now: datetime.datetime | None = None) -> datetime.datetime | None:
     """Absolute target time: "18:30", "tomorrow 9:00". None if not one."""
     if not text:
         return None
@@ -197,8 +199,8 @@ def resolve_target(text: str, now: datetime.datetime | None = None,
     return None
 
 
-def format_remaining(seconds: float, short: bool = False,
-                     minutes: bool = False) -> str:
+def _py_format_remaining(seconds: float, short: bool = False,
+                         minutes: bool = False) -> str:
     """Human countdown: "4d 11h", "2h 05m", "45s", "now".
 
     ``minutes=True`` keeps the minute field whatever the magnitude, so a
@@ -220,6 +222,78 @@ def format_remaining(seconds: float, short: bool = False,
     if m:
         return f"{m}m {s:02d}s" if not short or minutes else f"{m}m"
     return f"{s}s"
+
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def parse_duration(text: str) -> datetime.timedelta | None:
+    """"4 days 11 hours" -> timedelta. None if nothing usable."""
+    def native_secs(native):
+        secs = native.duration_parse_duration_secs(text)
+        return None if secs is None else datetime.timedelta(seconds=secs)
+
+    return native_backend.dispatch(
+        "duration.parse_duration",
+        lambda: _py_parse_duration(text),
+        native_secs,
+        unsupported_reason=None
+        if _native_text_ok(text) else "duration.text")
+
+
+def parse_when(text: str, now: datetime.datetime | None = None) -> datetime.datetime | None:
+    """Absolute target time: "18:30", "tomorrow 9:00". None if not one."""
+    if not text:
+        return None
+    now = now or datetime.datetime.now()
+    if now.tzinfo is not None:
+        # Aware `now`: the scalar boundary carries naive fields only;
+        # stay on the canon (its replace/+timedelta keeps tzinfo).
+        return native_backend.dispatch(
+            "duration.parse_when",
+            lambda: _py_parse_when(text, now),
+            lambda native: _py_parse_when(text, now),
+            unsupported_reason="duration.now_tz")
+    now_parts = (now.year, now.month, now.day, now.hour, now.minute, now.second)
+
+    def native_parts(native):
+        parts = native.duration_parse_when_parts(text, now_parts)
+        if parts is None:
+            return None
+        y, mo, d, h, mi, sec = parts
+        return datetime.datetime(y, mo, d, h, mi, sec)
+
+    return native_backend.dispatch(
+        "duration.parse_when",
+        lambda: _py_parse_when(text, now),
+        native_parts,
+        unsupported_reason=None
+        if _native_text_ok(text) else "duration.text")
+
+
+def format_remaining(seconds: float, short: bool = False,
+                     minutes: bool = False) -> str:
+    """Human countdown: "4d 11h", "2h 05m", "45s", "now".
+
+    ``minutes=True`` keeps the minute field whatever the magnitude, so a
+    long timer reads "4d 11h 05m" rather than "4d" — it overrides ``short``,
+    which exists to shrink the label in a dense header.
+    """
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.668x
+    # (rust/migration/reports/duration_bench.json) — the crossing costs
+    # more than the divmod chain it replaces. Python-intentional; the
+    # Rust kernel remains covered by direct-export parity.
+    return native_backend.dispatch_to_python(
+        "duration.format_remaining",
+        lambda: _py_format_remaining(seconds, short, minutes),
+        "adoption.python_intentional:format_remaining_0.668x")
 
 
 # Ready-made choices for the dropdown, so nobody has to type at all.

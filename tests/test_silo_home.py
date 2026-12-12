@@ -283,9 +283,16 @@ os._exit(0)
 
 def test_remember_scroll_contract():
     src = os.path.abspath(os.path.join(os.path.dirname(__file__), "../src"))
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
+    # Each child owns a FRESH sandbox. The pre-incident version passed the
+    # parent's environment through unchanged, so the child resolved the real
+    # exe-local data/ directory and its autosave rewrote the operator's Code
+    # Silo list with the synthetic LONG/LONG2 fixtures.
+    from _sandbox import child_env, sandbox_guard_source
+
+    env, _sandbox = child_env("silo-home-scroll",
+                              QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
     proc = subprocess.run(
-        [sys.executable, "-c", _SCRIPT],
+        [sys.executable, "-c", sandbox_guard_source() + _SCRIPT],
         env=env, capture_output=True, text=True,
         cwd=os.path.dirname(__file__),
     )
@@ -303,9 +310,12 @@ def test_remember_scroll_archive_and_rapid_switching():
     verticalScrollBar().value() is the evidence.
     """
     src = os.path.abspath(os.path.join(os.path.dirname(__file__), "../src"))
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
+    from _sandbox import child_env, sandbox_guard_source
+
+    env, _sandbox = child_env("silo-home-archive",
+                              QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
     proc = subprocess.run(
-        [sys.executable, "-c", _SCRIPT_ARCHIVE],
+        [sys.executable, "-c", sandbox_guard_source() + _SCRIPT_ARCHIVE],
         env=env, capture_output=True, text=True,
         cwd=os.path.dirname(__file__),
     )

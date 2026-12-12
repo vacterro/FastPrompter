@@ -329,6 +329,14 @@ def _font_already(main_win, size: int) -> bool:
         return False
     if current != size:
         return False
+    # Persisted settings come back from SQLite as strings. The runtime value is
+    # canonical int, so normalise it here instead of leaving "17" behind and
+    # making a later comparison look like the font changed.
+    try:
+        if not isinstance(main_win.data.get("font_size"), int):
+            main_win.data["font_size"] = size
+    except (AttributeError, TypeError):
+        pass
     spin = getattr(main_win, "font_spin", None)
     if spin is None:
         return True

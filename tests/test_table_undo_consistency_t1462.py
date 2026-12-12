@@ -84,6 +84,21 @@ def _open_table_silo(w, text, slot=0):
     w.silo_docs[:] = []
     w._switch_to_slot(slot, initial=True)
     _APP.processEvents()
+    # This helper replaces the silo text and drops every cached document. The
+    # window is module-scoped, so an accepted revision from the PREVIOUS test
+    # would otherwise outlive the text it described and the T-1494 gate would
+    # refuse this test's first keystroke as a stale-view write. Rebuild the
+    # baseline the production switch would have established for this content.
+    coords = (w.get_current_category(), False, slot)
+    identity = w._workspace_identity_key(coords)
+    getattr(w, "_workspace_silo_revisions", {}).pop(identity, None)
+    getattr(w, "_workspace_accepted_content", {}).pop(identity, None)
+    w._workspace_accepted_state(coords)
+    doc = w.text_area.document()
+    doc._fastprompter_view_revision = w._workspace_view_revision(coords)
+    doc._fastprompter_view_identity = identity
+    doc._fastprompter_base_text = text
+    doc._fastprompter_flushed_rev = doc.revision()
     return getattr(w, "table_widget", None)
 
 
@@ -354,6 +369,15 @@ def test_a_parked_edit_committed_by_a_silo_switch_still_undoes(win):
 
     win.data["temp_presets"][1] = "other silo prose\n"
     win.data["silo_types"]["1"] = "text"
+    # The outgoing half of a real switch: the grid flush commits the parked
+    # cell edit into the document, then the debounce capture persists that
+    # text. `initial=True` below is the test's load shortcut -- it must not
+    # mint a "Switch silo" data-undo step, which would be the step Ctrl+Z
+    # reverses instead of the table transaction under test.
+    tw.flush()
+    _APP.processEvents()
+    win.cache_current_text()
+    _APP.processEvents()
     win._switch_to_slot(1, initial=True)
     _APP.processEvents()
     win._switch_to_slot(0, initial=True)

@@ -1,0 +1,429 @@
+"""Build one privacy-safe audit export from the live FastPrompter tree.
+
+Release staging and audit export are different boundaries.  A release may
+copy only the positive allowlist; an audit export must additionally prove
+that no private evidence payload, opaque nested container or unlisted audio
+file reaches the ZIP.  AUDAPACK's generic packer is being repaired separately
+(T-490 / SRC-229); this tool is the project's own fail-closed exporter, so a
+clean archive does not depend on a foreign project's release schedule.
+
+The exporter never reads a private payload: a path is refused by its canonical
+identity and by the project's own classification/exclude contract before it is
+opened.  Required public documents named by the project audit contract and the
+DELTA_RECEIPT are force-included, because an ordinary ignore rule (for example
+AUDAPACK's ``Testing/**``) must not silently drop contract-required public
+evidence.  Private rules still win over a required path: a policy conflict
+fails the export instead of leaking the payload.
+
+Usage:
+    python tools/build_audit_export.py
+    python tools/build_audit_export.py --out <path.zip>
+    python tools/build_audit_export.py --root <tree> --json
+
+Exit codes: 0 the built archive passes the verifier; 1 a named finding; the
+rejected archive is removed and only the receipt remains.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import subprocess
+import sys
+import time
+import zipfile
+
+try:
+    from audit_privacy_membership import (
+        Contract,
+        _is_private_name,
+        _matches_private,
+        archive_problems,
+        load_rules,
+        scan_candidates,
+    )
+except ImportError:  # imported as a package module from a test or tool
+    from tools.audit_privacy_membership import (  # type: ignore[no-redef]
+        Contract,
+        _is_private_name,
+        _matches_private,
+        archive_problems,
+        load_rules,
+        scan_candidates,
+    )
+
+from path_identity import canonical_identity, identity_problems
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+AUDIT_DIR = pathlib.Path(r"V:/___VAC/__K/__CODE/_AI_STUFF_AGENTIC/__TO_AUDIT")
+EVIDENCE_DIR = REPO_ROOT / ".saipen" / "evidence" / "t1539"
+POLICY_INPUTS = (".saipen/AUDAPACK_EXCLUDE.txt",
+                 ".saipen/PRIVACY_CLASSIFICATION.json")
+AUDIO_SUFFIXES = (".wav", ".mp3", ".ogg", ".flac")
+CONTAINER_SUFFIXES = (".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".bz2")
+SOUND_DIR = "src/fastprompter/sound/"
+SKIP_DIRS = {
+    ".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache",
+    ".mypy_cache", "build", "dist", "node_modules", ".sourcery_cache",
+}
+MAX_FILE_BYTES = 512 * 1024 * 1024
+
+
+def _sha256_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sound_allowlist(root: pathlib.Path) -> set[str]:
+    manifest = root / "sounds-redistributable.manifest"
+    names: set[str] = set()
+    if not manifest.is_file():
+        return names
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        name = line.strip().replace("\\", "/")
+        if name and not name.startswith("#"):
+            names.add(name.casefold())
+    return names
+
+
+def _git_files(root: pathlib.Path) -> list[str]:
+    proc = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others",
+         "--exclude-standard"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=120)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git enumeration failed: {proc.stderr.strip()}")
+    files = {item for item in proc.stdout.split("\0") if item}
+    return sorted(files)
+
+
+def _nested_memory(rel: str) -> bool:
+    parts = rel.split("/")
+    return any(part == ".saipen" for part in parts[1:])
+
+
+def _is_regular_file(path: pathlib.Path) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return False
+    attributes = getattr(info, "st_file_attributes", 0)
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return stat.S_ISREG(info.st_mode) and not (attributes & reparse)
+
+
+def _required_paths(contract: Contract) -> list[str]:
+    paths = list(contract.required_paths)
+    receipt = contract.receipt_path
+    if receipt.is_file():
+        try:
+            declared = json.loads(receipt.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            declared = None
+        if isinstance(declared, dict):
+            for key in ("required", "items", "changed_paths"):
+                value = declared.get(key)
+                if isinstance(value, str):
+                    paths.append(value)
+                elif isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, str):
+                            paths.append(item)
+                        elif isinstance(item, dict):
+                            for name in ("path", "file", "rel"):
+                                if isinstance(item.get(name), str):
+                                    paths.append(item[name])
+                                    break
+    unique: list[str] = []
+    seen: set[str] = set()
+    for item in paths:
+        if item and item not in seen:
+            seen.add(item)
+            unique.append(item)
+    return unique
+
+
+def _selection(root: pathlib.Path, contract: Contract) -> tuple[
+        list[tuple[str, pathlib.Path]], dict]:
+    """Files to copy, with privacy-safe exclusion counts by category."""
+    allowlist = _sound_allowlist(root)
+    excluded: dict[str, int] = {}
+
+    def refuse(reason: str) -> None:
+        excluded[reason] = excluded.get(reason, 0) + 1
+
+    selected: list[tuple[str, pathlib.Path]] = []
+    total = 0
+    for rel in _git_files(root):
+        bad = identity_problems(rel)
+        if bad:
+            refuse("noncanonical-identity")
+            continue
+        identity = canonical_identity(rel)
+        path = root / pathlib.Path(rel)
+        parts = identity.split("/")
+        if any(part in SKIP_DIRS for part in parts[:-1]):
+            refuse("ordinary-ignore")
+            continue
+        if _nested_memory(identity):
+            refuse("nested-project-memory")
+            continue
+        if identity in ("", "."):
+            continue
+        if not path.is_file():
+            refuse("not-a-regular-file")
+            continue
+        if not _is_regular_file(path):
+            refuse("symlink-or-reparse")
+            continue
+        if identity in POLICY_INPUTS:
+            refuse("policy-input-omitted")
+            continue
+        if _matches_private(identity, contract):
+            refuse("privacy-policy")
+            continue
+        lowered = identity.casefold()
+        if lowered.endswith(CONTAINER_SUFFIXES):
+            refuse("nested-container")
+            continue
+        name = parts[-1]
+        if _is_private_name(name) and not (
+                lowered.startswith(SOUND_DIR)
+                and lowered.endswith(AUDIO_SUFFIXES)):
+            refuse("private-payload-name")
+            continue
+        if lowered.startswith(SOUND_DIR):
+            relative = lowered[len(SOUND_DIR):]
+            if lowered.endswith(AUDIO_SUFFIXES):
+                if relative not in allowlist:
+                    refuse("unlisted-audio")
+                    continue
+            elif not lowered.endswith((".py", ".txt", ".md")):
+                refuse("unexpected-sound-member")
+                continue
+        elif lowered.endswith(AUDIO_SUFFIXES):
+            refuse("audio-outside-sound-dir")
+            continue
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            refuse("oversize-file")
+            continue
+        selected.append((identity, path))
+        total += size
+
+    included = {rel for rel, _path in selected}
+    for rel in _required_paths(contract):
+        if rel in included:
+            continue
+        bad = identity_problems(rel)
+        if bad:
+            raise RuntimeError(
+                "required path has no canonical identity: " + "; ".join(bad))
+        path = root / pathlib.Path(rel)
+        if _matches_private(rel, contract):
+            raise RuntimeError(
+                f"required path is privacy-classified; policy conflict: {rel}")
+        if not path.is_file() or not _is_regular_file(path):
+            raise RuntimeError(f"required public evidence is missing: {rel}")
+        lowered = rel.casefold()
+        if lowered.endswith(CONTAINER_SUFFIXES):
+            raise RuntimeError(
+                f"required path is an opaque nested container: {rel}")
+        selected.append((rel, path))
+        included.add(rel)
+        total += path.stat().st_size
+
+    selected.sort(key=lambda item: item[0])
+    counts = {
+        "included_files": len(selected),
+        "included_bytes": total,
+        "excluded": dict(sorted(excluded.items())),
+        "excluded_total": sum(excluded.values()),
+    }
+    return selected, counts
+
+
+def _manifest_payload(root: pathlib.Path, contract: Contract,
+                      selected: list[tuple[str, pathlib.Path]],
+                      counts: dict, archive_path: pathlib.Path,
+                      archive_sha256: str) -> dict:
+    policy = {}
+    for rel in POLICY_INPUTS:
+        path = root / rel
+        policy[rel] = {
+            "present": path.is_file(),
+            "sha256": _sha256_file(path) if path.is_file() else None,
+            "bytes": path.stat().st_size if path.is_file() else 0,
+            "exported": False,
+            "reason": ("policy input contains the private path inventory; "
+                       "identity is bound by hash, contents stay local"),
+        }
+    git_head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        capture_output=True, text=True, timeout=30).stdout.strip()
+    git_dirty = bool(subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain"],
+        capture_output=True, text=True, timeout=120).stdout.strip())
+    required = _required_paths(contract)
+    included = {rel for rel, _path in selected}
+    return {
+        "schema": 1,
+        "kind": "fastprompter-audit-export-receipt",
+        "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": {
+            "root": str(root),
+            "git_head": git_head,
+            "git_dirty": git_dirty,
+        },
+        "policy": {
+            "inputs": policy,
+            "classification_entries": len(contract.entries),
+            "exclude_patterns": len(contract.patterns),
+            "required_paths": required,
+            "required_paths_present": [
+                rel for rel in required if rel in included],
+        },
+        "archive": {
+            "path": str(archive_path),
+            "sha256": archive_sha256,
+            "bytes": archive_path.stat().st_size,
+            "members": len(selected),
+        },
+        "selection": counts,
+        "verdict": None,
+        "source_review_ready": False,
+    }
+
+
+def _write_archive(selected: list[tuple[str, pathlib.Path]],
+                   destination: pathlib.Path) -> None:
+    with zipfile.ZipFile(destination, "w", allowZip64=True) as bundle:
+        for rel, path in selected:
+            info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            with path.open("rb") as source, bundle.open(info, "w") as target:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    target.write(chunk)
+
+
+def build(root: pathlib.Path, out: pathlib.Path) -> dict:
+    contract = load_rules(root)
+    if contract.problems:
+        raise RuntimeError(
+            "privacy contract is not loadable: " + "; ".join(contract.problems))
+    candidates = scan_candidates(root)
+    selection_problems = []
+    from audit_privacy_membership import rule_problems
+    selection_problems.extend(rule_problems(contract, candidates))
+    if selection_problems:
+        raise RuntimeError(
+            "privacy rule coverage is incomplete: "
+            + "; ".join(selection_problems[:5]))
+
+    selected, counts = _selection(root, contract)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = out.with_name(out.name + ".partial")
+    temporary.unlink(missing_ok=True)
+    _write_archive(selected, temporary)
+
+    problems, members, private_hits, missing = archive_problems(
+        temporary, contract, deep=True)
+    if problems:
+        temporary.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"built archive is rejected ({len(problems)} problems): "
+            + "; ".join(problems[:8]))
+
+    os.replace(temporary, out)
+    final_problems, members, private_hits, missing = archive_problems(
+        out, contract, deep=True)
+    payload = _manifest_payload(
+        root, contract, selected, counts, out, _sha256_file(out))
+    payload["archive"]["members"] = len(members)
+    from audit_privacy_membership import _payload_membership_problems
+    _payload_problems, payload_counts = _payload_membership_problems(
+        members, root)
+    payload["verification"] = {
+        "verifier": "tools/audit_privacy_membership.py",
+        "deep_member_check": True,
+        "private_member_hits": len(private_hits),
+        "required_paths_missing": len(missing),
+        "problems": final_problems,
+        "namespace_conflicts": len([
+            problem for problem in final_problems
+            if "alias" in problem or "collision" in problem]),
+        "nested_container_members_in_archive":
+            payload_counts["nested_container_members"],
+        "nested_containers_excluded": counts["excluded"].get(
+            "nested-container", 0),
+        "unlisted_audio_members_in_archive":
+            payload_counts["unlisted_audio_members"],
+        "unlisted_audio_excluded": counts["excluded"].get(
+            "unlisted-audio", 0),
+    }
+    if final_problems:
+        payload["verdict"] = "REJECTED"
+        out.unlink(missing_ok=True)
+    else:
+        payload["verdict"] = "PASS"
+        payload["source_review_ready"] = True
+    return payload
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=pathlib.Path, default=REPO_ROOT)
+    parser.add_argument("--out", type=pathlib.Path, default=None)
+    parser.add_argument("--receipt", type=pathlib.Path, default=None)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    stamp = time.strftime("%d.%m.%y-T%H-%M-%S", time.gmtime())
+    out = args.out or (AUDIT_DIR / f"FastPrompter_{stamp}_V7-PRIVACY.zip")
+    receipt = args.receipt or (EVIDENCE_DIR / "AUDIT_EXPORT_RECEIPT.json")
+    try:
+        payload = build(root, out)
+    except Exception as exc:                            # noqa: BLE001
+        payload = {
+            "schema": 1,
+            "kind": "fastprompter-audit-export-receipt",
+            "generated_utc": time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "verdict": "REJECTED",
+            "source_review_ready": False,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        receipt.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
+                           encoding="utf-8")
+        print(payload["error"], file=sys.stderr)
+        return 1
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
+                       encoding="utf-8")
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"archive : {payload['archive']['path']}")
+        print(f"sha256  : {payload['archive']['sha256']}")
+        print(f"bytes   : {payload['archive']['bytes']}")
+        print(f"members : {payload['archive']['members']}")
+        print(f"verdict : {payload['verdict']}")
+        print(f"receipt : {receipt}")
+    return 0 if payload["verdict"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

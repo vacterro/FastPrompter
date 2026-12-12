@@ -57,11 +57,23 @@ SHUTDOWN_WAIT_S = 3.0
 # folding it into the sweep costs nothing measurable.
 REDISCOVER_EVERY_S = 300
 
+# A failure with one of these codes says the PROBE ran out of its window or
+# lost its reader, not that the account is broken. On the very first sweep
+# there is no last reading to mark STALE, and publishing the failure paints
+# a healthy account as "unavailable"/"error" (T-474). The card stays at the
+# neutral "not probed yet" and the next sweep (or the provider's own retry)
+# answers.
+TRANSIENT_NO_READING_CODES = frozenset({
+    "deadline_exceeded", "probe_timeout", "cli_unreadable",
+    "shared_source_offline",
+})
+
 # Human label per provider, used to build display names ("Codex 1", "Claude").
 _PROVIDER_LABEL = {"codex": "Codex", "claude": "Claude",
                    "antigravity": "Antigravity", "zcode": "ZCode",
                    "freebuff": "Freebuff", "commandcode": "CommandCode",
-                   "opencode-go": "OpenCode Go"}
+                   "opencode-go": "OpenCode Go",
+                   "mistral_vibe_code": "Mistral Vibe Code"}
 
 # Discovery order: the account the user actually runs by default first, then
 # env/configured overrides, then auto-detected siblings. Ordinals are
@@ -241,6 +253,10 @@ class UsageLimitService:
             # no second polling loop: an absent producer is simply "no accounts".
             "commandcode": SharedSnapshotProvider("commandcode"),
             "opencode-go": SharedSnapshotProvider("opencode-go"),
+            # Mistral Vibe Code is also measured once by LIMISAW (from the
+            # billing API via the `vibe` CLI key) and read from the same shared
+            # snapshot. It carries two independent monthly pools (Vibe/API).
+            "mistral_vibe_code": SharedSnapshotProvider("mistral_vibe_code"),
         }
 
     def add_callback(self, cb: callable) -> None:
@@ -686,6 +702,10 @@ class UsageLimitService:
                         provider_metadata=dict(prev.provider_metadata),
                         reset_offers=prev.reset_offers,
                     )
+                elif s.error_code in TRANSIENT_NO_READING_CODES:
+                    # No last good and no fact about the account: keep the
+                    # neutral "not probed yet" instead of a failure row.
+                    continue
                 else:
                     self._state.snapshots[key] = s
             self._rebuild_identity_report()

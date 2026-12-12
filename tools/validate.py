@@ -37,42 +37,79 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 # T-1373/T-1374: a conformance gate must answer from the SAME engine the
 # launcher runs, or its verdict is about a different program than the one
 # driving the project -- and, worse, a different voice contract than the one
 # the running agent actually read.
 #
-# Three installs live on this machine and all three are "the SAIPEN engine":
-#
-#   V:\...\_AI_STUFF_AGENTIC\_SAIPEN   109 modules  STYLE marker ded-71fc58de
-#   C:\Users\vac34\.agents\skills\... 101 modules  STYLE marker ded-6b950e75
-#   C:\...\saipen\scheduled-source    98 modules   STYLE marker ded-4ae736e4
-#                                     (pre-T-1238, no cohort API)
-#
-# bin\saipen.cmd is one line and hardcodes the FIRST of those. That file is the
-# only authority for which engine runs the project, so it is read here rather
-# than a path being hardcoded twice and drifting again.
-_LAUNCHER = Path(
-    os.environ.get(
-        "SAIPEN_LAUNCHER",
-        r"C:\Users\vac34\AppData\Local\saipen\scheduled-source\bin\saipen.cmd",
+# Several installs can coexist on one machine (the per-user scheduled source,
+# the machine-wide ProgramData install, the skill home). bin\saipen.cmd is the
+# only authority for which one runs the project, so it is read here rather than
+# a path being hardcoded that drifts with every profile rename or upgrade.
+def _default_launcher() -> Path:
+    """The launcher that starts SAIPEN for this user, without a hardcoded profile.
+
+    T-1515: the previous default named another user's profile outright, so
+    every gate run after a profile rename exited before reading anything. The
+    per-user launcher is still the entry T-1373 wants; the machine-wide one is
+    the next authority when the per-user install is absent; the caller falls
+    back to the documented skill home only when neither exists.
+    """
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        cand = Path(local) / "saipen" / "scheduled-source" / "bin" / "saipen.cmd"
+        if cand.is_file():
+            return cand
+    program_data = os.environ.get("ProgramData")
+    if program_data:
+        cand = Path(program_data) / "SAI" / "SAIPEN" / "bin" / "saipen.cmd"
+        if cand.is_file():
+            return cand
+    return Path(local or Path.home()) / "saipen" / "scheduled-source" / "bin" / "saipen.cmd"
+
+
+_LAUNCHER = Path(os.environ.get("SAIPEN_LAUNCHER") or _default_launcher())
+
+# One delegation hop is normal (`saipen.cmd` calling the machine install), and
+# the chain is bounded so a broken pair cannot loop.
+_LAUNCHER_HOPS = 3
+
+
+def _expand_dp0(token: str, launcher: Path) -> str:
+    """Expand cmd's ``%~dp0`` -- the launcher's own directory -- in a target."""
+    return re.sub(
+        r"%~dp0",
+        lambda _m: str(launcher.parent) + os.sep,
+        token,
+        flags=re.IGNORECASE,
     )
-)
 
 
-def _engine_home_from_launcher(launcher: Path) -> Path | None:
+def _engine_home_from_launcher(launcher: Path, _depth: int = 0) -> Path | None:
     """Return the install that ``launcher`` executes, or None if unreadable.
 
-    The launcher is a single quoted path to ``<home>/tools/saipen.py``.
+    The launcher either names ``<home>/tools/saipen.py`` directly or delegates
+    with ``call "<other>.cmd"``; both shapes are current on this machine. A
+    literal ``%~dp0`` target is expanded first, otherwise the machine install's
+    own bin-relative layout would never resolve.
     """
+    if _depth > _LAUNCHER_HOPS:
+        return None
     try:
         text = launcher.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     m = re.search(r'"([^"]*[\\/]tools[\\/]saipen\.py)"', text)
     if not m:
-        return None
-    home = Path(m.group(1)).resolve().parent.parent
+        delegated = re.search(r'(?im)^\s*call\s+"([^"]+\.cmd)"', text)
+        if not delegated:
+            return None
+        target = Path(_expand_dp0(delegated.group(1), launcher))
+        if not target.is_absolute():
+            target = launcher.parent / target
+        return _engine_home_from_launcher(target, _depth + 1)
+    home = Path(_expand_dp0(m.group(1), launcher)).resolve().parent.parent
     return home if (home / "tools" / "validate.py").is_file() else None
 
 
@@ -81,7 +118,7 @@ if _HOME is None:
     # Launcher missing or unparseable: fall back to the documented skill home
     # rather than guessing a path. WARN either way -- a silent fallback here is
     # exactly the divergence this code exists to prevent.
-    _HOME = Path(r"C:\Users\vac34\.agents\skills\saipen").resolve()
+    _HOME = (Path.home() / ".agents" / "skills" / "saipen").resolve()
     print(
         f"WARN [launcher-unreadable]: could not read the engine home from "
         f"{_LAUNCHER}; falling back to {_HOME}",

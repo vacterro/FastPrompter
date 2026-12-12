@@ -39,10 +39,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastprompter.core.usage_limits.cli_tools import resolve_binary, run_cli
 
-# "Current session: 65% used · resets Sep 3, 4:49pm (Europe/Tallinn)"
+# "Current session: 65% used · resets Sep 3, 4:49pm (Europe/Tallinn)".
+# Newer CLI builds insert an elapsed-window segment before the reset
+# ("· 3h 9m of 5h", "· day 4 of 7"); the percentage is the only fixed anchor,
+# so the rest of the line is parsed by _RESET_RE below instead of being encoded
+# in this pattern. A line with only "used" is still a valid percentage.
 _LINE_RE = re.compile(
-    r"^(?P<title>[^:]+):\s*(?P<pct>\d{1,3})%\s*used"
-    r"(?:\s*[·\u00b7-]\s*resets\s*(?P<when>[^(\n]+?)\s*(?:\((?P<tz>[^)]*)\))?)?\s*$")
+    r"^(?P<title>[^:]+):\s*(?P<pct>\d{1,3})%\s*used(?P<rest>.*)$")
+
+_RESET_RE = re.compile(
+    r"resets\s+(?P<when>[^(\n]+?)\s*(?:\((?P<tz>[^)]*)\))?\s*$")
 
 # "Sep 3, 4:49pm" / "Sep 8, 5pm" / "Sep 3, 2027, 4:49pm"
 _WHEN_RE = re.compile(
@@ -119,11 +125,13 @@ def parse_usage_text(text: str, now: float | None = None) -> dict:
             slug = re.sub(r"[^a-z0-9]+", "_", scoped.group("scope").lower())
             key = f"weekly_{slug.strip('_')}" or "weekly"
         used = max(0.0, min(100.0, float(match.group("pct"))))
+        reset_match = _RESET_RE.search(match.group("rest") or "")
         windows[key] = {
             "used": used,
             "resets_at": parse_reset(
-                match.group("when") or "", now=now,
-                tz_name=match.group("tz")),
+                reset_match.group("when") if reset_match else "",
+                now=now,
+                tz_name=reset_match.group("tz") if reset_match else None),
         }
     return windows
 

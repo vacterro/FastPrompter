@@ -78,6 +78,11 @@ IN_APP_HOTKEYS = [
     # which fires wherever focus is — toolbar, sidebar or editor — instead of
     # also dispatching from the editor and toggling twice for one keypress.
     HotkeySpec("hk_pack_silo", "Ctrl+Shift+P", "Pack Silo"),
+    # T-1466: layout cycle Single -> Duo H -> Duo V -> Quadro. Window-owned
+    # (`action=None`): one QShortcut wherever focus is, never dispatched from
+    # the editor as well (which would toggle two layouts per keypress).
+    HotkeySpec("hk_workspace_mode", "Shift+Alt+Q",
+               "Switch layout: Single/Duo/Quadro"),
     HotkeySpec("hk_line_nums", "Alt+Z", "Toggle Line Numbers"),
     HotkeySpec("hk_settings", "Alt+`", "Toggle Mini Settings"),
     HotkeySpec("hk_timers", "Ctrl+Shift+T", "Open Timers"),

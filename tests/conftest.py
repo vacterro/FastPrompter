@@ -2,10 +2,39 @@ import json
 import os
 import threading
 
-# Run all Qt tests headless. Without a platform plugin the GUI tests fail to
-# construct a QApplication on a machine with no display; the offscreen platform
-# is the standard headless backend and exercises the same code paths.
+# --- mandatory storage isolation ------------------------------------------
+# This must run before ANY fastprompter import: modules in the tree resolve and
+# cache storage paths at import time, and a path cached from a production root
+# stays production for the rest of the session. The sandbox is a positively
+# identified directory (marker file with a nonce) and every storage resolver
+# refuses to answer a production path while it is absent or invalid.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("FASTPROMPTER_TEST_MODE", "1")
+# The background backup scheduler is a production concern. A test run drives
+# it explicitly (publish_scheduled) instead of letting daemon threads publish
+# into the shared sandbox while hundreds of unrelated tests execute; that
+# interference made timing-sensitive smoke tests order-dependent.
+os.environ.setdefault("FASTPROMPTER_DISABLE_SCHEDULED_BACKUP", "1")
+
+# Every child process this session starts must be tree-killable on timeout.
+# Python's subprocess.run kills only the direct child, so a grandchild keeps the
+# pipe open and one hung test aborts the whole run with no summary (measured).
+from _sandbox import install_bounded_subprocess  # noqa: E402
+
+install_bounded_subprocess()
+
+from fastprompter.utils.storage_context import (  # noqa: E402
+    ENV_ROOT,
+    create_sandbox,
+    install,
+)
+
+if not os.environ.get(ENV_ROOT):
+    _SANDBOX = install(create_sandbox("pytest"))
+    # One shared root for the run keeps a single file inventory to assert on;
+    # tests that spawn children hand each child a *fresh* sandbox by name.
+    os.environ.setdefault("FASTPROMPTER_TEST_SANDBOX", _SANDBOX.root)
+
 # Personal-audio mode is OFF by default so the public behaviour is what a
 # clean install gets. Tests that exercise the operator's personal
 # configuration must set FASTPROMPTER_PERSONAL_AUDIO themselves
@@ -97,6 +126,12 @@ def _disarm_abandoned_editor_idle_timers():
         timer = abandoned_idle_timer(widget)
         if timer is not None:
             timer.stop()
+    try:
+        from fastprompter.ui import sound_settings_dialog as _ssd
+        if getattr(_ssd, "SoundSettingsDialog", None) is not None:
+            _ssd.SoundSettingsDialog._LAST_INSTANCE = None
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)
@@ -149,3 +184,15 @@ def mute_sounds():
             p.stop()
         except Exception:
             pass
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Retire the session's Qt state before interpreter finalization.
+
+    The work lives in ``_qt_session_teardown`` so this file keeps holding none
+    of the primitives the per-test isolation guard forbids (see
+    ``tests/test_editor_timer_isolation.py``). Measured: without this, a run
+    reaching ~99 % with zero failures aborts silently during finalization.
+    """
+    from _qt_session_teardown import retire_qt_session
+    retire_qt_session()

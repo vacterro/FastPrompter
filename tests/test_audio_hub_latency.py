@@ -48,7 +48,11 @@ def sound_setup(tmp_path, monkeypatch):
     manager = SoundManager(host, data)
     transport = FakeMultiChannelTransport()
     manager._hub = AudioHub(transport=transport)
-    return host, data, manager
+    try:
+        yield host, data, manager
+    finally:
+        from _qt_retire import retire
+        retire(host)
 
 
 def test_dialog_fast_initialization_and_chunked_rows(sound_setup):
@@ -79,7 +83,8 @@ def test_dialog_fast_initialization_and_chunked_rows(sound_setup):
         assert dialog._built_events_count == total_events
         assert len(dialog._rows) == total_events
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)
 
 
 def test_lazy_tab_instantiation(sound_setup):
@@ -111,7 +116,8 @@ def test_lazy_tab_instantiation(sound_setup):
         assert dialog.voice_page._status_busy is True
         assert "Scanning" in dialog.voice_page.lbl_status.text()
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)
 
 
 def test_voice_scan_rejects_stale_result_after_close(sound_setup, monkeypatch):
@@ -124,7 +130,8 @@ def test_voice_scan_rejects_stale_result_after_close(sound_setup, monkeypatch):
         page._on_pack_status_ready(page._status_generation - 1, {})
         assert page.lbl_status.text() == before
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)
 
 
 def test_voice_scan_completes_on_gui_thread(sound_setup):
@@ -139,7 +146,8 @@ def test_voice_scan_completes_on_gui_thread(sound_setup):
         assert page._status_busy is False
         assert page.lbl_status.text() != "Scanning voice packs..."
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)
 
 
 def test_forced_row_completion_on_filter_and_reset(sound_setup):
@@ -154,7 +162,8 @@ def test_forced_row_completion_on_filter_and_reset(sound_setup):
         assert dialog._built_events_count == len(EVENT_LABELS)
         assert len(dialog._rows) == len(EVENT_LABELS)
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)
 
 
 def test_stop_all_sound_preserves_ambience_desired_preference(sound_setup):
@@ -181,4 +190,5 @@ def test_stop_all_sound_preserves_ambience_desired_preference(sound_setup):
         assert dummy_controller.stop_runtime_only_called is True
         assert dummy_controller.stop_called is False
     finally:
-        dialog.deleteLater()
+        from _qt_retire import retire
+        retire(dialog)

@@ -24,6 +24,15 @@ from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtCore import Qt
 from fastprompter.main import FastPrompter
 
+# The contract under test is closeEvent, not IPC or global hotkeys. Both own
+# process-wide resources that other children of this suite can still hold under
+# load (a leaked instance server or a keyboard hook), which is the measured
+# shape of this child stalling. Removing them from the witness makes the
+# assertion deterministic instead of racing unrelated workers.
+FastPrompter.setup_single_instance_server = lambda self: None
+FastPrompter.register_all_hotkeys = lambda self: None
+FastPrompter.unregister_all_hotkeys = lambda self: None
+
 app = QApplication.instance() or QApplication([])
 w = FastPrompter()
 # offscreen-only: accepting the close must not tear down a native window

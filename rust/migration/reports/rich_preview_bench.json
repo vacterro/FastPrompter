@@ -1,0 +1,32 @@
+{
+  "vrv": {
+    "python_ms_median": 15.004,
+    "rust_ms_median": 7.293,
+    "speedup_public_path": 2.057,
+    "chars": 6610
+  },
+  "synthetic_bbcode": {
+    "python_ms_median": 23.826,
+    "rust_ms_median": 13.28,
+    "speedup_public_path": 1.794,
+    "chars": 7620
+  },
+  "vrv_raw_stage": {
+    "python_ms_median": 5.654,
+    "rust_ms_median": 0.95,
+    "speedup_public_path": 5.951,
+    "chars": 6610
+  },
+  "synthetic_bbcode_raw_stage": {
+    "python_ms_median": 8.511,
+    "rust_ms_median": 1.248,
+    "speedup_public_path": 6.823,
+    "chars": 7620
+  },
+  "detect_syntax_vrv": {
+    "python_ms_median": 0.1557,
+    "rust_ms_median": 0.2868,
+    "speedup_public_path": 0.543,
+    "chars": 6610
+  }
+}

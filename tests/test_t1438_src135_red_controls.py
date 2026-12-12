@@ -27,6 +27,9 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# Keep QApplication alive even when running just the editor controls.
+pytestmark = pytest.mark.usefixtures("qapp")
+
 
 # ==========================================================================
 # CORE-001 — project_sync: a lost update may never be silent

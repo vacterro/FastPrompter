@@ -1,0 +1,42 @@
+{
+  "module": "fastprompter.ui.silo_region",
+  "workload": "synthetic; public path python-mode vs rust-mode median3; board rust timed via direct native export (public path is python, reference-only)",
+  "adoption": {
+    "table_region": "ADOPTED (dispatch in python/shadow/rust modes)",
+    "board_region": "NOT_ADOPTED reference-only (public path slower, cf. silo_kanban decision)"
+  },
+  "scenarios": {
+    "table_at_end": {
+      "python_ms": 2.474,
+      "result": [
+        5000,
+        5002
+      ],
+      "rust_ms": 1.309,
+      "rust_result": [
+        5000,
+        5002
+      ],
+      "speedup": 1.89
+    },
+    "board_1000cards": {
+      "python_ms": 2.484,
+      "result": [
+        5000,
+        6004
+      ],
+      "rust_direct_ms": 3.128,
+      "rust_direct_result": [
+        5000,
+        6004
+      ],
+      "rust_direct_speedup_vs_python": 0.794
+    },
+    "fake_pipes_x3000": {
+      "python_ms": ">25000 (timeout, measured earlier this session)",
+      "rust_ms": 2.596,
+      "rust_result": null
+    }
+  },
+  "parity": "tests/test_rust_silo_region_parity.py 9 passed; combined run 36 passed incl. table_engine_t1459 + silo_table_parity_t1557"
+}

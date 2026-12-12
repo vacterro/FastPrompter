@@ -29,6 +29,16 @@ class _FakeThread:
         self.stopped = stopped
         self.waits = []
 
+    def isRunning(self):
+        """Real QThread API.
+
+        The production completion path asks whether the worker is still
+        running before it waits on it. This stub always answers True so the
+        wait is still exercised exactly as these lifecycle assertions expect;
+        a real thread would answer False once it retired.
+        """
+        return True
+
     def wait(self, ms):
         self.waits.append(ms)
         return bool(self.stopped)

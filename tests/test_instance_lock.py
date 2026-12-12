@@ -487,15 +487,24 @@ class TestReleaseMutexSemantics:
 class TestNamespaceDecision:
     """Phase-13: one FastPrompter per Windows session.
 
-    The mutex (and IPC server) names are FIXED and session-global, NOT derived
+    Production mutex and IPC names are FIXED and session-global, NOT derived
     from a data root: two portable copies pointing at different data roots
-    still contend for one writer, and the second hands off via IPC."""
+    still contend for one writer, and the second hands off via IPC. A test
+    sandbox is a separate storage namespace and gets a nonce-scoped mutex, so
+    an isolated acceptance run cannot hand off to (or be blocked by) the
+    operator's live instance."""
 
     @pytest.mark.skipif(sys.platform != "win32", reason="named mutex is Windows-only")
-    def test_mutex_name_is_fixed_and_global(self):
+    def test_production_mutex_name_is_fixed_and_global(self):
         from fastprompter.core.instance_lock import MUTEX_NAME
+        from fastprompter.utils.storage_context import current_context
         assert MUTEX_NAME == r"Local\FastPrompter_Write_V15"
-        assert InstanceLock().name == MUTEX_NAME
+        context = current_context()
+        if context.sandboxed:
+            expected = f"{MUTEX_NAME}_sandbox_{context.nonce}"
+        else:
+            expected = MUTEX_NAME
+        assert InstanceLock().name == expected
 
     @pytest.mark.skipif(sys.platform != "win32", reason="named mutex is Windows-only")
     def test_two_locks_on_the_fixed_name_contend(self):

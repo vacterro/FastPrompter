@@ -17,6 +17,7 @@ Nothing here is parsed from text and nothing here parses text: a tooltip is
 written once, by the composer, from a value the binding actually has.
 """
 
+from fastprompter.core import native_backend
 from fastprompter.core.default_profile import DEFAULT_PROFILE
 from fastprompter.core.translations import tr
 from fastprompter.ui.hotkey_spec import IN_APP_HOTKEYS
@@ -45,6 +46,37 @@ FIXED_SHORTCUTS["slot_10"] = "Ctrl+0"
 FIXED_SHORTCUTS.update({f"help_{i}": f"F{i}" for i in range(1, 13)})
 
 
+def _py_shortcut_display(owner, key_name):
+    data = getattr(owner, "data", None)
+    if not isinstance(data, dict):
+        return ""
+    value = data.get(key_name)
+    if value is None:
+        spec = SPEC_BY_NAME.get(key_name)
+        value = (spec.default if spec is not None
+                 else DEFAULT_PROFILE.get(key_name, ""))
+    return str(value or "").strip()
+
+
+def _py_tooltip_with_shortcut(description, shortcut="", lang="EN"):
+    description = str(description)
+    if not shortcut:
+        return description
+    if "{}" in description:
+        return description.format(shortcut)
+    return f"{description}\n{tr('Shortcut: {0}', lang).format(shortcut)}"
+
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def shortcut_display(owner, key_name):
     """The sequence bound to ``key_name`` right now, or "" when unbound.
 
@@ -57,12 +89,14 @@ def shortcut_display(owner, key_name):
     data = getattr(owner, "data", None)
     if not isinstance(data, dict):
         return ""
-    value = data.get(key_name)
-    if value is None:
-        spec = SPEC_BY_NAME.get(key_name)
-        value = (spec.default if spec is not None
-                 else DEFAULT_PROFILE.get(key_name, ""))
-    return str(value or "").strip()
+
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.929x
+    # (shortcut_display_bench.json) — a strip() crossing cannot win.
+    # Python-intentional; Rust kernel stays parity-covered directly.
+    return native_backend.dispatch_to_python(
+        "shortcut_display.value",
+        lambda: _py_shortcut_display(owner, key_name),
+        "adoption.python_intentional:value_0.929x")
 
 
 def fixed_shortcut(name):
@@ -77,12 +111,17 @@ def tooltip_with_shortcut(description, shortcut="", lang="EN"):
     one-line form it was authored in; anything else gets the chord on its own
     final line, so a multi-line explanation is not rewritten to fit a key.
     """
-    description = str(description)
+    desc = str(description)
     if not shortcut:
-        return description
-    if "{}" in description:
-        return description.format(shortcut)
-    return f"{description}\n{tr('Shortcut: {0}', lang).format(shortcut)}"
+        return desc
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.729x
+    # (shortcut_display_bench.json) — str.format in-process beats the
+    # crossing. Python-intentional; the native format mirror remains
+    # a direct export covered by parity tests.
+    return native_backend.dispatch_to_python(
+        "shortcut_display.tooltip",
+        lambda: _py_tooltip_with_shortcut(description, shortcut, lang),
+        "adoption.python_intentional:tooltip_0.729x")
 
 
 def resolve(owner, name, lang="EN"):

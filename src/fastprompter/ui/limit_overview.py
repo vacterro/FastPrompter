@@ -35,6 +35,8 @@ from fastprompter.core.usage_limits.model import (
     banked_reset_count,
     current_reset_offers,
     display_windows,
+    finite_number,
+    format_window_amount,
     format_offer_expiry,
     reserve_advice,
     resolved_windows,
@@ -50,7 +52,8 @@ from fastprompter.utils.fonts import no_aa
 _PROVIDER_LABEL = {"codex": "Codex", "claude": "Claude",
                    "antigravity": "Antigravity", "zcode": "ZCode",
                    "commandcode": "CommandCode",
-                   "opencode-go": "OpenCode Go"}
+                   "opencode-go": "OpenCode Go",
+                   "mistral_vibe_code": "Mistral Vibe Code"}
 
 
 class LimitOverview(QWidget):
@@ -509,19 +512,17 @@ class LimitOverview(QWidget):
         if window.gated_by:
             spent = tr("0% left") if drains else tr("100% used")
             return f"{spent}" + tr(" · blocked by ") + _win_label(window.gated_by)
-        unit = getattr(window, "unit", "") or ""
-        rem_amount = getattr(window, "remaining_amount", None)
-        limit_amount = getattr(window, "limit_amount", None)
-        if unit and isinstance(rem_amount, (int, float)) \
-                and isinstance(limit_amount, (int, float)):
-            value = f"{int(round(rem_amount))}/{int(round(limit_amount))} {unit}"
-        elif not isinstance(remaining, (int, float)):
+        amount = format_window_amount(window)
+        remaining_f = finite_number(remaining)
+        if amount is not None:
+            value = amount
+        elif remaining_f is None:
             value = "--"
         elif drains:
-            value = tr("{n}% left").format(n=int(round(remaining)))
+            value = tr("{n}% left").format(n=int(round(remaining_f)))
         else:
             value = tr("{n}% used").format(
-                n=int(round(100.0 - float(remaining))))
+                n=int(round(100.0 - remaining_f)))
         reset = _reset_text(window.resets_at_epoch)
         return f"{value} · {reset}" if reset else value
 

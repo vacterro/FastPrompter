@@ -157,3 +157,25 @@ def test_the_net_never_drains_deferred_delete_process_wide():
             f"{name} must not deliver posted events for anything it does not "
             "own")
         assert "deleteLater" not in body
+
+
+def test_session_teardown_uses_no_process_wide_event_delivery():
+    """Session-finish teardown is a different phase from the per-test net.
+
+    No test follows it, so it may retire widgets properly instead of leaving
+    thousands of live Qt objects for interpreter finalization to walk — that
+    finalization abort lost a whole suite summary (measured: ~99 % complete,
+    zero failures, then a silent exit with no summary). What it still may NOT
+    do is deliver posted events for objects it does not own:
+    ``sendPostedEvents`` stays forbidden everywhere.
+    """
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "_qt_session_teardown.py"),
+              encoding="utf-8") as fh:
+        body = fh.read()
+    assert "sendPostedEvents" not in body, (
+        "session teardown must not deliver posted events for other owners")
+    assert "deleteLater" in body, (
+        "session teardown is expected to retire widgets explicitly; if this "
+        "changed, the finalization abort may be back")

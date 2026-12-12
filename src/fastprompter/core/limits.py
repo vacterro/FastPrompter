@@ -24,6 +24,8 @@ from __future__ import annotations
 import datetime
 import re
 
+from fastprompter.core import native_backend
+
 # Phrases that mean the limit IS hit. Each is deliberately a full phrase,
 # not the word "limit" - see the ambiguity rule above.
 _HIT = (
@@ -123,7 +125,7 @@ def _parse_in(text, now):
     return min(results) if results else None
 
 
-def scan_text(text, now=None):
+def _py_scan_text(text, now=None):
     """Read one blob of agent text into a LimitState.
 
     Looks at the LAST 4000 characters: a transcript keeps every limit
@@ -151,6 +153,55 @@ def scan_text(text, now=None):
     after = tail[hit.start():hit.start() + 300]
     resets = _parse_at(after, now) or _parse_in(after, now)
     return LimitState(True, resets, hit.group(0), window)
+
+
+def _native_text_ok(value) -> bool:
+    if value is None:
+        return True
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def scan_text(text, now=None):
+    """Read one blob of agent text into a LimitState.
+
+    Looks at the LAST 4000 characters: a transcript keeps every limit
+    message it ever printed, and an hour-old one must not read as current.
+    """
+    now = now or datetime.datetime.now()
+    if now.tzinfo is not None:
+        return native_backend.dispatch(
+            "limits.scan_text",
+            lambda: _py_scan_text(text, now),
+            lambda native: _py_scan_text(text, now),
+            unsupported_reason="limits.now_tz")
+    now_parts = (now.year, now.month, now.day, now.hour, now.minute,
+                 now.second)
+
+    def native_scan(native):
+        outcome = native.limits_scan(text, now_parts)
+        if outcome is None:
+            # Canon raises OverflowError inside _parse_in; reproduce.
+            return _py_scan_text(text, now)
+        reached, resets_at, matched, source = outcome
+        resets = None
+        if resets_at is not None:
+            y, mo, d, h, mi, sec = resets_at
+            resets = datetime.datetime(y, mo, d, h, mi, sec)
+        return LimitState(reached, resets_at=resets, matched=matched,
+                          source=source)
+
+    return native_backend.dispatch(
+        "limits.scan_text",
+        lambda: _py_scan_text(text, now),
+        native_scan,
+        unsupported_reason=None
+        if _native_text_ok(text) else "limits.text")
 
 
 def assume_window(now=None, hours=5):

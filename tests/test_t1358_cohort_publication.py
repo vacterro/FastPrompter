@@ -13,13 +13,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+import pytest
 
-# Resolve saipen_engine from installed saipen_home (or STATE.md)
-SAIPEN_HOME = Path("C:/Users/vac34/.agents/skills/saipen")
-SAIPEN_TOOLS = SAIPEN_HOME / "tools"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _saipen_engine import engine_tools  # noqa: E402
+
+# T-1517: name the engine the launcher actually runs instead of a profile
+# directory. A machine without an install skips; a dead path is never used.
+SAIPEN_TOOLS = engine_tools()
+if SAIPEN_TOOLS is None:
+    pytest.skip("no live SAIPEN engine installation on this host", allow_module_level=True)
 if str(SAIPEN_TOOLS) not in sys.path:
     sys.path.insert(0, str(SAIPEN_TOOLS))
+SAIPEN_HOME = SAIPEN_TOOLS.parent
 
 
 def test_cohort_registry_not_gitignored():

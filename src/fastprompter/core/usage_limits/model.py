@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import math
 import os
 import re
 
@@ -191,7 +192,13 @@ def base_key(key: str) -> str:
 # Antigravity, for instance, can only quote quota when its backend refuses
 # work — "no refusal recorded" is its healthy resting state, and flagging it
 # would leave the header's ``!`` marker permanently lit with nothing to fix.
-EXPECTED_QUIET_CODES = frozenset({"no_refusal_recorded", "quota_unknown"})
+#
+# The last two are probe CONTENTION, not account state: the CLI or app-server
+# ran out of its window while sharing the sweep with the other vendors. They
+# are quiet for the same reason — nothing is wrong with the account, and the
+# next sweep (or the provider's own retry) answers.
+EXPECTED_QUIET_CODES = frozenset({"no_refusal_recorded", "quota_unknown",
+                                  "cli_unreadable", "probe_timeout"})
 
 # The server can report a short window (5h) at 100% while the longer window
 # that actually governs work (weekly) is already exhausted. Spending quota in
@@ -214,16 +221,31 @@ _ZERO_REMAINING = 0.5  # an exhausted window is 0%, not 0.0001%
 _EFFECTIVE_FLOOR_PCT = 1.0
 
 
+def finite_number(value) -> float | None:
+    """``value`` as a finite float, or ``None`` -- a non-finite number is no reading.
+
+    Quota telemetry arrives through JSON, whose number grammar admits literals
+    such as ``1e999`` (parsed to infinity) and, in Python's reader, ``Infinity``
+    itself. A non-finite number is not a vendor statement about quota: it would
+    invent capacity (``inf / inf`` clamps to 100%) and every ``int(round(...))``
+    consumer would raise OverflowError inside a paint slot. Model and renderer
+    boundaries share this one predicate instead of trusting ``isinstance``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
 def effective_remaining_percent(window) -> float | None:
     """Trusted remaining percent under the 1%-is-0% policy.
 
-    ``None`` (UNKNOWN / unavailable) stays ``None`` and is never invented as
-    zero. A numeric reading that rounds to <= 1% reports 0.
+    ``None`` (UNKNOWN / unavailable / non-finite) stays ``None`` and is never
+    invented as zero. A numeric reading that rounds to <= 1% reports 0.
     """
-    rem = getattr(window, "remaining_percent", None)
-    if not isinstance(rem, (int, float)):
+    rem = finite_number(getattr(window, "remaining_percent", None))
+    if rem is None:
         return None
-    rem = float(rem)
     return 0.0 if round(rem) <= _EFFECTIVE_FLOOR_PCT else rem
 
 
@@ -241,9 +263,9 @@ def _floor_effective(windows) -> list:
                 or w.reset_pending or w.assumed_full:
             out.append(w)
             continue
-        rem = w.remaining_percent
-        if isinstance(rem, (int, float)) and 0.0 < float(rem) \
-                and round(float(rem)) <= _EFFECTIVE_FLOOR_PCT:
+        rem = finite_number(w.remaining_percent)
+        if rem is not None and 0.0 < rem \
+                and round(rem) <= _EFFECTIVE_FLOOR_PCT:
             out.append(dataclasses.replace(w, remaining_percent=0.0,
                                            used_percent=100.0))
         else:
@@ -252,8 +274,9 @@ def _floor_effective(windows) -> list:
 
 
 def _duration_minutes(window: UsageWindow) -> int | None:
-    if isinstance(window.duration_minutes, (int, float)) and window.duration_minutes > 0:
-        return int(window.duration_minutes)
+    duration = finite_number(window.duration_minutes)
+    if duration is not None and duration > 0:
+        return int(duration)
     return _KNOWN_DURATION_MIN.get(base_key(window.key))
 
 
@@ -625,6 +648,23 @@ def format_offer_expiry(epoch, now: float | None = None) -> str:
     return tr("expires {when}").format(when=moment.strftime('%a %H:%M'))
 
 
+def format_window_amount(window) -> str | None:
+    """The vendor's own ``"12/21 hrs"`` text, or ``None`` when unprovable.
+
+    The single AMOUNT-window formatter shared by the gauge tooltip and the
+    overview row, so the two views cannot disagree about the vendor's numbers
+    and neither can crash on one: ``int(round(inf))`` raises OverflowError, so
+    a window whose remaining or limit amount is not finite is formatted by its
+    percent branch instead (``None`` here means "no amount text").
+    """
+    unit = str(getattr(window, "unit", "") or "")
+    remaining = finite_number(getattr(window, "remaining_amount", None))
+    limit = finite_number(getattr(window, "limit_amount", None))
+    if not unit or remaining is None or limit is None:
+        return None
+    return f"{int(round(remaining))}/{int(round(limit))} {unit}"
+
+
 def window_usable(window) -> bool:
     """True when this window currently permits work: it is available, not
     gated by a spent longer window, and still has quota left.
@@ -656,9 +696,9 @@ def _window_has_capacity(window) -> bool:
         return False
     if str(getattr(window, "unit", "") or "") in ("FB", "hrs", "Hours") \
             or getattr(window, "key", "") == "daily_amount":
-        amount = getattr(window, "remaining_amount", None)
-        if isinstance(amount, (int, float)) and not isinstance(amount, bool):
-            return float(amount) > 0.0
+        amount = finite_number(getattr(window, "remaining_amount", None))
+        if amount is not None:
+            return amount > 0.0
     eff = effective_remaining_percent(window)
     return eff is not None and eff > _ZERO_REMAINING
 

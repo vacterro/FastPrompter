@@ -613,8 +613,32 @@ def _do_export(data: dict, profile_id=1) -> None:
     # is the relocated old one discarded.
     _publish_snapshot(tmp_dir, day_dir)
 
-    # Cleanup: keep last 7 day dirs
-    _cleanup_old_backups(backup_dir, max_days=7)
+    # Cleanup honours the operator's configured retention instead of a
+    # hardcoded seven days: a value the operator set is never silently
+    # replaced by a built-in default.
+    _cleanup_old_backups(backup_dir, max_days=_configured_retention_days())
+
+
+def _configured_retention_days() -> int:
+    """Daily-generation retention in days, from the operator's backup policy.
+
+    An unreadable policy file yields the shipped default rather than the old
+    hardcoded seven days: erring toward a longer window keeps more copies, and
+    a damaged store must not stop backups from running at all.
+    """
+    try:
+        from fastprompter.utils.backup_config import (
+            BackupConfig,
+        )
+        from fastprompter.utils.backup_config import (
+            load as _load,
+        )
+        days = float(_load().keep_daily_days)
+        return max(1, int(round(days)))
+    except Exception:                                    # noqa: BLE001
+        logger.debug("portable backup: retention policy unreadable; "
+                     "using the shipped default", exc_info=True)
+        return max(1, int(round(BackupConfig().keep_daily_days)))
 
 
 def _publish_snapshot(tmp_dir, day_dir):
@@ -704,7 +728,71 @@ def _publish_snapshot(tmp_dir, day_dir):
                     "the complete new generation is preserved at %s", failed)
         raise
     if os.path.isdir(rollback):
-        shutil.rmtree(rollback, ignore_errors=True)
+        _retain_superseded_generation(rollback, day_dir)
+
+
+# How many superseded same-day generations to retain. Four covers a corrupting
+# event that is noticed an hour later without letting five-minute snapshots
+# accumulate without bound.
+_RETAINED_PER_DAY = 4
+
+
+def _retain_superseded_generation(rollback: str, day_dir: str) -> None:
+    """Keep the generation this publish just superseded instead of deleting it.
+
+    This is the same-day-corruption fix. The previous code deleted the
+    rollback sibling as soon as the new generation was published, which meant
+    a store damaged at 13:41 had no backup older than 13:41: the very next
+    export destroyed the last good copy. That is exactly the incident's shape.
+
+    The superseded generation is renamed to a recognised ``.keep-<suffix>``
+    sibling. Age-based retention governs it, generation recovery can promote
+    it back to the canonical day, and only the newest few per date survive.
+    """
+    try:
+        kept = f"{day_dir}.keep-{_gen_suffix()}"
+        os.rename(rollback, kept)
+    except OSError:
+        # Cannot rename: the generation is still on disk under its rollback
+        # name, which retention also understands. Never delete it here.
+        logger.warning(
+            "portable backup: could not retain the superseded generation at "
+            "%s; leaving it as %s", rollback, rollback, exc_info=True)
+        return
+
+    day_root = os.path.dirname(day_dir) or "."
+    base = os.path.basename(day_dir)
+    siblings = []
+    try:
+        for entry in os.listdir(day_root):
+            if not entry.startswith(base + "." + _RETAINED_SUFFIX + "-"):
+                continue
+            path = os.path.join(day_root, entry)
+            if not os.path.isdir(path):
+                continue
+            siblings.append((_generation_stamp(path), path))
+    except OSError:
+        return
+    siblings.sort(reverse=True)
+    for _stamp, path in siblings[_RETAINED_PER_DAY:]:
+        if path == kept:
+            continue          # never delete the copy just retained
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _generation_stamp(directory: str) -> float:
+    """Orderable stamp for a retained generation: manifest first, mtime second."""
+    try:
+        with open(os.path.join(directory, "_meta.json"), encoding="utf-8") as f:
+            ns = _generation_time_ns(json.load(f))
+        if isinstance(ns, int):
+            return ns / 1_000_000_000.0
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        return os.path.getmtime(directory)
+    except OSError:
+        return 0.0
 
 
 def _gen_suffix():
@@ -947,6 +1035,12 @@ def _write_raw(path: str, content: str) -> None:
 # retention so a complete snapshot tree is never silently kept forever (W2-006).
 _RECOVERY_SUFFIXES = ("failed", "rollback", "recovered")
 
+# A generation that a successful publish superseded. It is a first-class
+# recovery generation, but unlike the failure suffixes above it must survive a
+# validated canonical day: keeping it is the only defence against same-day
+# corruption. Age-based retention governs it.
+_RETAINED_SUFFIX = "keep"
+
 
 # W2-002: how many fresh scratch names to try before giving up. Every attempt
 # CREATES a new directory, so a collision is only ever a stale name.
@@ -973,6 +1067,8 @@ def _backup_sibling_kind(entry: str, date_str: str):
     suffix = entry[len(date_str) + 1:]
     if suffix == "partial" or suffix.startswith("partial-"):
         return "partial"
+    if suffix.startswith(_RETAINED_SUFFIX + "-"):
+        return _RETAINED_SUFFIX
     for kind in _RECOVERY_SUFFIXES:
         if suffix.startswith(kind + "-"):
             return kind
@@ -1058,6 +1154,19 @@ def _cleanup_old_backups(backup_dir: str, max_days: int = 7) -> None:
                 # incomplete transient build dir or canonical already exists: bound disk growth
                 shutil.rmtree(entry_path, ignore_errors=True)
                 continue
+            if suffix == _RETAINED_SUFFIX:
+                # A retained superseded generation survives age retention only
+                # when its validated canonical successor still exists. It is
+                # what makes same-day corruption recoverable, so it is never
+                # pruned merely because the canonical is present -- the age
+                # window (max_days) is the whole rule.
+                if date_str in canonical_days:
+                    shutil.rmtree(entry_path, ignore_errors=True)
+                else:
+                    logger.info(
+                        "portable backup: kept old superseded generation %s "
+                        "(canonical day %s missing)", entry, date_str)
+                continue
             # failed/rollback/recovered: a complete recovery generation. Prune
             # only when a safe canonical generation for the same date exists;
             # if the canonical day is missing this is the ONLY valid backup and
@@ -1068,5 +1177,6 @@ def _cleanup_old_backups(backup_dir: str, max_days: int = 7) -> None:
                 logger.info(
                     "portable backup: kept old recovery generation %s "
                     "(canonical day %s missing)", entry, date_str)
+            continue
     except Exception:
         logger.warning("portable backup: cleanup pass failed", exc_info=True)

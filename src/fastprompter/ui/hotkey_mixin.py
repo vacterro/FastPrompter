@@ -149,4 +149,10 @@ class HotkeyMixin:
             logger.error("hotkey registration FAILED for %r (id %s)",
                          hotkey_str, hk_id)
             return False
+        # A spec that parsed but resolved to no virtual key is the same class
+        # of failure as an OS refusal (P1-8): it must be REPORTED, never a
+        # silent False that leaves the user believing the binding works.
+        from fastprompter.core.logging import logger
+        logger.error("hotkey spec invalid for %r (id %s): no virtual key",
+                     hotkey_str, hk_id)
         return False

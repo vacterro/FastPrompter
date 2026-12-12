@@ -24,6 +24,21 @@ def _load_pyw():
     return mod
 
 
+def _healthy_venv(monkeypatch):
+    """T-1513: the synthetic venv in these tests has no real interpreter, so
+    its pointer health is supplied. The guard itself is covered by
+    tests/test_venv_health_t1513.py."""
+    from fastprompter.core import venv_health
+
+    monkeypatch.setattr(
+        venv_health, "diagnose",
+        lambda venv_dir: {
+            "venv_dir": venv_dir, "present": True, "home": "",
+            "home_exists": True, "interpreter": "", "trampoline": False,
+            "prefix": venv_dir, "prefix_ok": True, "problems": [],
+        })
+
+
 def _no_pyqt6_import(monkeypatch):
     """Make only the PyQt6 import fail (everything else passes through)."""
     real_import = builtins.__import__
@@ -68,6 +83,7 @@ def test_launcher_calls_execv_when_pyqt6_missing_and_venv_exists(
     replaces the process, we make our stub raise SystemExit."""
     import pytest
     _no_pyqt6_import(monkeypatch)
+    _healthy_venv(monkeypatch)
     mod = _load_pyw()
     fake_root = str(tmp_path / "project")
     venv_py = os.path.join(fake_root, ".venv", "Scripts", "python.exe")
@@ -155,6 +171,7 @@ def test_launcher_calls_execv_when_pyqt6_present_but_markdown_missing(
         return real_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", _guarded)
+    _healthy_venv(monkeypatch)
     mod = _load_pyw()
     fake_root = str(tmp_path / "project")
     venv_py = os.path.join(fake_root, ".venv", "Scripts", "python.exe")

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.timers",
+  "corpus": {
+    "timers": 500,
+    "alarms": 501,
+    "sound_rules": 200
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.timers_on_date_x1000": 595.523,
+      "public.month_markers_x1000": 570.479,
+      "public.alarm_display_x1000": 5079.41,
+      "public.heal_sound_rules_x2000": 975.547,
+      "public.temperature_color_x50000": 522.832
+    },
+    "rust": {
+      "public.timers_on_date_x1000": 402.221,
+      "public.month_markers_x1000": 389.598,
+      "public.alarm_display_x1000": 748.591,
+      "public.heal_sound_rules_x2000": 963.567,
+      "public.temperature_color_x50000": 195.686
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.temperature_color_x50000": 435.723,
+    "direct_native.temperature_color_x50000": 42.696,
+    "direct_python.day_indices_x1000": 677.767,
+    "direct_native.day_indices_x1000": 89.581
+  },
+  "public_speedup_rust_vs_python": {
+    "timers_on_date_x1000": 1.481,
+    "month_markers_x1000": 1.464,
+    "alarm_display_x1000": 6.785,
+    "heal_sound_rules_x2000": 1.012,
+    "temperature_color_x50000": 2.672
+  },
+  "outputs_identical": true
+}

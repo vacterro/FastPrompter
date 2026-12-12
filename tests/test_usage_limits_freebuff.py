@@ -166,6 +166,47 @@ class TestFreebucks:
         assert _freebuff_http.parse_freebucks(
             _freebucks_session(limit=0.0)) is None
 
+    def test_non_finite_daily_amounts_are_not_a_reading(self, monkeypatch):
+        """JSON's grammar admits 1e999; json.loads maps it to inf.
+
+        A non-finite field is not a vendor quota number: it used to reach
+        ``_amount_window`` and then ``int(round(inf))`` in both amount
+        renderers (OverflowError inside a paint slot), and its inf/inf ratio
+        displayed as 100% remaining.
+        """
+        import time
+
+        for literal in ("1e999", "Infinity", "-1e999"):
+            body = json.loads(
+                '{"freebucks": {"daily": {"remaining": ' + literal
+                + ', "limit": 100}}}')
+            assert body["freebucks"]["daily"]["remaining"] in (
+                float("inf"), float("-inf"))
+            assert _freebuff_http.parse_freebucks(body) is None
+
+            monkeypatch.setattr(_freebuff_http, "_request",
+                                lambda *a, **k: body)
+            reading = _freebuff_http.read_session(
+                FAKE_TOKEN, deadline=time.monotonic() + 60)
+            assert reading["error"][0] == "no_quota_data", literal
+
+        # A non-finite LIMIT is the same unreadable reading.
+        body = json.loads(
+            '{"freebucks": {"daily": {"remaining": 5, "limit": 1e999}}}')
+        assert _freebuff_http.parse_freebucks(body) is None
+
+    def test_a_non_finite_amount_never_reaches_the_amount_text(self):
+        """The one shared formatter refuses to print a non-finite amount."""
+        from fastprompter.core.usage_limits.model import (
+            UsageWindow,
+            format_window_amount,
+        )
+
+        window = UsageWindow(DAILY_AMOUNT, 1440, True, 0.0, 100.0, None,
+                             remaining_amount=float("inf"),
+                             limit_amount=10.0, unit="hrs")
+        assert format_window_amount(window) is None
+
     def test_a_missing_daily_block_is_not_freebucks_mode(self):
         assert _freebuff_http.parse_freebucks({"freebucks": {}}) is None
 

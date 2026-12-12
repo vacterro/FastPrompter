@@ -279,10 +279,26 @@ def _clean_bool(value, default: bool) -> bool:
     return default
 
 
+def _reject_non_finite_json(token: str):
+    """Refuse NaN/Infinity/-Infinity at JSON parse time.
+
+    Python's ``json`` accepts these three literals by default, but they are not
+    valid JSON (RFC 8259) and this store writes none of them: every float that
+    reaches a document has been normalized finite by ``clean_rule``. A document
+    carrying one therefore is not a document this build wrote, so it is treated
+    like any other invalid JSON: the cold reader skips it and an import refuses
+    it, instead of letting ``int(float('inf'))`` abort the library read.
+    """
+    raise ValueError(f"{token} is not valid JSON for a preset document")
+
+
 def _clean_int(value, lo: int, hi: int, default: int) -> int:
+    # ``int(float('inf'))`` raises OverflowError, which is NOT a ValueError.
+    # The JSON readers refuse the non-finite literals, but a caller-supplied
+    # dict can still reach this function with one; healing must never abort.
     try:
         number = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return max(lo, min(hi, number))
 
@@ -883,7 +899,11 @@ class IntervalPresetStore:
         if len(raw) > MAX_PRESET_BYTES:
             return None
         try:
-            doc = json.loads(raw.decode("utf-8"))
+            # Non-finite JSON literals (NaN/Infinity) are refused at parse
+            # time: they make a document unreadable rather than a field to
+            # heal, matching the schema/format classification above.
+            doc = json.loads(raw.decode("utf-8"),
+                             parse_constant=_reject_non_finite_json)
         except (UnicodeDecodeError, ValueError):
             return None
         if not isinstance(doc, dict):
@@ -1494,7 +1514,8 @@ class IntervalPresetStore:
         if len(payload) > MAX_PRESET_BYTES:
             raise PresetValidationError("preset document is too large")
         try:
-            doc = json.loads(payload.decode("utf-8"))
+            doc = json.loads(payload.decode("utf-8"),
+                             parse_constant=_reject_non_finite_json)
         except (UnicodeDecodeError, ValueError) as exc:
             raise PresetValidationError(
                 f"preset document is not valid JSON: {exc}") from exc
