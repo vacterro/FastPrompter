@@ -5566,6 +5566,86 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
     pruned_units = [u for u in units if u["id"] in prune_ids
                     and u["id"] not in keep_ids and not u["protected"]]
 
+    # --- newest-N verified-set ceiling (T-1603) ---------------------------
+    # Opt-in (keep_verified_max > 0): at most N deep-verified SET units are
+    # kept by tier selection; older verified sets beyond the ceiling join
+    # the prune plan. Anchors always win and are never counted: protected,
+    # ambiguous-legacy, suspect-backed, last-complete and anchor-backed
+    # units stay, each reported as an extra. Verified-ness here is the
+    # manifest state (deep re-proof still gates the actual retirement in
+    # Stage 3); ordering is publication sequence first (T-1602).
+    ceiling_report: dict = {"enabled": False, "limit": 0,
+                            "verified_kept_by_tiers": 0,
+                            "verified_kept_total": 0,
+                            "extras": {"protected": [], "ambiguous": [],
+                                       "suspect_backed": [], "anchor_backed": [],
+                                       "last_complete": [], "shared_promoted": []},
+                            "ceiling_pruned": []}
+    _cap = getattr(cfg, "keep_verified_max", 0) or 0
+    if isinstance(_cap, bool) or not isinstance(_cap, int) or _cap < 0:
+        _cap = 0
+    if _cap:
+        ceiling_report["enabled"] = True
+        ceiling_report["limit"] = _cap
+        verified_sets = [
+            u for u in units if u["kind"] == "set"
+            and (u["set"].get("state") or "") == VERIFIED]
+        verified_sets.sort(
+            key=lambda u: ((u.get("publish_seq")
+                            if u.get("publish_seq") is not None else -1),
+                           u["ts"]),
+            reverse=True)
+        ceiling_report["verified_kept_by_tiers"] = sum(
+            1 for u in verified_sets if u["id"] in keep_ids)
+        # Exempt from the ceiling: protected, ambiguous, suspect-backed and
+        # anchor-backed sets (newest-2 per scope by construction) plus the
+        # last complete package. Tier-kept sets are NOT exempt -- they are
+        # exactly what the ceiling bounds.
+        must_keep_ids = {u["id"] for u in units if u["protected"]}
+        must_keep_ids |= ambiguous_ids
+        must_keep_ids |= {u["id"] for u in units if u["kind"] == "set"
+                          and set(u["set"]["generations"]) & suspect_ids}
+        must_keep_ids |= {u["id"] for u in units if u["kind"] == "set"
+                          and set(u["set"]["generations"]) & anchor_ids}
+        if complete_sets:
+            must_keep_ids.add(last_complete["id"])
+            ceiling_report["extras"]["last_complete"].append(last_complete["id"])
+        for u in verified_sets:
+            if u["protected"]:
+                ceiling_report["extras"]["protected"].append(u["id"])
+            elif u.get("ambiguous"):
+                ceiling_report["extras"]["ambiguous"].append(u["id"])
+            elif set(u["set"]["generations"]) & suspect_ids:
+                ceiling_report["extras"]["suspect_backed"].append(u["id"])
+            elif set(u["set"]["generations"]) & anchor_ids:
+                ceiling_report["extras"]["anchor_backed"].append(u["id"])
+        counted_extras = [
+            u for u in verified_sets
+            if u["id"] in must_keep_ids
+            and (u["protected"] or u.get("ambiguous")
+                 or (complete_sets and u["id"] == last_complete["id"]))]
+        room = max(0, _cap - len(counted_extras))
+        tier_kept = [u for u in verified_sets if u["id"] in keep_ids]
+        for u in tier_kept:
+            if u["id"] in must_keep_ids:
+                continue
+            if room > 0:
+                room -= 1
+                continue
+            keep_ids.discard(u["id"])
+            prune_ids = list(prune_ids) + [u["id"]]
+            ceiling_report["ceiling_pruned"].append(u["id"])
+        ceiling_report["verified_kept_total"] = sum(
+            1 for u in verified_sets if u["id"] in keep_ids or u["id"] in must_keep_ids)
+        if ceiling_report["ceiling_pruned"]:
+            kept_units = [u for u in units if u["id"] in keep_ids or u["protected"]]
+            pruned_units = [u for u in units if u["id"] in prune_ids
+                            and u["id"] not in keep_ids and not u["protected"]]
+            refusals.append(
+                f"verified-set ceiling {_cap}: pruned "
+                f"{len(ceiling_report['ceiling_pruned'])} verified set(s) "
+                f"beyond the newest {_cap} (anchors/extras preserved)")
+
     referenced_gens: set[str] = set()
     kept_inventories: list[str] = []
     for unit in kept_units:
@@ -5703,6 +5783,7 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
                 "refusals": refusals, "dry_run": True,
                 "would_retire": [unit["id"] for unit in pruned_units],
                 "candidates_verified": False,
+                "retention_ceiling": ceiling_report,
                 "evidence_stats": dict(evidence_stats)}
 
     # --- Stage 3: admit every complete deletion unit before mutating ------
@@ -5798,6 +5879,7 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
     selected = [u["id"] for u in pruned_units]
     return {"kept": sorted(referenced_gens), "pruned": removed,
             "refusals": refusals, "retired_units": retired_units,
+            "retention_ceiling": ceiling_report,
             "maintenance_state": terminal,
             "selected_units": selected,
             "deletion_plan_units": [u["id"] for u in deletion_plan],
