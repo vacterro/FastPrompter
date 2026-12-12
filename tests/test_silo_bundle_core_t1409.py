@@ -403,7 +403,12 @@ def test_ordinary_files_only_a_directory_is_not_packaged(tmp_path):
 
 @pytest.mark.parametrize("name", ["CON.png", "..png", "  .png"])
 def test_hostile_source_filenames_still_get_a_safe_member(tmp_path, name):
-    path = _png(tmp_path, name)
+    # The contract is about the NAME, not about reading bytes. On Windows
+    # "CON.png" is the console device: creating it makes the test depend on
+    # the host's console handles, and it failed only in a long shared-process
+    # run. plan_bundle classifies by extension and assigns the member before
+    # it ever probes availability, so the hostile target needs no file.
+    path = os.path.join(str(tmp_path), name)
     plan = _plan(tmp_path, f"![]({_file_url(path)})")
     member = plan.items[0].member
     parts = member.split("/")

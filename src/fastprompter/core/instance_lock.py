@@ -69,14 +69,86 @@ FAILED = _FAILED
 # Session-global recovery identity file (CORE-001): matches the session-global
 # mutex namespace so copies across different directories share one recovery authority.
 _OWNER_PID_FILE = "fastprompter_owner_v15.json"
+_DEFAULT_OWNER_PID_FILE = _OWNER_PID_FILE
+# A malformed sandbox intent must never fall into the production namespace.
+# One reserved name keeps every invalid sandbox contender in its own family
+# while remaining impossible to mistake for production or a valid nonce.
+_INVALID_MUTEX_NAME = MUTEX_NAME + "_invalid"
+_INVALID_OWNER_FILE = "fastprompter_owner_v15_sandbox_invalid.json"
+
+
+def _sandbox_intent() -> bool:
+    """True when this process has declared a test/sandbox storage identity.
+
+    Checked even when storage resolution fails: a missing or corrupt sandbox
+    marker must fail closed, not fall back to the production mutex and owner
+    record. The one storage-context authority answers it for instance
+    ownership, IPC identity and storage resolution alike; the local fallback
+    covers an import failure, never a resolved production launch.
+    """
+    try:
+        from fastprompter.utils.storage_context import sandbox_intent
+        return bool(sandbox_intent())
+    except Exception:                                    # noqa: BLE001
+        return bool(os.environ.get("FASTPROMPTER_SANDBOX_ROOT")
+                    or os.environ.get("FASTPROMPTER_TEST_MODE"))
+
+
+def _storage_context():
+    """The installed storage context, or None before storage resolution."""
+    try:
+        from fastprompter.utils.storage_context import current_context
+        return current_context()
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def writer_mutex_name() -> str:
+    """The writer-owned mutex for THIS storage namespace.
+
+    Production keeps the historical session-global name.  A disposable test
+    sandbox gets its own mutex, because sharing the production name would make
+    an isolated acceptance run hand off to the operator's live instance (or be
+    blocked by it) instead of owning its own sandbox database.  The production
+    single-instance contract is unchanged: a sandbox is a separate namespace,
+    not a second writer on production data.
+
+    A declared sandbox whose context cannot be resolved, or whose nonce is
+    empty, gets the reserved invalid namespace.  Falling back to the production
+    name there would be fail-open: the process could take or hand off the
+    operator's mutex while every storage operation is already refusing.
+    """
+    context = _storage_context()
+    if context is None:
+        return _INVALID_MUTEX_NAME if _sandbox_intent() else MUTEX_NAME
+    if not getattr(context, "sandboxed", False):
+        return MUTEX_NAME
+    nonce = str(getattr(context, "nonce", "") or "").strip()
+    return f"{MUTEX_NAME}_sandbox_{nonce}" if nonce else _INVALID_MUTEX_NAME
 
 
 def _owner_pid_path() -> str:
-    """Absolute path of the owner recovery file."""
-    if os.path.isabs(_OWNER_PID_FILE):
-        return _OWNER_PID_FILE
+    """Absolute path of the owner recovery file for this namespace.
+
+    An explicit ``_OWNER_PID_FILE`` (a diagnostic or test override) always
+    wins; only the default name is scoped to a sandbox nonce. A declared but
+    unresolved sandbox uses the invalid owner file, never the production one.
+    """
+    context = _storage_context()
+    name = _OWNER_PID_FILE
+    if name == _DEFAULT_OWNER_PID_FILE:
+        if context is None:
+            if _sandbox_intent():
+                name = _INVALID_OWNER_FILE
+        elif getattr(context, "sandboxed", False):
+            nonce = str(getattr(context, "nonce", "") or "").strip()
+            name = (f"fastprompter_owner_v15_sandbox_{nonce}.json"
+                    if nonce else _INVALID_OWNER_FILE)
+    if os.path.isabs(name):
+        return name
     import tempfile
-    return os.path.join(tempfile.gettempdir(), _OWNER_PID_FILE)
+    return os.path.join(tempfile.gettempdir(), name)
+
 
 
 def _owner_record_path() -> str:
@@ -169,11 +241,13 @@ def _read_owner_record() -> dict | None:
             if isinstance(data, dict) and "pid" in data:
                 return data
         except Exception:
-            pass
+            logger.warning("could not parse owner record in %s; treating as "
+                           "no owner recorded", path, exc_info=True)
         if raw.isdigit():
             return {"pid": int(raw), "create_time": 0, "exe": ""}
     except Exception:
-        pass
+        logger.warning("could not read owner record %s; treating as no owner "
+                       "recorded", path, exc_info=True)
     return None
 
 
@@ -312,10 +386,10 @@ class InstanceLock:
     before trusting it.
     """
 
-    def __init__(self, name=MUTEX_NAME, kernel32=None):
+    def __init__(self, name: str | None = None, kernel32=None):
         if sys.platform != "win32":
             raise RuntimeError("InstanceLock is a Windows ownership primitive")
-        self.name = name
+        self.name = writer_mutex_name() if name is None else name
         self._k = kernel32 or _load_kernel32()
         self._handle = None
         self._owned = False

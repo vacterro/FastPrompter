@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "ticket": "T-1551",
+  "module": "fastprompter.ui.qt_text_coords",
+  "backend_api": 1,
+  "native_version": "0.8.73",
+  "corpus": {
+    "chars": 199980,
+    "utf16_units": 244420,
+    "spans": 500
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "qt_units": 0.2643000007083174,
+      "py_to_qt": 63.4453000020585,
+      "qt_to_py": 3770.876300000964,
+      "convert_spans_py_to_qt": 255.75660000322387
+    },
+    "rust": {
+      "qt_units": 0.2547000003687572,
+      "py_to_qt": 53.943500002787914,
+      "qt_to_py": 35.63180000128341,
+      "convert_spans_py_to_qt": 1.269799999136012
+    },
+    "direct_python": {
+      "qt_units": 0.28139999994891696,
+      "py_to_qt": 43.85629999887897,
+      "qt_to_py": 3448.4368999983417,
+      "convert_spans_py_to_qt": 180.74780000097235
+    },
+    "direct_native": {
+      "qt_units": 0.21890000061830506,
+      "py_to_qt": 29.896000000007916,
+      "qt_to_py": 31.843100001424318,
+      "convert_spans_py_to_qt": 1.079499998013489
+    }
+  },
+  "public_speedup_rust_vs_python": {
+    "qt_to_py": 105.829,
+    "convert_spans_py_to_qt": 201.415
+  },
+  "reference_only_reason": "the single-endpoint native path measured slower than Python's C-speed prefix encode, so the public getters stay Python",
+  "bridge_overhead_ms": {
+    "qt_units": 0.0358,
+    "py_to_qt": 24.0475,
+    "qt_to_py": 3.7887,
+    "convert_spans_py_to_qt": 0.1903
+  },
+  "adopted_functions": [
+    "qt_to_py",
+    "convert_spans_py_to_qt"
+  ],
+  "reference_only_functions": [
+    "qt_units",
+    "py_to_qt"
+  ],
+  "output_signatures_match": true,
+  "shadow_mismatches": 0
+}

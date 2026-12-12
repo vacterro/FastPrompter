@@ -90,20 +90,13 @@ def shortcut_display(owner, key_name):
     if not isinstance(data, dict):
         return ""
 
-    def native_value(native):
-        value = data.get(key_name)
-        if value is None:
-            spec = SPEC_BY_NAME.get(key_name)
-            value = (spec.default if spec is not None
-                     else DEFAULT_PROFILE.get(key_name, ""))
-        return native.shortcut_display_value(str(value or ""))
-
-    return native_backend.dispatch(
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.929x
+    # (shortcut_display_bench.json) — a strip() crossing cannot win.
+    # Python-intentional; Rust kernel stays parity-covered directly.
+    return native_backend.dispatch_to_python(
         "shortcut_display.value",
         lambda: _py_shortcut_display(owner, key_name),
-        native_value,
-        unsupported_reason=None
-        if _native_text_ok(key_name) else "shortcut_display.key")
+        "adoption.python_intentional:value_0.929x")
 
 
 def fixed_shortcut(name):
@@ -121,25 +114,14 @@ def tooltip_with_shortcut(description, shortcut="", lang="EN"):
     desc = str(description)
     if not shortcut:
         return desc
-    shortcut_text = str(shortcut)
-    template = tr('Shortcut: {0}', lang)
-
-    def native_tooltip(native):
-        rendered = native.shortcut_display_tooltip(
-            desc, shortcut_text, template)
-        if rendered is None:
-            # Native format mirror refuses: reproduce the canon outcome
-            # (IndexError / KeyError from .format) by running the canon.
-            return _py_tooltip_with_shortcut(description, shortcut, lang)
-        return rendered
-
-    supported = (_native_text_ok(desc) and _native_text_ok(shortcut_text)
-                 and _native_text_ok(template))
-    return native_backend.dispatch(
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.729x
+    # (shortcut_display_bench.json) — str.format in-process beats the
+    # crossing. Python-intentional; the native format mirror remains
+    # a direct export covered by parity tests.
+    return native_backend.dispatch_to_python(
         "shortcut_display.tooltip",
         lambda: _py_tooltip_with_shortcut(description, shortcut, lang),
-        native_tooltip,
-        unsupported_reason=None if supported else "shortcut_display.text")
+        "adoption.python_intentional:tooltip_0.729x")
 
 
 def resolve(owner, name, lang="EN"):

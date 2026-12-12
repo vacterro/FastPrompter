@@ -235,6 +235,21 @@ class ScalingMixin:
         self.apply_scaled_ui()
         self.refresh_button_scale()
         self.apply_font()
+        # The sidebar rows carry their own scaled font, and the sidebar's
+        # layout minimum is the splitter's floor in the settings-overflow
+        # regime (T-1505). Leaving the rows at the previous scale made the
+        # SAME window geometry produce a different splitter position until
+        # some unrelated refresh happened, so re-render them now and re-fit
+        # an open Settings panel from the new minimum.
+        try:
+            self.refresh_temp_presets()
+        except Exception:
+            logger.debug("_set_unified_scale: silo row refresh failed")
+        frame = getattr(self, "mini_settings_frame", None)
+        fit = getattr(self, "_fit_settings_tabs", None)
+        if (frame is not None and not _is_deleted(frame) and frame.isVisible()
+                and callable(fit)):
+            fit()
         if not getattr(self, "is_locked", False):
             self.setMinimumSize(max(320, int(480 * value)), max(240, int(320 * value)))
 
@@ -356,10 +371,9 @@ class ScalingMixin:
         if base is None or applied is None or abs(current - float(applied)) > 0.01:
             base = current                  # a real font change: new baseline
             btn.setProperty("_fit_base_pt", base)
-        elif abs(current - float(base)) > 0.01:
-            font = btn.font()
-            font.setPointSizeF(float(base))
-            btn.setFont(font)
+        # `current == applied` is THIS pass's own previous result. Restoring
+        # the pre-fit baseline here would undo the fit and then re-shrink it,
+        # so every run reported the same buttons as "changed" forever.
 
         # How far the label may shrink before the box has to give instead.
         # A fixed button (a toolbar square) can go to the hard floor — it is
@@ -403,17 +417,23 @@ class ScalingMixin:
         if content.width() < need_w:
             want = need_w + max(0, chrome_w)
             if fixed_w:
-                btn.setFixedWidth(want)
+                if (btn.minimumWidth() != want
+                        or btn.maximumWidth() != want):
+                    btn.setFixedWidth(want)
+                    changed = True
             elif btn.minimumWidth() < want:
                 btn.setMinimumWidth(want)
-            changed = True
+                changed = True
         if content.height() < need_h:
             want = need_h + max(0, chrome_h)
             if fixed_h:
-                btn.setFixedHeight(want)
+                if (btn.minimumHeight() != want
+                        or btn.maximumHeight() != want):
+                    btn.setFixedHeight(want)
+                    changed = True
             elif btn.minimumHeight() < want:
                 btn.setMinimumHeight(want)
-            changed = True
+                changed = True
         btn.setProperty("_fit_applied_pt", btn.font().pointSizeF())
         return changed
 

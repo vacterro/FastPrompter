@@ -543,6 +543,10 @@ class SoundSettingsDialog(QDialog):
         self._icon_items: dict[Any, Any] = {}
         # Register for the theme-change repaint hook; cleared on close below.
         type(self)._LAST_INSTANCE = self
+        try:
+            self.destroyed.connect(lambda *_: self._clear_last_instance())
+        except Exception:
+            pass
 
         self.setWindowTitle(tr("Sound Settings", self.lang))
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -936,6 +940,17 @@ class SoundSettingsDialog(QDialog):
             self._timings["first_show"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)
 
+    def _clear_last_instance(self):
+        try:
+            if type(self)._LAST_INSTANCE is self:
+                type(self)._LAST_INSTANCE = None
+        except Exception:
+            pass
+
+    def closeEvent(self, event):  # noqa: N802 - Qt naming
+        self._clear_last_instance()
+        super().closeEvent(event)
+
     def done(self, result):  # noqa: D102 - QDialog override
         """Stop the poll, then clear the theme-repaint hook registration.
 
@@ -949,11 +964,7 @@ class SoundSettingsDialog(QDialog):
                 poll.stop()
             except RuntimeError:
                 pass
-        try:
-            if type(self)._LAST_INSTANCE is self:
-                type(self)._LAST_INSTANCE = None
-        except RuntimeError:
-            pass
+        self._clear_last_instance()
         super().done(result)
 
     def reload_after_preset(self):
@@ -1045,11 +1056,11 @@ class SoundSettingsDialog(QDialog):
         list), then the managed imports, then the user's addon folder. Every
         site that refreshes ``_available`` goes through here, so the three
         roots can never drift apart between the first build, a library rescan
-        and a favourite toggle.
+        and a favourite toggle. The same composition backs the timer and the
+        AI-limit pickers, so an imported sound is selectable everywhere.
         """
-        names = list(self._sound_manager.get_available_sounds())
-        names += sound_library.list_managed_sounds()
-        names += sound_library.list_addon_sounds()
+        names = sound_library.list_selectable_sounds(
+            self._sound_manager.get_available_sounds())
         return self._dedupe_available(names)
 
     def _rebuild_sound_model(self):
@@ -1415,11 +1426,22 @@ class SoundSettingsDialog(QDialog):
         ) != QMessageBox.StandardButton.Yes:
             return
         self._ensure_all_events_built()
-        self._data["sound_events"] = {
-            event: {"file": default, "enabled": "True", "volume": "",
-                    "gain_db": "0.0"}
-            for event, default in _DEFAULT_SOUND_MAP.items()
-        }
+        try:
+            from fastprompter.core.default_profile import DEFAULT_PROFILE
+            _defaults = DEFAULT_PROFILE.get("sound_events")
+        except Exception:
+            _defaults = None
+        if isinstance(_defaults, dict) and _defaults:
+            self._data["sound_events"] = {
+                event: dict(cfg) for event, cfg in _defaults.items()
+                if isinstance(cfg, dict)
+            }
+        else:
+            self._data["sound_events"] = {
+                event: {"file": default, "enabled": "True", "volume": "",
+                        "gain_db": "0.0"}
+                for event, default in _DEFAULT_SOUND_MAP.items()
+            }
         self._load_settings()
         self._touch()
 

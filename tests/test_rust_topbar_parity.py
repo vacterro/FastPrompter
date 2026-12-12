@@ -83,6 +83,10 @@ def test_normalize_matches_canon(backend):
     for raw in _configs():
         mine = _outcome(lambda: T.normalize_topbar_visibility(raw))
         canon = _outcome(lambda: T._py_normalize_topbar_visibility(raw))
+        # XI §4: the version-gate arm is deliberately Python-owned
+        # (dispatch_to_python). It answers the canon default in EVERY
+        # mode incl. strict_rust and records python_intentional — never
+        # a crash, never native coverage.
         assert mine[1] == canon[1], (backend, raw)
         if mine[1] is None:
             assert mine[0] == canon[0], (backend, raw)
@@ -106,30 +110,36 @@ def test_range_and_requested_match_canon(backend):
 
 
 @requires_native
-def test_overflow_shapes_match_canon_in_ordinary_modes(backend):
-    # Non-finite breakpoint/priority entries raise OverflowError in
-    # the canon. Ordinary modes must reproduce that; strict_rust
-    # refuses the input instead (documented contract, like duration).
+def test_overflow_shapes_heal_like_canon_in_all_modes(backend):
+    # T-1594 defect repair: non-finite breakpoint/priority entries heal
+    # to defaults in EVERY mode (incl. strict_rust); the canon and the
+    # public wrapper must agree exactly and never raise.
     raws = [
         {"version": 1,
          "breakpoints": [{"id": "narrow", "min": float("inf")},
                          {"id": "medium", "min": 900},
                          {"id": "wide", "min": 1280}]},
         {"version": 1,
+         "breakpoints": [{"id": "narrow", "min": float("-inf")},
+                         {"id": "medium", "min": float("nan")},
+                         {"id": "wide", "min": 1280}]},
+        {"version": 1,
          "items": {"btn_copy": {"priority": float("inf")}}},
+        {"version": 1,
+         "items": {"btn_copy": {"priority": float("-inf"),
+                                "wide": "hide"}}},
     ]
     for raw in raws:
         mine = _outcome(lambda: T.normalize_topbar_visibility(raw))
         canon = _outcome(lambda: T._py_normalize_topbar_visibility(raw))
-        if backend == "strict_rust":
-            # Breakpoint overflow is classified unsupported (refused);
-            # priority overflow reproduces the canon OverflowError
-            # through the native seat's None sentinel.
-            assert mine[1] in ("NativeInputUnsupported", "OverflowError"), \
-                (backend, raw, mine)
-        else:
-            assert mine == canon, (backend, raw)
-        assert canon == (None, "OverflowError"), raw
+        assert canon[1] is None, raw
+        assert mine == canon, (backend, raw)
+    # Spot-check the healed values, not just agreement.
+    healed = T.normalize_topbar_visibility(raws[0])
+    mins = {e["id"]: e["min"] for e in healed["breakpoints"]}
+    assert (mins["narrow"], mins["medium"], mins["wide"]) == (600, 900, 1280)
+    healed2 = T.normalize_topbar_visibility(raws[2])
+    assert healed2["items"]["btn_copy"]["priority"] == 32  # default kept
 
 
 @requires_native
@@ -164,6 +174,7 @@ def test_hostile_fuzz_matches_canon(backend):
             ]
         mine = _outcome(lambda: T.normalize_topbar_visibility(raw))
         canon = _outcome(lambda: T._py_normalize_topbar_visibility(raw))
+        # XI §4: version-gate arm is python-intentional in every mode.
         assert mine[1] == canon[1], raw
         if mine[1] is None:
             assert mine[0] == canon[0], raw

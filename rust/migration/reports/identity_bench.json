@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "ticket": "T-1552",
+  "module": "fastprompter.core.usage_limits.identity",
+  "backend_api": 1,
+  "native_version": "0.8.73",
+  "corpus": {
+    "roster": 2000,
+    "fingerprints": 43
+  },
+  "repeat": 7,
+  "canonical_ms": {
+    "fingerprint_of": 0.0006000009307172149,
+    "cache_scope_key": 0.000700001692166552,
+    "group_by_identity": 0.8458999982394744,
+    "unique_identity_count": 0.7810999995854218,
+    "duplicate_report": 1.0078999985125847
+  },
+  "would_be_dispatch_ms": {
+    "fingerprint_of": 0.0006999980541877449,
+    "cache_scope_key": 0.0013999997463542968,
+    "group_by_identity": 2.1938999998383224,
+    "unique_identity_count": 1.5850000017962884,
+    "duplicate_report": 1.8420999986119568
+  },
+  "direct_native_ms": {
+    "fingerprint_of": 0.0005000001692678779,
+    "cache_scope_key": 0.0008999995770864189,
+    "group_by_identity": 0.5874999988009222,
+    "unique_identity_count": 0.4236000022501685,
+    "duplicate_report": 1.8534999981056899
+  },
+  "public_speedup_rust_vs_python": {
+    "fingerprint_of": 0.857,
+    "cache_scope_key": 0.5,
+    "group_by_identity": 0.386,
+    "unique_identity_count": 0.493,
+    "duplicate_report": 0.547
+  },
+  "adopted": false,
+  "decision": "NOT_ADOPTED",
+  "reason": "the workload is PyO3 object marshalling, not computation: every public path measured slower than the canonical Python policy",
+  "output_signatures_match": true,
+  "shadow_mismatches": 0
+}

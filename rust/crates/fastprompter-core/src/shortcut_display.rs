@@ -215,9 +215,7 @@ fn render_field(
 fn apply_spec(arg: &str, spec: &str) -> String {
     let chars: Vec<char> = spec.chars().collect();
     let (fill, align, width_str): (char, char, &[char]) = match chars.as_slice() {
-        [c, a, rest @ ..] if matches!(a, '>' | '<' | '^') && !rest.is_empty() => {
-            (*c, *a, rest)
-        }
+        [c, a, rest @ ..] if matches!(a, '>' | '<' | '^') && !rest.is_empty() => (*c, *a, rest),
         [a, rest @ ..] if matches!(a, '>' | '<' | '^') => (' ', *a, rest),
         _ => return arg.to_string(),
     };

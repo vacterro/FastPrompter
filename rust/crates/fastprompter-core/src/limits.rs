@@ -79,10 +79,8 @@ fn in_re() -> &'static Regex {
 fn refresh_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)(?:refresh(?:es)?|reset(?:s)?)\b[^.\n]{0,50}\b(?:at|in)\b",
-        )
-        .expect("static pattern")
+        Regex::new(r"(?i)(?:refresh(?:es)?|reset(?:s)?)\b[^.\n]{0,50}\b(?:at|in)\b")
+            .expect("static pattern")
     })
 }
 
@@ -105,7 +103,10 @@ pub enum ScanResult {
 }
 
 fn char_slice(s: &str, start: usize, end: usize) -> String {
-    s.chars().skip(start).take(end.saturating_sub(start)).collect()
+    s.chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect()
 }
 
 fn char_len(s: &str) -> usize {
@@ -222,10 +223,7 @@ fn parse_in_secs(text: &str, now: (i64, i64, i64, i64, i64, i64)) -> InParse {
 /// `scan_text` on pre-sliced inputs: `text` is the full blob; the
 /// last-4000-char tail, hit search, negation window and reset parses
 /// mirror the canon step for step.
-pub fn scan(
-    text: Option<&str>,
-    now: (i64, i64, i64, i64, i64, i64),
-) -> ScanResult {
+pub fn scan(text: Option<&str>, now: (i64, i64, i64, i64, i64, i64)) -> ScanResult {
     let Some(text) = text.filter(|t| !t.is_empty()) else {
         return ScanResult::Done(ScanOutcome {
             reached: false,
@@ -238,7 +236,8 @@ pub fn scan(
     let tail_start = total.saturating_sub(4000);
     let tail: String = text.chars().skip(tail_start).collect();
 
-    let resets_or_overflow = |after: &str| -> Result<Option<(i64, i64, i64, i64, i64, i64)>, ()> {
+    type Stamp = (i64, i64, i64, i64, i64, i64);
+    let resets_or_overflow = |after: &str| -> Result<Option<Stamp>, ()> {
         if let Some(t) = parse_at(after, now) {
             return Ok(Some(t));
         }
@@ -297,10 +296,7 @@ pub fn scan(
     })
 }
 
-fn add_secs(
-    now: (i64, i64, i64, i64, i64, i64),
-    secs: i64,
-) -> (i64, i64, i64, i64, i64, i64) {
+fn add_secs(now: (i64, i64, i64, i64, i64, i64), secs: i64) -> (i64, i64, i64, i64, i64, i64) {
     // Only called with the min positive delta; day overflow beyond
     // year 9999 mirrors the canon OverflowError path — the wrapper
     // detects year > 9999 results and falls back to the canon.
@@ -308,8 +304,7 @@ fn add_secs(
     let total = h * 3600 + mi * 60 + s + secs;
     let days = total.div_euclid(86400);
     let rem = total.rem_euclid(86400);
-    let (ny, nmo, nd) = crate::duration::add_days_pub(y, mo, d, days)
-        .unwrap_or((y, mo, d));
+    let (ny, nmo, nd) = crate::duration::add_days_pub(y, mo, d, days).unwrap_or((y, mo, d));
     (ny, nmo, nd, rem / 3600, (rem % 3600) / 60, rem % 60)
 }
 
@@ -338,7 +333,10 @@ mod tests {
         assert!(!done(scan(Some("No limit on file size."), NOW)).reached);
         assert!(!done(scan(None, NOW)).reached);
         assert!(matches!(
-            scan(Some("limit reached in 999999999999999999999999999999h"), NOW),
+            scan(
+                Some("limit reached in 999999999999999999999999999999h"),
+                NOW
+            ),
             ScanResult::Overflow
         ));
     }

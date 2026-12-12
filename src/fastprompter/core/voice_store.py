@@ -17,8 +17,7 @@ import os
 import sqlite3
 import threading
 
-from fastprompter.core import native_backend
-from fastprompter.core import sound_library
+from fastprompter.core import native_backend, sound_library
 from fastprompter.core.voice_engine import COUNTDOWN_THRESHOLDS, VoicePack
 
 VOICE_DB_NAME = "audio.db"

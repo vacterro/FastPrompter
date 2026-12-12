@@ -1,0 +1,46 @@
+{
+  "workloads": {
+    "python": {
+      "extract_plain_text_2000lines": {
+        "median_us": 11684.850003803149,
+        "min_us": 9422.600007383153
+      },
+      "extract_priority_nowhere": {
+        "median_us": 5.599998985417187,
+        "min_us": 4.7000066842883825
+      },
+      "contains_absolute_local_path_clean": {
+        "median_us": 6371.100003889296,
+        "min_us": 4614.49999420438
+      },
+      "build_silo_index_2000reqs": {
+        "median_us": 126404.00000236696,
+        "min_us": 76040.50000372808
+      }
+    },
+    "rust": {
+      "extract_plain_text_2000lines": {
+        "median_us": 7954.80000670068,
+        "min_us": 5627.7999974554405
+      },
+      "extract_priority_nowhere": {
+        "median_us": 11.050004104617983,
+        "min_us": 5.699999746866524
+      },
+      "contains_absolute_local_path_clean": {
+        "median_us": 727.1999929798767,
+        "min_us": 474.9999934574589
+      },
+      "build_silo_index_2000reqs": {
+        "median_us": 75647.54999475554,
+        "min_us": 63820.49999956507
+      }
+    }
+  },
+  "public_path_speedups": {
+    "extract_plain_text_2000lines": 1.4689055656912158,
+    "extract_priority_nowhere": 0.506787050248864,
+    "contains_absolute_local_path_clean": 8.761138703786537,
+    "build_silo_index_2000reqs": 1.6709596016147283
+  }
+}

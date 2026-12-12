@@ -47,4 +47,10 @@ dev = [
 [tool.pytest.ini_options]
 timeout = 180
 timeout_method = "thread"
+testpaths = ["tests", "tests_smoke"]
+markers = [
+    # T-1509: high-iteration lifecycle stress. Tiers 1/2 exclude it, the
+    # release tier (3) and the stress lane (4) always run it.
+    "stress: high-iteration lifecycle/stress coverage (T-1509 tier policy)",
+]
 

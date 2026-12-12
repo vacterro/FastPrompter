@@ -192,12 +192,16 @@ def _py_detect_syntax(text: str) -> str:
 
 
 def detect_syntax(text: str) -> str:
-    return native_backend.dispatch(
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.543x
+    # (rich_preview_bench.json detect_syntax_vrv) — two regex finds in
+    # CPython beat the crossing+regex. Python-intentional; the batched
+    # render stages (1.79x-6.82x) keep native dispatch. NOTE: render()
+    # calls detect_syntax only, so AUTO renders go Python here while
+    # the BBCode raw stage still executes natively.
+    return native_backend.dispatch_to_python(
         'rich_preview.detect_syntax',
         lambda: _py_detect_syntax(text),
-        lambda native: native.rich_preview_detect_syntax(text),
-        unsupported_probe=lambda: _rp_native_text_reason(text),
-    )
+        'adoption.python_intentional:detect_syntax_0.543x')
 
 
 # --------------------------------------------------------------------------

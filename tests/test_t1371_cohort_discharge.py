@@ -27,10 +27,20 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, r"C:/Users/vac34/.agents/skills/saipen/tools")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _saipen_engine import engine_tools, launcher  # noqa: E402
+
+# T-1517: the engine and the launcher are resolved, not named after a profile.
+_ENGINE_TOOLS = engine_tools()
+if _ENGINE_TOOLS is None:
+    pytest.skip("no live SAIPEN engine installation on this host", allow_module_level=True)
+sys.path.insert(0, str(_ENGINE_TOOLS))
 from saipen_engine import closure  # noqa: E402
 
-SAIPEN = r"C:/Users/vac34/AppData/Local/saipen/scheduled-source/bin/saipen.cmd"
+_LIVE_LAUNCHER = launcher()
+if _LIVE_LAUNCHER is None:
+    pytest.skip("no SAIPEN launcher on this host", allow_module_level=True)
+SAIPEN = str(_LIVE_LAUNCHER)
 TAG_COMMIT = "a655fdd0e145f5239be03a327a0a225b53256329"
 EXPECTED_DRIFT = [("T-1355", "pyproject.toml", "tag bytes differ from the recorded hash")]
 

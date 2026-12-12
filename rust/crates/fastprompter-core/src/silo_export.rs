@@ -59,7 +59,9 @@ fn py_lstrip(s: &str) -> &str {
 fn marker_group_end(chars: &[char], start: usize) -> Option<usize> {
     let c = chars[start];
     if c == '['
-        && chars.get(start + 1).is_some_and(|&n| n == ' ' || n == 'x' || n == 'X')
+        && chars
+            .get(start + 1)
+            .is_some_and(|&n| n == ' ' || n == 'x' || n == 'X')
         && chars.get(start + 2) == Some(&']')
     {
         let mut i = start + 3;
@@ -181,7 +183,10 @@ fn py_split_words(s: &str) -> Vec<String> {
 
 /// Illegal-for-Windows replacement set `[\\/:*?"<>|\x00-\x1f]`.
 fn is_illegal(c: char) -> bool {
-    matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\u{0}'..='\u{1f}')
+    matches!(
+        c,
+        '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\u{0}'..='\u{1f}'
+    )
 }
 
 /// `drag_filename` stem computation (timestamp stays in Python):
@@ -209,14 +214,23 @@ mod tests {
 
     #[test]
     fn header_and_prose_titles_match_canon() {
-        assert_eq!(title_from(Some("# Fix the parser\n\nbody")), "Fix the parser");
-        assert_eq!(title_from(Some("alpha beta gamma delta")), "alpha beta gamma");
+        assert_eq!(
+            title_from(Some("# Fix the parser\n\nbody")),
+            "Fix the parser"
+        );
+        assert_eq!(
+            title_from(Some("alpha beta gamma delta")),
+            "alpha beta gamma"
+        );
         assert_eq!(title_from(Some("- [ ] buy milk today")), "buy milk today");
         assert_eq!(title_from(Some("")), "");
         assert_eq!(title_from(None), "");
         assert_eq!(title_from(Some("\n\n   \n")), "");
         assert_eq!(title_from(Some("[x] done task words")), "done task words");
-        assert_eq!(title_from(Some("> > quoted words here")), "quoted words here");
+        assert_eq!(
+            title_from(Some("> > quoted words here")),
+            "quoted words here"
+        );
     }
 
     #[test]

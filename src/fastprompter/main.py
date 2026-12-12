@@ -1,8 +1,21 @@
+import contextlib
 import copy
 import ctypes
 import ctypes.wintypes
 import datetime
+import functools
 import json
+
+
+def _undo_json_dump(obj, handle):
+    """One seam for the undo writer's serialization (deterministic tests).
+
+    A test must be able to gate the undo writer WITHOUT patching the global
+    json.dump, which any other thread in the process also uses; a global gate
+    is consumed by a concurrent writer and the test then races its own
+    barrier. Production resolves this to json.dump.
+    """
+    json.dump(obj, handle)
 import math
 import os
 import re
@@ -86,11 +99,12 @@ _ALIGN_FLAGS = {
     "right": Qt.AlignmentFlag.AlignRight,
     "justify": Qt.AlignmentFlag.AlignJustify,
 }
+from fastprompter.core import interval_schedule as _interval_schedule
 from fastprompter.core.i18n import NATIVE_NAMES as _LANG_NATIVE_NAMES
 from fastprompter.core.ipc_server import IpcServer
 from fastprompter.core.profile_flags import profile_default, profile_flag
 from fastprompter.core.sound_manager import SoundManager, _parse_volume_value
-from fastprompter.core.state import _PER_CATEGORY_STATE_KEYS, FastPrompterState
+from fastprompter.core.state import _PER_CATEGORY_STATE_KEYS, FastPrompterState, coerce_int_setting
 from fastprompter.core.translations import available_languages, get_language, tr
 from fastprompter.theme.themes import THEMES
 from fastprompter.ui.cursor_mixin import CursorMixin
@@ -100,8 +114,17 @@ from fastprompter.ui.fancy_zones import FancyZoneOverlay
 from fastprompter.ui.formatting_mixin import FormattingMixin
 from fastprompter.ui.hotkey_mixin import HotkeyMixin
 from fastprompter.ui.interaction_undo import (
+    InteractionViewContext,
+    apply_cursor_state,
     get_document_interaction_history,
+    view_matches,
 )
+
+# Distinguishes "caller omitted the document" (legacy global bookkeeping)
+# from "caller explicitly supplied an invalid document" (a command must fail
+# closed). Converting the latter to pane 1 was P0-A.
+_UNSET = object()
+
 from fastprompter.ui.limit_hover_card import HoverCardLabel
 from fastprompter.ui.markdown_highlighter import MarkdownHighlighter
 from fastprompter.ui.pie_menu import QuickListWidget
@@ -688,6 +711,21 @@ class _BundleWorker(QObject):
     progress = pyqtSignal(int, int, str)   # done, total, member
     finished = pyqtSignal(object)   # ("ok"|"cancel"|"error", payload)
 
+    def _emit(self, payload):
+        """Hand the finished signal back on the GUI thread (T-1521 I).
+
+        A worker that stays affiliated with a QThread whose loop has just
+        quit can be destroyed from the Python GC on the wrong thread, which
+        aborts the process with a Qt fastfail. Re-affiliating before the last
+        signal makes the GUI-side completion the single owner of its lifetime.
+        """
+        from PyQt6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None and self.thread() is not app.thread():
+            self.moveToThread(app.thread())
+        self.finished.emit(payload)
+
     def _run(self, cap):
         from fastprompter.core import silo_bundle as sb
         cancel = cap["cancel"]
@@ -704,7 +742,7 @@ class _BundleWorker(QObject):
             # Only here is the real silo listing known, so this is the first
             # honest place to say a bundle would carry nothing at all.
             if _bundle_worker_has_nothing(plan):
-                self.finished.emit(("empty", None))
+                self._emit(("empty", None))
                 return
 
             force_repack = bool(cap.get("force_repack", False))
@@ -722,7 +760,7 @@ class _BundleWorker(QObject):
                 # about that source any more, so a reuse hit is honoured only
                 # when nothing moved since the fingerprint was taken.
                 if not sb.sources_still_stable(signatures, cancel=cancel):
-                    self.finished.emit(("error", "sources changed"))
+                    self._emit(("error", "sources changed"))
                     return
                 # Search retained candidates newest-first (T-1411 § 56)
                 for cand in history_candidates:
@@ -732,7 +770,7 @@ class _BundleWorker(QObject):
                                 cand_path, fp, cand.get("archive_size"),
                                 cand.get("archive_mtime_ns")):
                             # Reuse hit!
-                            self.finished.emit(("reuse", {
+                            self._emit(("reuse", {
                                 "zip_path": cand_path,
                                 "fingerprint": fp,
                                 "display_title": plan.display_title,
@@ -747,20 +785,20 @@ class _BundleWorker(QObject):
         except sb.BundleCancelled:
             # W2-009: cancellation is ONE public outcome whichever phase it
             # landed in, never a leaked private class in the error channel.
-            self.finished.emit(("cancel", None))
+            self._emit(("cancel", None))
             return
         except Exception as exc:
             # The progress dialog is closed by the GUI-side finished handler
             # alone, so anything escaping here would hang it forever.
-            self.finished.emit(("error", str(exc) or exc.__class__.__name__))
+            self._emit(("error", str(exc) or exc.__class__.__name__))
             return
 
         if result.cancelled:
-            self.finished.emit(("cancel", None))
+            self._emit(("cancel", None))
         elif result.error:
-            self.finished.emit(("error", result.error))
+            self._emit(("error", result.error))
         else:
-            self.finished.emit(("ok", result))
+            self._emit(("ok", result))
 
 
 # One process-wide lock, but a PER-WINDOW registry keyed by op identity: the
@@ -1044,6 +1082,14 @@ class _SyncPushWorker(QObject):
                             path, text, ps.MISSING_ON_DISK, eol,
                             write_bom=had_bom)
                         if written is None and conflict_id is not None:
+                            if ps.is_unreadable_identity(conflict_id):
+                                # CORE-001: something occupies the path and
+                                # cannot be read. There is no readable revision
+                                # to hand to conflict resolution, so this is an
+                                # unsafe target, not an external edit.
+                                results.append(
+                                    (key, path, text, "error", None))
+                                continue
                             # W2-001: hand the conflict resolution the content
                             # that actually defeated the gate.
                             observed = ps.read_text_file(path, max_bytes)
@@ -1087,6 +1133,10 @@ class _SyncPushWorker(QObject):
                     written, conflict_id = ps.compare_and_publish_text(
                         path, text, disk_id, eol, write_bom=had_bom)
                     if written is None and conflict_id is not None:
+                        if ps.is_unreadable_identity(conflict_id):
+                            results.append(
+                                (key, path, text, "error", None))
+                            continue
                         observed = ps.read_text_file(path, max_bytes)
                         results.append(
                             (key, path, text, "conflict", observed))
@@ -1335,6 +1385,45 @@ def editor_shortcut_conflict(key_name, seq):
     return action
 
 
+def _switch_serialized(func):
+    """Serialize Silo switches; replay only the last queued intent iteratively."""
+    @functools.wraps(func)
+    def wrapped(self, *args, **kwargs):
+        if getattr(self, "_switch_in_progress", False):
+            self._pending_switch = (args, kwargs)
+            return
+        self._switch_in_progress = True
+        try:
+            cur_args, cur_kwargs = args, kwargs
+            while True:
+                if getattr(self, "_in_physical_teardown", False):
+                    self._pending_switch = None
+                    break
+                try:
+                    from PyQt6 import sip
+                    if sip.isdeleted(self):
+                        self._pending_switch = None
+                        break
+                except (TypeError, AttributeError):
+                    pass
+
+                try:
+                    func(self, *cur_args, **cur_kwargs)
+                except BaseException:
+                    self._pending_switch = None
+                    raise
+                pending = getattr(self, "_pending_switch", None)
+                self._pending_switch = None
+                if pending is None:
+                    break
+                cur_args, cur_kwargs = pending
+        finally:
+            self._switch_in_progress = False
+            self._pending_switch = None
+
+    return wrapped
+
+
 class FastPrompter(
     QMainWindow,
     CursorMixin,
@@ -1371,9 +1460,18 @@ class FastPrompter(
     @property
     def _ui_scale(self):
         try:
-            return float(self.data.get("ui_scale", 0.5))
-        except Exception:
+            scale = float(self.data.get("ui_scale", 0.5))
+        except (TypeError, ValueError):
             return 1.0
+        if not math.isfinite(scale):
+            # float("1e999") is inf and float("nan") is nan WITHOUT raising,
+            # so they bypass the except above; every consumer multiplies by
+            # this and int(round(24 * inf)) raises OverflowError in layout.
+            return 1.0
+        # The write path (scaling_mixin._set_unified_scale) clamps to this
+        # documented density range; the read path must not trust old or
+        # hand-edited text that skipped it.
+        return max(0.5, min(1.75, scale))
 
     @property
     def _button_scale(self):
@@ -1434,6 +1532,11 @@ class FastPrompter(
         self.arc_silo_page, self.arc_page = 0, 0
         self.is_locked, self._suspend_cache, self._locked_geometry = False, False, None
         self._initializing_ui, self._suspend_temp_sync = True, True
+        self._switch_generation = 0
+        self._reflow_origin_slot = 0
+        self._switch_in_progress = False
+        self._pending_switch = None
+        self._batch_update_depth = 0
 
         self.silo_last_edited = {}  # {slot_index: timestamp} for color-last-edited system
         self._visible_silos = 10  # dynamically adjusted
@@ -1625,8 +1728,9 @@ class FastPrompter(
         _visible = [c for c in (self.data.get("cats_order") or []) if c not in hidden]
         if not _visible:
             _visible = self.data.get("cats_order") or ["Code"]
-        first_cat = _visible[min(int(self.data.get("last_tab_idx", 0)),
-                                 len(_visible) - 1)] if _visible else "Code"
+        first_cat = _visible[min(coerce_int_setting(
+            self.data.get("last_tab_idx", 0)), len(_visible) - 1)] \
+            if _visible else "Code"
         pall = self.data.get("pinned_silos_all")
         if not isinstance(pall, dict):
             pall = {}
@@ -1825,6 +1929,9 @@ class FastPrompter(
         self.place_window()
         if getattr(self, 'is_locked', False):
             self._locked_geometry = self.geometry()
+        # Unplugging or rearranging monitors while the app runs can leave the
+        # window at coordinates no screen covers; the guard pulls it back.
+        self.install_screen_guard()
         # A static singleShot owns its Python callback until the event fires.
         # Capturing ``self`` here kept a close()+deleteLater() window alive;
         # some later, unrelated processEvents() then ran theme work against a
@@ -1972,6 +2079,26 @@ class FastPrompter(
                         self._appearance_sound_filter):
                 flt.setParent(self)
                 app_inst.installEventFilter(flt)
+
+    def _remove_app_event_filters(self):
+        """Remove global event filters installed on QApplication."""
+        app_inst = QApplication.instance()
+        if app_inst is None:
+            return
+        for attr in (
+            "_scroll_sound_filter",
+            "_wheel_guard",
+            "_button_sound_filter",
+            "_appearance_sound_filter",
+            "_layout_shortcuts",
+            "_workspace_key_filter",
+        ):
+            flt = getattr(self, attr, None)
+            if flt is not None:
+                try:
+                    app_inst.removeEventFilter(flt)
+                except Exception:
+                    pass
 
     def _clock_time_fmt(self, show_secs=False):
         """strftime format for hh:mm[:ss], honoring the 12h/AM-PM setting."""
@@ -2717,6 +2844,18 @@ class FastPrompter(
             self._persist_missed_ids()
         self._apply_date_alert_style()
 
+    def _show_timer_label(self, text, tip, colour):
+        """Only change the parts of the countdown that Qt needs to repaint."""
+        lbl = self.lbl_timer
+        if lbl.text() != text:
+            lbl.setText(text)
+        if lbl.toolTip() != tip:
+            lbl.setToolTip(tip)
+        style = f"padding: 0 4px; font-weight: bold; color: {colour};"
+        if lbl.styleSheet() != style:
+            lbl.setStyleSheet(style)
+        self._set_topbar_semantic("lbl_timer", True)
+
     def _update_timer_label(self):
         """Show the soonest timer beside the clock, coloured by urgency."""
         lbl = getattr(self, "lbl_timer", None)
@@ -2738,15 +2877,12 @@ class FastPrompter(
             if not getattr(self, "_header_dense", False):
                 name = temp.name if len(temp.name) <= 14 else temp.name[:13] + "…"
                 text = f"{name} {text}"
-            lbl.setText(text)
-            lbl.setToolTip(
+            tip = (
                 f"{temp.summary()}\n{temp.target.strftime('%d.%m %H:%M')}\n"
                 + tr("Shift+Click the clock to add time\n"
                      "Ctrl+Shift+Click the clock to remove Temp Timer",
                      getattr(self, "_current_lang", "EN")))
-            lbl.setStyleSheet(
-                f"padding: 0 4px; font-weight: bold; color: {temp.display_color()};")
-            self._set_topbar_semantic("lbl_timer", True)
+            self._show_timer_label(text, tip, temp.display_color())
             return
 
         # a running work/break phase outranks a distant alarm: it is the one
@@ -2754,17 +2890,14 @@ class FastPrompter(
         pomo = getattr(self, "productivity_timer", None)
         if pomo is not None and pomo.state != "idle":
             from fastprompter.core.pomodoro import PHASE_BREAK, format_clock
-            lbl.setText(format_clock(pomo.remaining))
-            lbl.setToolTip(pomo.describe() + "\n" + tr(
-                "Click to manage timers", getattr(self, "_current_lang", "EN")))
+            tip = pomo.describe() + "\n" + tr(
+                "Click to manage timers", getattr(self, "_current_lang", "EN"))
             colour = "#e0a03c" if pomo.phase == PHASE_BREAK else "#6aa9ff"
             if pomo.alarm_pending:
                 colour = "#e05555"
             elif not pomo.running:
                 colour = "#888888"
-            lbl.setStyleSheet(
-                f"padding: 0 4px; font-weight: bold; color: {colour};")
-            self._set_topbar_semantic("lbl_timer", True)
+            self._show_timer_label(format_clock(pomo.remaining), tip, colour)
             return
 
         # an enabled interval rule that opted into the top bar is a real
@@ -2784,13 +2917,10 @@ class FastPrompter(
                 name = name[:13] + "…"
             if not short:
                 text = f"{name} {text}"
-            lbl.setText(text)
-            lbl.setToolTip(
+            tip = (
                 f"{name} — {tr('interval reminder', getattr(self, '_current_lang', 'EN'))}\n"
                 + tr("Click to manage timers", getattr(self, "_current_lang", "EN")))
-            lbl.setStyleSheet(
-                "padding: 0 4px; font-weight: bold; color: #7fae7f;")
-            self._set_topbar_semantic("lbl_timer", True)
+            self._show_timer_label(text, tip, "#7fae7f")
             return
 
         nxt = next_due(getattr(self, "timers", []), topbar_only=True)
@@ -2805,7 +2935,6 @@ class FastPrompter(
         if not short:
             name = nxt.name if len(nxt.name) <= 14 else nxt.name[:13] + "…"
             text = f"{name} {text}"
-        lbl.setText(text)
         # A rolling window needs to say that it rolls: "in 12m" alone leaves
         # you guessing whether that is the reset or the one after it.
         from fastprompter.core.timers import describe
@@ -2814,73 +2943,37 @@ class FastPrompter(
             tip.append(nxt.description)
         tip.append(tr("Click to manage timers",
                       getattr(self, "_current_lang", "EN")))
-        lbl.setToolTip("\n".join(tip))
-        lbl.setStyleSheet(
-            f"padding: 0 4px; font-weight: bold; color: {nxt.display_color()};")
-        self._set_topbar_semantic("lbl_timer", True)
+        self._show_timer_label(text, "\n".join(tip), nxt.display_color())
 
     def _interval_top_bar_remaining(self, rule, now_dt):
         """Seconds until the next eligible occurrence of an interval rule, or
         None when the rule must not appear in the top bar (W2-005).
 
-        Uses the same clock/elapsed boundary contract as the scheduler
-        (`_check_interval_notifs`), so the countdown and the firing can never
-        disagree about the next boundary. Clock rules with minutes > 1440 fire
-        only at midnight (minute_of_day == 0), exactly as the scheduler does.
-        """
-        import datetime as _dt
-        import time as _time
+        CORE-006: the countdown and the scheduler now share ONE calculator
+        (``fastprompter.core.interval_schedule``). The old version inspected
+        only the nearest mathematical boundary and returned None when that
+        boundary fell outside the active window -- so a morning-only rule
+        disappeared from the top bar for the whole rest of the day even though
+        tomorrow morning was a perfectly valid occurrence. Elapsed rules also
+        ignored the active window entirely, advertising a moment the scheduler
+        would suppress.
 
+        None is returned only when the rule cannot appear at all (disabled,
+        not shown in the top bar, or no eligible occurrence inside the search
+        horizon).
+        """
         if not rule.get("enabled"):
             return None
         if not rule.get("show_in_top_bar"):
             return None
         try:
-            minutes = max(1, int(rule.get("minutes") or 60))
-        except (TypeError, ValueError):
+            return _interval_schedule.seconds_until_next(rule, now_dt)
+        except Exception:
+            from fastprompter.core.logging import logger
+
+            logger.debug("interval top-bar countdown failed for %s",
+                         rule.get("id", "<no-id>"), exc_info=True)
             return None
-        align_mode = str(rule.get("align_mode", "clock"))
-
-        if align_mode != "clock":
-            last = float(rule.get("last_fired") or 0.0)
-            if last <= 0.0:
-                return minutes * 60.0
-            return max(0.0, last + minutes * 60.0 - _time.time())
-
-        mod = now_dt.hour * 60 + now_dt.minute
-        minute_key = now_dt.strftime("%Y-%m-%d %H:%M")
-        if minutes <= 1440:
-            boundary_now = mod % minutes == 0
-        else:
-            boundary_now = mod == 0
-        if boundary_now and rule.get("last_fired_minute") != minute_key:
-            return 0.0
-        if minutes <= 1440:
-            nxt_mod = ((mod // minutes) + 1) * minutes
-            if nxt_mod >= 1440:
-                day = now_dt.date() + _dt.timedelta(days=1)
-                nxt_mod %= 1440
-            else:
-                day = now_dt.date()
-        else:
-            day = now_dt.date() + _dt.timedelta(days=1)
-            nxt_mod = 0
-        nxt = _dt.datetime.combine(day, _dt.time(nxt_mod // 60, nxt_mod % 60))
-        # active-hour gate: an occurrence outside the window is impossible, so
-        # it must not be advertised as a countdown.
-        if not rule.get("all_day", True):
-            try:
-                start_m = int(rule.get("start_minute", 0))
-                end_m = int(rule.get("end_minute", 1439))
-            except (TypeError, ValueError):
-                start_m, end_m = 0, 1439
-            if start_m <= end_m:
-                if not (start_m <= nxt_mod <= end_m):
-                    return None
-            else:
-                if not (nxt_mod >= start_m or nxt_mod <= end_m):
-                    return None
-        return max(0.0, (nxt - now_dt).total_seconds())
 
     def _interval_top_bar_candidate(self, now_dt):
         """First enabled show_in_top_bar interval rule with a valid next
@@ -3963,6 +4056,58 @@ class FastPrompter(
     def open_queue_master(self):
         pass
 
+    def open_conflict_review_dialog(self):
+        """In-window review of durable pending Silo conflicts (T-1499/T-1503).
+
+        The dialog receives an immutable snapshot per conflict and returns the
+        SAME snapshot it displayed. The mutable registry is never re-read to
+        manufacture ``expected_remote`` after the modal loop has returned.
+        """
+        from PyQt6.QtWidgets import QDialog
+
+        from fastprompter.ui.conflict_review_dialog import ConflictReviewDialog
+
+        snapshots = self._workspace_conflict_review_snapshots()
+        if not snapshots:
+            return False
+        self._increment_focus_lock()
+        dialog = None
+        outcome = None
+        try:
+            dialog = ConflictReviewDialog(self, snapshots)
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.snapshot:
+                outcome = (dialog.snapshot, dialog.choice, dialog.chosen_text)
+        finally:
+            if dialog is not None:
+                dialog.deleteLater()
+            QTimer.singleShot(300, weak_qt_callback(
+                self, lambda w: w._decrement_focus_lock()))
+        if outcome is None:
+            return False
+        snapshot, choice, chosen_text = outcome
+        # The dialog already required explicit confirmation for 'local'.
+        resolved = self._workspace_resolve_reviewed_conflict(
+            snapshot, choice, chosen_text)
+        if not resolved:
+            try:
+                setattr(self, "_last_conflict_review_stale", {
+                    "key": snapshot.key,
+                    "reviewed_remote_sha256": snapshot.remote_sha256,
+                    "reviewed_local_sha256": snapshot.local_sha256,
+                    "note": "the reviewed conflict is no longer current; "
+                            "review the current versions again",
+                })
+                lang = getattr(self, "_current_lang", "EN")
+                title = snapshot.title or snapshot.key
+                self._show_in_app_toast(
+                    tr("Sync conflict", lang),
+                    f"{tr('Silo', lang)}: {title} — "
+                    f"{snapshot.category} #{snapshot.slot}",
+                    status=tr("Unsaved changes", lang))
+            except (AttributeError, RuntimeError, TypeError):
+                pass
+        return resolved
+
     # ---- hashtags -----------------------------------------------------
     def open_hashtag_dialog(self, tag=None):
         from fastprompter.ui.hashtag_dialog import HashtagDialog
@@ -4112,6 +4257,84 @@ class FastPrompter(
         "start_minute", "end_minute", "sound", "volume",
         "show_notification", "show_in_top_bar",
     )
+
+    def voice_countdown_sources(self):
+        """The deadlines this window already knows (W2-002).
+
+        The voice-countdown controller calls this on its tick. It is the
+        producer side that the audit found missing entirely: ``VoiceController``
+        looked for ``host.voice_countdown_sources``, nothing in the application
+        defined it, so every tick collected empty collections and the feature
+        could never acquire a target.
+
+        Returns ``(timers, limits)`` in the shape the existing helpers expect
+        (``nearest_timer_due`` / ``nearest_ai_reset_due``). This READS state and
+        never polls a provider: the AI-limit snapshots are whatever the
+        already-running UsageLimitService last resolved.
+
+        Excluded here rather than downstream: completed, disabled and fired
+        timers, and timers whose due date is already behind us. A deadline the
+        user cancelled must stop being a countdown target the same tick.
+        """
+        timers: list[dict] = []
+        try:
+            now_epoch = __import__("datetime").datetime.now().timestamp()
+        except Exception:
+            now_epoch = 0.0
+        try:
+            for timer in list(self.timers or ()):
+                if not getattr(timer, "enabled", True):
+                    continue
+                if getattr(timer, "fired", False):
+                    continue
+                target = getattr(timer, "target", None)
+                due = getattr(target, "timestamp", None)
+                if not callable(due):
+                    continue
+                try:
+                    due_epoch = float(due())
+                except (TypeError, ValueError, OSError):
+                    continue
+                if due_epoch <= now_epoch:
+                    continue
+                timers.append({
+                    "id": str(getattr(timer, "id", "")),
+                    "due": due_epoch,
+                    "active": True,
+                })
+        except Exception:
+            from fastprompter.core.logging import logger as _logger
+            _logger.debug("voice countdown timer collection failed", exc_info=True)
+
+        limits: list[dict] = []
+        try:
+            # ``limit_service`` is the attribute the window actually creates;
+            # reading a differently named attribute would silently collect
+            # nothing, which is the exact failure this method exists to fix.
+            service = getattr(self, "limit_service", None)
+            snap = getattr(service, "state_copy", None) if service else None
+            snapshots = getattr(snap, "snapshots", None)
+            # An EMPTY mapping is the normal "no accounts configured" state, so
+            # it must not be replaced by a tuple: reset_candidates takes the
+            # mapping and calls .items() on it. Only a missing/odd value falls
+            # back, and it falls back to an empty DICT.
+            if not isinstance(snapshots, dict):
+                snapshots = {}
+            from fastprompter.core.usage_limits.model import reset_candidates
+
+            for candidate in reset_candidates(snapshots, set()):
+                reset_epoch = getattr(candidate, "resets_at_epoch", None)
+                if not reset_epoch:
+                    continue
+                limits.append({
+                    "key": str(getattr(candidate, "provider_id", "") or ""),
+                    "reset": float(reset_epoch),
+                    "enabled": True,
+                })
+        except Exception:
+            from fastprompter.core.logging import logger as _logger
+            _logger.debug("voice countdown limit collection failed", exc_info=True)
+        return timers, limits
 
     def _interval_notifs(self):
         """Return the AUTHORITATIVE stored interval-notif rule list.
@@ -4305,14 +4528,15 @@ class FastPrompter(
 
                 would_fire = False
                 if align_mode == "clock":
-                    # Fire on the clock crossing: the current minute-of-day is a
-                    # multiple of the interval. NOT gated on second==0, so a late
-                    # or missed 1Hz sample still catches the boundary on its next
-                    # tick (once) — last_fired_minute dedups by minute, so there
-                    # are no replay storms and no same-boundary duplicates. This
-                    # also makes arbitrary clock intervals (45m, 90m, ...) valid
-                    # instead of silently never firing.
-                    if minute_of_day % minutes == 0:
+                    # CORE-004: the boundary test is the canonical calculator,
+                    # not ``minute_of_day % minutes``. That expression measured
+                    # the interval inside one calendar day and reset at
+                    # midnight, so a 100-minute rule fired 40 minutes after its
+                    # 23:20 occurrence and a 48-hour rule became daily.
+                    # ``inclusive=True`` keeps the late-tick behaviour: a
+                    # sample landing anywhere in the boundary minute still
+                    # sees it, and last_fired_minute dedups the minute.
+                    if _interval_schedule.is_due_now(rule, now_dt):
                         if rule.get("last_fired_minute") != minute_key:
                             would_fire = True
                 else:
@@ -4609,11 +4833,62 @@ class FastPrompter(
                 pass
         jobs.clear()
 
+    def _align_appearance_strip(self):
+        """One compact strip, one row height, measured from live state (T-1505).
+
+        Two things used to make the same window width answer "one row" or
+        "two rows" depending on history:
+
+        * the leading captions ("Font:", "Theme:", "View:") were given a
+          fixed width from the font that existed when the strip was built,
+          so a font-size/family or language change left a stale (usually
+          wider) minimum that pushed the strip onto a second row;
+        * a QSpinBox's size hint counts its two arrow sub-controls and asks
+          3px more than the QComboBox beside it under the same theme, which
+          made every row 27px and left the number editor standing taller
+          than its neighbours.
+
+        Both are re-derived here on every fit from the live font/text, so a
+        theme, scale or language change cannot reintroduce either step.
+        """
+        clusters = getattr(self, "_appearance_items", None) or ()
+        # Re-derive the caption widths from the LIVE font and text first.
+        # They were fixed at construction; after a font-size/family or
+        # language change the old width is stale, and QWidgetItem::sizeHint
+        # expands to the widget's minimum hint — a stale-wide caption can
+        # therefore force the strip onto a second row at a width that fits.
+        for label in getattr(self, "_appearance_captions", ()):
+            if label is None or sip.isdeleted(label):
+                continue
+            want = label.fontMetrics().horizontalAdvance(label.text()) + 4
+            if label.minimumWidth() != want or label.maximumWidth() != want:
+                label.setFixedWidth(want)
+        authority = 0
+        for cluster in clusters:
+            lay = cluster.layout()
+            if lay is None:
+                continue
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if isinstance(w, QComboBox):
+                    authority = max(authority, w.sizeHint().height())
+        if authority <= 0:
+            return
+        for cluster in clusters:
+            lay = cluster.layout()
+            if lay is None:
+                continue
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if isinstance(w, QSpinBox) and w.maximumHeight() != authority:
+                    w.setMaximumHeight(authority)
+
     def _fit_settings_tabs(self, index=None, _deferred=False):
         """Size the settings tabs to the page actually on screen."""
         tabs = getattr(self, "settings_tabs", None)
         if tabs is None or sip.isdeleted(tabs):
             return
+        self._align_appearance_strip()
         if index is None:
             index = tabs.currentIndex()
         for i in range(tabs.count()):
@@ -6414,7 +6689,7 @@ class FastPrompter(
                 "target_dir": target_dir,
                 "silo_dir": silo_dir,
                 "category": category,
-                "app_version": getattr(self, "VERSION", "0.8.72"),
+                "app_version": self._bundle_app_version(),
                 "line_start": line_start,
                 "line_end": line_end,
             },
@@ -6722,7 +6997,6 @@ class FastPrompter(
         op.worker.moveToThread(op.thread)
         op.worker.dispatch.connect(op.worker._run)
         op.worker.progress.connect(op.bridge.on_tick)
-        op.worker.finished.connect(op.worker.deleteLater)
         op.worker.finished.connect(op.thread.quit)
         op.thread.finished.connect(op.thread.deleteLater)
         op.worker.finished.connect(
@@ -6784,8 +7058,19 @@ class FastPrompter(
             self._bundle_ops = registry
         try:
             op.dialog.close()
+            # The dialog is a top-level widget when the host is a harness
+            # rather than a QWidget. Close alone leaves it alive on the shared
+            # QApplication; a later processEvents() delivery of the worker's
+            # DeferredDelete can then reach a stale owner and fastfail (T-1521).
+            op.dialog.deleteLater()
         except RuntimeError:
             pass
+        thread = getattr(op, "thread", None)
+        if thread is not None and thread.isRunning():
+            thread.wait(2000)
+        worker = getattr(op, "worker", None)
+        if worker is not None:
+            worker.deleteLater()
 
         # T-1432 CORE-001: a completion for a profile that is no longer active
         # must not mutate the live profile's history, coverage, clipboard or
@@ -7866,28 +8151,153 @@ class FastPrompter(
         panel.open_for(folder, title=silo_slug(text))
 
     def _begin_batch_update(self):
-        """Suppress paints + snapshot overlay as backup."""
-        if not hasattr(self, "left_panel"): return
-        self.setUpdatesEnabled(False)
-        snap = self.left_panel.grab()
-        self._sidebar_snap = QLabel(self.left_panel)
-        self._sidebar_snap.setPixmap(snap)
-        self._sidebar_snap.setGeometry(self.left_panel.rect())
-        self._sidebar_snap.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._sidebar_snap.show()
-        self._sidebar_snap.raise_()
+        """Suppress paints with one owned snapshot, even when nested.
+
+        Reentrant calls increment a depth counter; only the outermost call
+        captures the sidebar and disables painting.  A failed capture rolls
+        the whole batch back so an exception cannot leave the window frozen.
+        """
+        if not hasattr(self, "left_panel"):
+            return
+        depth = getattr(self, "_batch_update_depth", 0)
+        if depth > 0:
+            self._batch_update_depth = depth + 1
+            return
+
+        self._batch_update_depth = 1
+        self._batch_updates_orig = self.updatesEnabled()
+        self._sidebar_snap = None
+        if not self._batch_updates_orig:
+            return
+        try:
+            self.setUpdatesEnabled(False)
+            snap = self.left_panel.grab()
+            overlay = QLabel(self.left_panel)
+            try:
+                overlay.setPixmap(snap)
+                overlay.setGeometry(self.left_panel.rect())
+                overlay.setAttribute(
+                    Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+                overlay.show()
+                overlay.raise_()
+            except Exception:
+                overlay.hide()
+                overlay.deleteLater()
+                raise
+            self._sidebar_snap = overlay
+        except Exception:
+            self._sidebar_snap = None
+            self._batch_update_depth = 0
+            self.setUpdatesEnabled(self._batch_updates_orig)
+            raise
 
     def _end_batch_update(self):
-        """Re-enable paints — naturally batched by Qt's backing store."""
-        if not hasattr(self, "left_panel"): return
-        if hasattr(self, "_sidebar_snap") and self._sidebar_snap is not None:
-            self._sidebar_snap.hide()
-            self._sidebar_snap.deleteLater()
-            self._sidebar_snap = None
-        self.setUpdatesEnabled(True)
+        """Close one batch level; only the outermost exit restores painting."""
+        if not hasattr(self, "left_panel"):
+            return
+        depth = getattr(self, "_batch_update_depth", 0)
+        if depth <= 0:
+            return
+        if depth > 1:
+            self._batch_update_depth = depth - 1
+            return
+
+        overlay = getattr(self, "_sidebar_snap", None)
+        self._sidebar_snap = None
+        self._batch_update_depth = 0
+        if overlay is not None:
+            try:
+                overlay.hide()
+            finally:
+                overlay.deleteLater()
+        self.setUpdatesEnabled(self._batch_updates_orig)
+
+    @contextlib.contextmanager
+    def _batch_update(self):
+        """Balanced batch scope; replaces hand-written begin/end pairs."""
+        self._begin_batch_update()
+        try:
+            yield
+        finally:
+            self._end_batch_update()
+
+    def _silo_pane_association(self, slot_idx):
+        """Pane numbers shown for a slot, including the legacy active pane.
+
+        One authority for full and incremental row refresh: the incremental
+        path used to omit this entirely, so typing removed the pane chips.
+        """
+        panes = []
+        ws = getattr(self, "silo_workspace", None)
+        if ws is not None and ws.enabled and ws.mode != "single":
+            cat = self.get_current_category()
+            for no, assignment in (getattr(self, "_workspace_assignments", None) or {}).items():
+                if (assignment.get("category") == cat
+                        and not assignment.get("is_archive")
+                        and assignment.get("slot") == slot_idx):
+                    panes.append(int(no))
+            if (not getattr(self, "active_is_archive", False)
+                    and slot_idx == getattr(self, "active_temp_slot", -1)):
+                panes.append(1)
+        return tuple(sorted(set(panes)))
+
+    def _build_silo_row_presentation(self, slot_idx, raw, display_idx, is_child,
+                                     is_active, active_color, inactive_color,
+                                     pane_marks=None, line_count=None):
+        """Canonical Silo sidebar row state shared by full and incremental refresh.
+
+        Both ``refresh_temp_presets`` and ``_update_active_silo_ui`` build the
+        hierarchy prefix, title text, pane chips, sync indicator, line count,
+        background tint, hash bolding and swatch accent here so fast typing
+        updates never drift from a full refresh.
+        """
+        raw = raw or ""
+        text = (raw[:100] if len(raw) > 100 else raw).replace("\n", " ").strip()
+        if text.startswith("#"):
+            text = text[1:].lstrip()
+
+        base_label = f"↳ {display_idx}" if is_child else str(display_idx)
+        label = f"{base_label}: {text}" if text else base_label
+
+        panes = tuple(sorted({int(p) for p in (pane_marks or ())}))
+        if panes:
+            label += " ⧉" + ",".join(str(p) for p in panes)
+        if self._silo_is_synced(slot_idx):
+            label += " 🔗"
+
+        if line_count is None:
+            line_count = raw.count("\n") + 1 if raw.strip() else 0
+        line_str = str(line_count) if line_count > 0 else ""
+
+        bg_color = active_color if is_active else inactive_color
+        if text and slot_idx in getattr(self, "silo_last_edited", {}):
+            bg_color = self._overlay_silo_bg(bg_color, self.silo_last_edited[slot_idx])
+
+        stripped_raw = raw.lstrip()
+        title_bold = (
+            self.data.get("bold_hash_titles", "True") == "True"
+            and stripped_raw.startswith("#")
+        )
+        color_box_on = self.data.get("silo_color_box", "True") == "True"
+        has_hash = stripped_raw.startswith("#") and color_box_on
+        silo_colors = self.data.get("silo_colors", {})
+        if not isinstance(silo_colors, dict):
+            silo_colors = {}
+        color_val = silo_colors.get(str(slot_idx), "")
+        color_hex = color_val if (has_hash or (color_val and color_box_on)) else ""
+
+        return {
+            "label": label,
+            "line_str": line_str,
+            "bg_color": bg_color,
+            "title_bold": title_bold,
+            "has_hash": has_hash,
+            "color_hex": color_hex,
+            "panes": panes,
+        }
 
     def _update_active_silo_ui(self, raw=None):
-        """Refresh the active silo button's label/style from ``raw`` text.
+        """Refresh the active silo row from the SAME state the full pass uses.
 
         PERF-001: callers that already own a current whole-document snapshot
         (``cache_current_text`` after its debounce fires) pass it in — the
@@ -7907,47 +8317,41 @@ class FastPrompter(
         if not btn:
             return
 
+        last = getattr(btn, "_last_state", None)
+        if not last or len(last) < 19:
+            return
+        font_family, scale = last[3], last[4]
+        is_child, fcount, has_children, is_collapsed = last[10:14]
+        is_pinned = last[16]
+
         if raw is None:
             raw = self.text_area.toPlainText()
-        text = (raw[:100] if len(raw) > 100 else raw).replace("\n", " ").strip()
-        if text.startswith("#"):
-            text = text[1:].lstrip()
 
-        last = getattr(btn, "_last_state", None)
-        if not last: return
-        (old_label, _, _, font_family, scale, _, _, _, _, _, is_child, fcount, has_children, is_collapsed, _, _, is_pinned, _, _) = last
-
-        import re
-        m = re.match(r'^(↳\s*[\d\.]+)(:\s*.*)?$', old_label)
-        if m:
-            prefix = m.group(1)
-            label = f"{prefix}: {text}" if text else prefix
-        else:
-            m = re.match(r'^([\d\.]+)(:\s*.*)?$', old_label)
-            if m:
-                prefix = m.group(1)
-                label = f"{prefix}: {text}" if text else prefix
-            else:
-                label = text
-
-        line_count = raw.count("\n") + 1 if raw.strip() else 0
-        line_str = str(line_count) if line_count > 0 else ""
+        cache = getattr(self, "_hierarchy_cache", None)
+        if cache is not None:
+            is_child = idx in cache[1]
+        label_of = cache[2] if cache else {}
+        display_idx = label_of.get(idx, str(idx + 1))
 
         theme_name = self.data.get("theme", "Default")
         from fastprompter.theme.themes import THEMES
         active_color = THEMES.get(theme_name, THEMES["Default"]).get("active_temp_color", "#444444")
-        bg_color = active_color
-        if text and idx in getattr(self, "silo_last_edited", {}):
-            bg_color = self._overlay_silo_bg(bg_color, self.silo_last_edited[idx])
 
-        title_bold = (self.data.get("bold_hash_titles", "True") == "True" and raw.lstrip().startswith("#"))
-        has_hash = (raw.lstrip().startswith("#") and self.data.get("silo_color_box", "True") == "True")
-        silo_colors = self.data.get("silo_colors", {})
-        if not isinstance(silo_colors, dict): silo_colors = {}
-        color_val = silo_colors.get(str(idx), "")
-        color_hex = color_val if (has_hash or (color_val and self.data.get("silo_color_box", "True") == "True")) else ""
-
-        btn.update_data(label, idx, bg_color, font_family, scale, line_str, True, title_bold, is_child, fcount, has_children, is_collapsed, has_hash, color_hex, is_pinned)
+        row = self._build_silo_row_presentation(
+            idx,
+            raw,
+            display_idx,
+            is_child,
+            is_active=True,
+            active_color=active_color,
+            inactive_color=active_color,
+            pane_marks=self._silo_pane_association(idx),
+        )
+        from fastprompter.ui.silo_workspace import PANE_COLORS
+        btn.update_data(row["label"], idx, row["bg_color"], font_family, scale, row["line_str"], True,
+                        row["title_bold"], is_child, fcount, has_children, is_collapsed,
+                        row["has_hash"], row["color_hex"], is_pinned,
+                        pane_association=row["panes"], pane_accent=PANE_COLORS)
 
     def mark_dirty(self, domain=None):
         self.state.mark_dirty(domain)
@@ -8113,6 +8517,9 @@ class FastPrompter(
         if hasattr(self, "silos_widget") and self.silos_widget.height() > 0:
             self._update_visible_silo_count()
             self.refresh_temp_presets()
+            # T-1466: layout restore waits for the first real refresh —
+            # assignments need the silo lists and identities loaded.
+            self._workspace_restore_from_settings()
         elif attempts > 0:
             # Layout not ready yet, try again
             QTimer.singleShot(50, weak_qt_callback(
@@ -8187,6 +8594,10 @@ class FastPrompter(
         return True
 
     def save_data_to_db(self, force=False, durable=False):
+        # T-1466: a save snapshots EVERY open document, not merely the
+        # focused editor — secondary panes own pending text too.
+        if hasattr(self, "silo_workspace"):
+            self._workspace_flush_all_panes()
         # PERF-003: acquire ONE authoritative whole-document snapshot and
         # thread the SAME string through silo-state fingerprinting and the
         # authoritative persistence — a fresh-edit save must not materialize
@@ -8746,7 +9157,7 @@ class FastPrompter(
 
     def _replace_typo_word(self, start, end, replacement):
         """Swap a flagged word for a suggestion (one undo step)."""
-        editor = self.text_area
+        editor = self._command_editor()
         cursor = editor.textCursor()
         cursor.setPosition(start)
         cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
@@ -10526,11 +10937,19 @@ class FastPrompter(
             # memory).
             presets = self._ensure_temp_presets()
             free_count = max(0, 100 - len(mapping))
+            # CORE-002 (audit/18): the bound has to be applied AFTER excluding
+            # paths that are already mapped, or it silently changes the
+            # question. With 99 of 100 slots used, the bound kept the
+            # lexicographically smallest single path -- always one of the 99
+            # mapped files -- so the only eligible new file was never
+            # discovered and discovery starved permanently. Exclusion first
+            # makes "the K smallest ELIGIBLE paths" mean what it says.
             files = ps.scan_folder(
                 root, self._sync_include(), self._sync_exclude(),
                 recursive=self._sync_recursive(),
                 max_bytes=self._sync_max_bytes(),
-                limit=free_count if free_count > 0 else 100)
+                limit=free_count if free_count > 0 else 100,
+                exclude_paths=set(mapping.values()))
             # W2-003: existing bindings are classified separately from new-file
             # discovery. `files` only contains CURRENTLY syncable entries — a
             # file that is temporarily over max_bytes, caught mid-write as
@@ -10794,7 +11213,7 @@ class FastPrompter(
         """
         mode = self.data.get("sync_mode", "Off")
         root = str(self.data.get("sync_path", "") or "").strip()
-        if mode not in ("Silo", "Hierarchy") or not root:
+        if mode not in ("Silo", "Hierarchy", "All") or not root:
             return None
         from fastprompter.utils.path_safety import (
             alloc_fs_names,
@@ -10802,37 +11221,70 @@ class FastPrompter(
             is_within,
         )
         presets = self.data.get("temp_presets", [])
-        if mode == "Silo":
-            slots = [self.active_temp_slot]
-        else:
-            slots = [i for i in range(len(presets)) if presets[i].strip()]
-        rels = self._sync_rel_paths()
+        cat = self.get_current_category() or ""
+        cat_comps = alloc_fs_names(self.data.get("cats_order", []) or [])
+        files = {}
+        current_dests = set()
         cache = getattr(self, "_sync_written", None)
         if cache is None:
             cache = self._sync_written = {}
-        cat = self.get_current_category() or ""
-        cat_comps = alloc_fs_names(self.data.get("cats_order", []) or [])
-        cat_comp = cat_comps.get(cat, cat)
-        files = {}
-        current_dests = set()
-        for i in slots:
-            if not (0 <= i < len(presets)):
-                continue
-            text = presets[i]
-            if mode == "Hierarchy" and not text.strip():
-                continue
-            rel = rels.get(i, self._sync_name_for(i, presets))
-            dest = os.path.join(root, cat_comp, rel + ".md")
-            # canonical containment, never a prefix check
-            if not is_within(root, dest):
-                from fastprompter.core.logging import logger
-                logger.warning("sync_to_disk rejected %r: outside the sync root",
-                               dest)
-                continue
-            current_dests.add(dest)
-            if not force and cache.get(dest) == text:
-                continue           # unchanged since the last mirror
-            files[dest] = text
+
+        if mode == "All":
+            # Explicit all-project scope: every visible project, one folder
+            # each, flat names inside a project (child nesting is a property of
+            # the current project only). Announced as such in the settings
+            # tooltip -- this app no longer advertises category scope as if it
+            # were the whole profile.
+            all_presets = self.data.get("temp_presets_all") or {}
+            for proj in (self.data.get("cats_order", []) or []):
+                if not proj:
+                    continue
+                proj_presets = all_presets.get(proj)
+                if proj_presets is None:
+                    if proj != cat:
+                        continue          # not loaded in memory: skip, never guess
+                    proj_presets = presets
+                proj_comp = cat_comps.get(proj, proj)
+                for i, text in enumerate(proj_presets):
+                    if not isinstance(text, str) or not text.strip():
+                        continue
+                    rel = self._sync_name_for(i, proj_presets)
+                    dest = os.path.join(root, proj_comp, rel + ".md")
+                    if not is_within(root, dest):
+                        from fastprompter.core.logging import logger
+                        logger.warning(
+                            "sync_to_disk rejected %r: outside the sync root",
+                            dest)
+                        continue
+                    current_dests.add(dest)
+                    if not force and cache.get(dest) == text:
+                        continue
+                    files[dest] = text
+        else:
+            if mode == "Silo":
+                slots = [self.active_temp_slot]
+            else:
+                slots = [i for i in range(len(presets)) if presets[i].strip()]
+            rels = self._sync_rel_paths()
+            cat_comp = cat_comps.get(cat, cat)
+            for i in slots:
+                if not (0 <= i < len(presets)):
+                    continue
+                text = presets[i]
+                if mode == "Hierarchy" and not text.strip():
+                    continue
+                rel = rels.get(i, self._sync_name_for(i, presets))
+                dest = os.path.join(root, cat_comp, rel + ".md")
+                # canonical containment, never a prefix check
+                if not is_within(root, dest):
+                    from fastprompter.core.logging import logger
+                    logger.warning(
+                        "sync_to_disk rejected %r: outside the sync root", dest)
+                    continue
+                current_dests.add(dest)
+                if not force and cache.get(dest) == text:
+                    continue           # unchanged since the last mirror
+                files[dest] = text
         if not files:
             if not current_dests or set(cache.keys()) == current_dests:
                 return None
@@ -10904,6 +11356,11 @@ class FastPrompter(
         snap["owner"] = self._sync_owner
         _sync_register_snapshot(snap)
         self._sync_pending = snap
+        status = getattr(self, "_sync_status", None)
+        if status is None:
+            status = self._sync_status = {"state": "idle", "at": 0.0,
+                                          "detail": "", "last_ok": 0.0}
+        status.update(state="pending", at=time.time())
         self._sync_timer.start()
 
     def _sync_dispatch_snapshot(self, snap):
@@ -10997,8 +11454,7 @@ class FastPrompter(
             if cache is None:
                 cache = self._sync_written = {}
             for dest in written:
-                cache[dest] = snapshot["files"].get(dest, "")
-            # PERF-009/PERF-001: prune the written-cache to the COMPLETE
+                cache[dest] = snapshot["files"].get(dest, "")            # PERF-009/PERF-001: prune the written-cache to the COMPLETE
             # current destination set, not the delta. Historical
             # destinations (renamed silos, changed hierarchy) no longer
             # addressable must not keep full text in RAM; the one-way disk
@@ -11017,6 +11473,20 @@ class FastPrompter(
             for dest, err in errors:
                 from fastprompter.core.logging import logger
                 logger.warning("sync_to_disk failed for %s: %s", dest, err)
+            # Truthful operator-facing status (handoff §11). Only a result that
+            # still belongs to the current generation may claim success; a
+            # stale completion is reported as neither ok nor failed.
+            status = getattr(self, "_sync_status", None)
+            if status is None:
+                status = self._sync_status = {"state": "idle", "at": 0.0,
+                                              "detail": "", "last_ok": 0.0}
+            if errors:
+                status.update(
+                    state="failed", at=time.time(),
+                    detail="; ".join(f"{d}: {e}" for d, e in errors[:3]))
+            else:
+                status.update(state="ok", at=time.time(), detail="",
+                              last_ok=time.time())
         owns_inflight = (
             gen == self._sync_inflight_gen
             and snapshot.get("profile") == self._sync_inflight_profile
@@ -11201,7 +11671,7 @@ class FastPrompter(
 
         for cat in self.visible_categories():
             self.cat_combo.addItem(cat, cat)
-        self.cat_combo.currentIndexChanged.connect(self.on_tab_changed)
+        self.cat_combo.currentIndexChanged.connect(self._on_cat_index_changed)
 
         self.cat_combo.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cat_combo.customContextMenuRequested.connect(self.show_cat_context_menu)
@@ -11950,6 +12420,14 @@ class FastPrompter(
         ])
 
         self._appearance_items = [cluster_font, cluster_theme, cluster_view, cluster_system]
+        # The leading captions carry a fixed width derived from the font that
+        # existed when they were built. Everything that changes that font
+        # later (theme, font size, language) leaves the width stale, and a
+        # QWidgetItem's size hint is expanded to the widget's MINIMUM hint —
+        # so a stale-wide caption inflates its cluster's minimum and can push
+        # the whole strip onto a second row in a window that has room for
+        # one. _align_appearance_strip re-derives these from the live font.
+        self._appearance_captions = (_lbl_font, _lbl_theme, _lbl_view)
 
         self.settings_tabs = QTabWidget()
         self.settings_tabs.setDocumentMode(True)
@@ -12010,7 +12488,10 @@ class FastPrompter(
         _t_sb_0 = time.perf_counter()
         # self.main_layout.addWidget(self.left_panel)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.setChildrenCollapsible(True)
+        # T-1469 F4: an ordinary drag must NEVER collapse the sidebar to
+        # zero. Collapse is an explicit command (toggle_sidebar_visibility),
+        # driven by a separately persisted `sidebar_collapsed` flag.
+        self.splitter.setChildrenCollapsible(False)
         self.main_layout.addWidget(self.splitter, 1)   # takes all spare height
         self.splitter.setOpaqueResize(True)
         try:
@@ -12276,6 +12757,19 @@ class FastPrompter(
 
         self.silo_docs = [None] * len(self.data.get("temp_presets", []))
         self.archive_docs = [None] * len(self.data.get("archive_temp_presets", []))
+        # T-1466 Duo/Quadro workspace: pane 2..4 assignments and private
+        # documents. Never pane 1 — that IS the legacy editor above.
+        self._workspace_assignments = {}
+        self._workspace_pane_docs = {}
+        # T-1485: view-local presentation documents. The authoritative Silo
+        # text lives in silo_docs/archive_docs/cache; each pane gets its own
+        # QTextDocument so its layout width is independent. A bounded revision
+        # per Silo orders synchronization and refuses stale writes.
+        self._workspace_view_docs = {}
+        self._workspace_view_auth_docs = {}
+        self._workspace_view_pane_keys = {}
+        self._workspace_silo_revisions = {}
+        self._workspace_syncing_views = False
         # Category-scoped document cache.  A project switch must not throw
         # away every QTextDocument and make the next A -> B -> A navigation a
         # cold load again.  Keep a small bounded set so this cannot become a
@@ -12327,7 +12821,23 @@ class FastPrompter(
         # not only when the silo is switched
         self.text_area.textChanged.connect(self._schedule_silo_type_recheck)
 
-        self.center_layout.addWidget(self.silo_view, 1)
+        # T-1466 Duo/Quadro: the pane splitter tree lives INSIDE the central
+        # editor host — the outer application splitter (sidebar / center /
+        # files dock) and its saved geometry are untouched. Pane 1 adopts
+        # the existing silo_view stack unchanged; every legacy editor
+        # feature keeps operating on the very same widgets.
+        from fastprompter.ui.silo_workspace import SiloWorkspace
+        self.silo_workspace = SiloWorkspace(self)
+        self.silo_workspace.adopt_pane1(self.silo_view)
+        self.silo_workspace.mount(self.center_layout, stretch=1)
+        self.silo_workspace.layoutDirty.connect(self._workspace_store_layout)
+        self.silo_workspace.modeChanged.connect(self._workspace_on_mode_changed)
+        self.silo_workspace.paneCloseRequested.connect(self._workspace_close_pane)
+        # Shift+1..4 over a Silo row assigns it to that pane; installed
+        # on the application so it survives sidebar rebuilds.
+        from fastprompter.ui.silo_workspace import WorkspacePaneKeyFilter
+        self._workspace_key_filter = WorkspacePaneKeyFilter(self)
+        QApplication.instance().installEventFilter(self._workspace_key_filter)
 
 
         # Use custom EdgeResizer instead of QSizeGrip
@@ -12340,7 +12850,8 @@ class FastPrompter(
         # toggle was flipped by hand.
         self.apply_custom_cursors()
 
-        safe_idx = max(0, min(self.data.get("last_tab_idx", 0), self.cat_combo.count() - 1))
+        safe_idx = max(0, min(coerce_int_setting(
+            self.data.get("last_tab_idx", 0)), self.cat_combo.count() - 1))
         if self.cat_combo.count() > 0:
             self.cat_combo.setCurrentIndex(safe_idx)
 
@@ -12539,7 +13050,8 @@ class FastPrompter(
         self._sync_on_profile_change()
         self.data = self.state.data
         visible = self.visible_categories()
-        idx = min(self.data.get("last_tab_idx", 0), max(0, len(visible) - 1))
+        idx = min(coerce_int_setting(self.data.get("last_tab_idx", 0)),
+                  max(0, len(visible) - 1))
         cat = visible[idx] if visible else "Text"
         # the new profile's data came straight from JSON, so int-keyed maps
         # arrive stringified — normalise before anything indexes them
@@ -12756,6 +13268,9 @@ class FastPrompter(
             ("cb_files_dock", "file_panel_docked", "False"),
             ("cb_toolbar_bottom", "toolbar_position", "top"),
             ("cb_fast_zones", "fancyzones_fast", "False"),
+            ("cb_workspace", "workspace_enabled", "True"),
+            ("cb_workspace_expand", "workspace_auto_expand", "True"),
+            ("cb_workspace_duo_v", "workspace_duo_vertical", "False"),
             ("cb_silo_remember_scroll", "silo_remember_scroll", "True"),
             ("cb_portable_backup", "portable_backup_enabled", "True"),
             ("cb_wrap", "word_wrap", "True"),
@@ -12809,6 +13324,11 @@ class FastPrompter(
                     w.setChecked(value)
                 finally:
                     w.blockSignals(False)
+                # A settings import refreshes the model with blocked signals,
+                # so the checkbox callback never fires. Apply Workspace state
+                # immediately — no undocumented restart (FPB6 T-1468).
+                if key == "workspace_enabled":
+                    self._workspace_apply_enabled(value)
 
         # Combos/spins whose value save_data_to_db() reads or applies live.
         if hasattr(self, "font_spin") and not sip.isdeleted(self.font_spin):
@@ -12851,6 +13371,25 @@ class FastPrompter(
                 self.cb_theme.setCurrentIndex(idx)
                 self.cb_theme.blockSignals(False)
 
+        # Sync configuration is widget-backed AND persisted, so it must be
+        # re-stamped like every other persisted setting. It previously was not,
+        # which meant saving profile B wrote profile A's sync mode and sync
+        # folder into B (and into B's mirror) — the operator's report that
+        # "synchronization configuration does not persist".
+        combo = getattr(self, "combo_sync_mode", None)
+        if combo is not None and not sip.isdeleted(combo):
+            idx = combo.findData(data.get("sync_mode", "Off"))
+            combo.blockSignals(True)
+            try:
+                combo.setCurrentIndex(idx if idx >= 0 else 0)
+            finally:
+                combo.blockSignals(False)
+        btn = getattr(self, "btn_sync_path", None)
+        if btn is not None and not sip.isdeleted(btn):
+            btn.setToolTip(
+                str(data.get("sync_path", "") or "")
+                or tr("No folder chosen", getattr(self, "_current_lang", "EN")))
+
         # Live runtime effects, applied from the NEW values. Handlers are
         # idempotent (they re-write the same data value) — exactly what a
         # user toggle would do, but programmatic.
@@ -12879,14 +13418,15 @@ class FastPrompter(
             self.change_preview_mode(self.preview_combo.currentIndex())
 
     def insert_timestamp_at_end(self):
-        cursor = self.text_area.textCursor()
+        editor = self._command_editor()
+        cursor = editor.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         prefix = " " if cursor.block().text().strip() else ""
         cursor.insertText(f"{prefix}{ts}")
-        self.text_area.setTextCursor(cursor)
-        self.text_area.ensureCursorVisible()
-        self.text_area.setFocus()
+        editor.setTextCursor(cursor)
+        editor.ensureCursorVisible()
+        editor.setFocus()
         self.mark_dirty()
 
     def open_header_format_editor(self):
@@ -13046,16 +13586,19 @@ class FastPrompter(
             self.mark_dirty()
 
     def apply_header_timestamp(self):
-        """Ctrl+E: Apply user-defined header formatting and timestamp at end of current line."""
-        cursor = self.text_area.textCursor()
-        # keep_view replaces a narrower guard that only restored the scroll
-        # when the reflow landed on EXACTLY 0 — a reflow that merely moved the
-        # view a few hundred pixels was left alone, which is the other half of
-        # "the view jumps around when I format".
-        from fastprompter.ui.edit_guard import keep_view
+        """Ctrl+E: header formatting + timestamp in the ACTIVE pane.
 
-        with keep_view(self.text_area):
-            with edit_block(cursor, self.text_area):
+        T-1469: the previous version edited `self.text_area` no matter which
+        pane held the caret. Resolve the target through the shared command
+        router; pane 1 keeps the legacy editor and every other pane uses its
+        own view of the SAME owned document. This stays an in-app QShortcut —
+        never a Win32 global hotkey.
+        """
+        editor = self._command_editor()
+        cursor = editor.textCursor()
+        from fastprompter.ui.edit_guard import keep_view
+        with keep_view(editor):
+            with edit_block(cursor, editor):
                 self._apply_header_timestamp_locked(cursor)
 
     def _apply_header_timestamp_locked(self, cursor):
@@ -13557,9 +14100,96 @@ class FastPrompter(
             if hasattr(self._file_container, "set_language"):
                 self._file_container.set_language(lang)
 
+    def _sidebar_min_width(self):
+        """Minimum visible sidebar width, scaled with the UI scale (T-1469)."""
+        scale = self._ui_scale          # already finite and clamped (T-1578)
+        return max(120, int(round(120 * scale)))
+
     def on_splitter_moved(self, pos, index):
         is_right = getattr(self, "_sidebar_right", False)
-        self.data["splitter_sizes_right" if is_right else "splitter_sizes_left"] = self.splitter.sizes()
+        sizes = list(self.splitter.sizes())
+        sidebar_idx = self.splitter.indexOf(getattr(self, "left_panel", None))
+        # A zero sidebar size from a drag is NOT a user layout: it is the
+        # old accidental-collapse bug. Keep the last usable width instead.
+        minimum = self._sidebar_min_width()
+        if (getattr(self, "sidebar_visible", True)
+                and sidebar_idx >= 0 and sidebar_idx < len(sizes)
+                and 0 <= sizes[sidebar_idx] < minimum):
+            sizes[sidebar_idx] = minimum
+            self.splitter.setSizes(sizes)
+            sizes = list(self.splitter.sizes())
+        if getattr(self, "sidebar_visible", True):
+            self.set_setting(
+                "splitter_sizes_right" if is_right else "splitter_sizes_left",
+                sizes)
+            if sidebar_idx >= 0 and sidebar_idx < len(sizes) and sizes[sidebar_idx] > 0:
+                self.set_setting("sidebar_last_expanded_width", sizes[sidebar_idx])
+        self.mark_dirty("settings")
+
+    def _set_sidebar_collapsed(self, collapsed: bool):
+        """Explicit collapse/reopen; the boolean is the ONLY collapse state.
+
+        The ordinary `splitter_sizes_*` list keeps valid expanded geometry in
+        BOTH states, so a drag can never be mistaken for a user collapse and
+        reopening always restores the last usable width. `sidebar_collapsed`
+        is the explicit intent that survives a restart on either side.
+        """
+        collapsed = bool(collapsed)
+        is_right = getattr(self, "_sidebar_right", False)
+        key = "splitter_sizes_right" if is_right else "splitter_sizes_left"
+        idx = self.splitter.indexOf(getattr(self, "left_panel", None))
+        centre = self.splitter.indexOf(getattr(self, "center_panel", None))
+        sizes = list(self.splitter.sizes())
+        self.set_setting("sidebar_collapsed", "True" if collapsed else "False")
+        if idx < 0 or centre < 0 or idx >= len(sizes):
+            return
+        minimum = self._sidebar_min_width()
+        if collapsed:
+            if sizes[idx] >= minimum:
+                self.set_setting("sidebar_last_expanded_width", sizes[idx])
+            # Rebuild the saved expanded list for the next reopen: the
+            # currently visible sizes may themselves be a collapsed zero.
+            # Per-element coercion (T-1581): the structured codec validates
+            # only the list type, so a corrupt element must not abort the
+            # collapse in a Qt slot.
+            saved = []
+            for value in self.data.get(key) or []:
+                try:
+                    saved.append(int(value))
+                except (TypeError, ValueError):
+                    saved.append(0)
+            if len(saved) < len(sizes):
+                saved += [0] * (len(sizes) - len(saved))
+            saved = saved[:len(sizes)]
+            if saved[idx] < minimum:
+                try:
+                    saved[idx] = int(self.data.get("sidebar_last_expanded_width")
+                                     or self._saved_sidebar_size or minimum)
+                except (TypeError, ValueError):
+                    saved[idx] = minimum
+            self.set_setting(key, saved)
+            # A non-collapsible splitter clamps setSizes(0) to the widget's
+            # minimum. Hide the panel so it reports a real zero and Qt hands
+            # its space to the centre pane.
+            self.left_panel.setVisible(False)
+            sizes[centre] += sizes[idx]
+            sizes[idx] = 0
+            self.sidebar_visible = False
+        else:
+            try:
+                restored = int(self.data.get("sidebar_last_expanded_width", 0)
+                               or self._saved_sidebar_size
+                               or minimum)
+            except (TypeError, ValueError):
+                restored = minimum
+            restored = max(minimum, restored)
+            self.left_panel.setVisible(True)
+            sizes[centre] = max(0, sizes[centre] - restored)
+            sizes[idx] = restored
+            self.sidebar_visible = True
+            self.set_setting(key, list(sizes))
+        self.left_panel.setMinimumWidth(minimum)
+        self.splitter.setSizes(sizes)
         self.mark_dirty("settings")
 
     def open_drop_zones_settings(self):
@@ -13587,14 +14217,32 @@ class FastPrompter(
         if idx1 == idx2:
             return
         if not getattr(self, "editing_snippet", None):
+            active_is_archive = getattr(self, "active_is_archive", False)
             target = self.data[
                 "archive_temp_presets"
-                if getattr(self, "active_is_archive", False)
+                if active_is_archive
                 else "temp_presets"
             ]
             slot = getattr(self, "active_temp_slot", 0)
             if 0 <= slot < len(target):
-                target[slot] = self.text_area.toPlainText()
+                doc = self._active_doc()
+                text = self.text_area.toPlainText()
+                # A reorder/swap is not an authority for the text it flushes
+                # first. The same owner/accepted-revision gate every other save
+                # path uses must decide; otherwise a stale view overwrites
+                # newer accepted content merely because the user moved a row.
+                allowed = self._document_owner_matches(
+                    slot, active_is_archive, doc=doc)
+                if allowed and callable(getattr(
+                        self, "_workspace_primary_write_allowed", None)):
+                    allowed = self._workspace_primary_write_allowed(
+                        self.get_current_category(), active_is_archive, slot,
+                        doc, text)
+                if allowed:
+                    target[slot] = text
+                else:
+                    self._refuse_unowned_flush(
+                        slot, active_is_archive, doc, text)
         if not self._durable_undo_or_refuse("Swap temp slots"):
             return
         temps = self.data["archive_temp_presets"] if is_archive else self.data["temp_presets"]
@@ -14122,14 +14770,32 @@ class FastPrompter(
         if from_idx == to_idx:
             return
         if not getattr(self, "editing_snippet", None):
+            active_is_archive = getattr(self, "active_is_archive", False)
             target = self.data[
                 "archive_temp_presets"
-                if getattr(self, "active_is_archive", False)
+                if active_is_archive
                 else "temp_presets"
             ]
             slot = getattr(self, "active_temp_slot", 0)
             if 0 <= slot < len(target):
-                target[slot] = self.text_area.toPlainText()
+                doc = self._active_doc()
+                text = self.text_area.toPlainText()
+                # A reorder/swap is not an authority for the text it flushes
+                # first. The same owner/accepted-revision gate every other save
+                # path uses must decide; otherwise a stale view overwrites
+                # newer accepted content merely because the user moved a row.
+                allowed = self._document_owner_matches(
+                    slot, active_is_archive, doc=doc)
+                if allowed and callable(getattr(
+                        self, "_workspace_primary_write_allowed", None)):
+                    allowed = self._workspace_primary_write_allowed(
+                        self.get_current_category(), active_is_archive, slot,
+                        doc, text)
+                if allowed:
+                    target[slot] = text
+                else:
+                    self._refuse_unowned_flush(
+                        slot, active_is_archive, doc, text)
         temps = self.data["archive_temp_presets"] if is_archive else self.data["temp_presets"]
         docs = self.archive_docs if is_archive else self.silo_docs
         if not (0 <= from_idx < len(temps)):
@@ -14495,14 +15161,32 @@ class FastPrompter(
 
     def swap_cross_temp_slots(self, source_idx, target_idx, source_is_archive, target_is_archive):
         if not getattr(self, "editing_snippet", None):
+            active_is_archive = getattr(self, "active_is_archive", False)
             target = self.data[
                 "archive_temp_presets"
-                if getattr(self, "active_is_archive", False)
+                if active_is_archive
                 else "temp_presets"
             ]
             slot = getattr(self, "active_temp_slot", 0)
             if 0 <= slot < len(target):
-                target[slot] = self.text_area.toPlainText()
+                doc = self._active_doc()
+                text = self.text_area.toPlainText()
+                # A reorder/swap is not an authority for the text it flushes
+                # first. The same owner/accepted-revision gate every other save
+                # path uses must decide; otherwise a stale view overwrites
+                # newer accepted content merely because the user moved a row.
+                allowed = self._document_owner_matches(
+                    slot, active_is_archive, doc=doc)
+                if allowed and callable(getattr(
+                        self, "_workspace_primary_write_allowed", None)):
+                    allowed = self._workspace_primary_write_allowed(
+                        self.get_current_category(), active_is_archive, slot,
+                        doc, text)
+                if allowed:
+                    target[slot] = text
+                else:
+                    self._refuse_unowned_flush(
+                        slot, active_is_archive, doc, text)
         if not self._durable_undo_or_refuse("Swap cross temp slots"):
             return
         source_arr = (
@@ -14806,6 +15490,127 @@ class FastPrompter(
             QTextEdit.LineWrapMode.WidgetWidth if wrap else QTextEdit.LineWrapMode.NoWrap
         )
 
+    def _schedule_editor_reflow(self):
+        """Coalesce resize-driven reflow into one deferred layout rebuild."""
+        if getattr(self, "_initializing_ui", True):
+            return
+        width = getattr(self, "text_area", None)
+        width = width.width() if width is not None else 0
+        if getattr(self, "_pending_reflow_width", None) == width:
+            return
+        editor = getattr(self, "text_area", None)
+        if editor is None or sip.isdeleted(editor):
+            return
+        doc = editor.document()
+        pins = getattr(doc, "_fastprompter_workspace_pins", None) if doc else None
+        if pins and len(pins) > 1:
+            return
+        width = editor.width()
+        if getattr(self, "_pending_reflow_width", None) == width:
+            return
+        self._pending_reflow_width = width
+        generation = getattr(self, "_switch_generation", 0)
+
+        def _run(win):
+            if getattr(win, "_pending_reflow_width", None) == width:
+                win._pending_reflow_width = None
+                current = getattr(win, "text_area", None)
+                if (current is not None and not sip.isdeleted(current)
+                        and win._reflow_is_current(doc, generation)):
+                    win._reflow_document_for_editor(doc, current)
+
+        QTimer.singleShot(0, weak_qt_callback(self, _run))
+
+    def _reflow_is_current(self, doc, generation):
+        """Refuse stale deferred work after a later Silo switch."""
+        editor = getattr(self, "text_area", None)
+        return (getattr(self, "_switch_generation", 0) == generation
+                and editor is not None
+                and not sip.isdeleted(editor)
+                and editor.document() is doc
+                and getattr(self, "active_temp_slot", -1)
+                == getattr(self, "_reflow_origin_slot", -2))
+
+    def _reflow_document_for_editor(self, doc=None, editor=None, width=None):
+        """Rebuild a QTextDocument's visual line layout at an editor's width.
+
+        A document can be populated while no view has its final viewport, and
+        changing the editor's font afterwards does not invalidate the cached
+        QTextLayout. The text then renders at a stale, narrower width even
+        though ``doc.textWidth()`` already reports the current viewport.
+        Attaching the same document to a temporary QTextEdit of the exact
+        target size forces Qt to rebuild every block layout. This changes no
+        content, revision, cursor or undo state; the temporary view is detached
+        and deleted immediately.
+        """
+        if getattr(self, "_initializing_ui", True):
+            return
+        if os.environ.get("FASTPROMPTER_T1471_REFLOW", "1") != "1":
+            return
+        if editor is None:
+            editor = getattr(self, "text_area", None)
+        if editor is None or sip.isdeleted(editor):
+            return
+        if doc is None:
+            doc = editor.document()
+        if doc is None or sip.isdeleted(doc):
+            return
+        # T-1485: a document physically attached to another editor has no
+        # single correct layout width; rebuilding it here would leave that
+        # other view stale. Detect by actual attachment, not by pin bookkeeping
+        # (pane 1 is not registered as a pin). View-local presentation copies
+        # are not attached elsewhere, so each pane may reflow its own layout.
+        ws = getattr(self, "silo_workspace", None)
+        if ws is not None:
+            primary = getattr(self, "text_area", None)
+            others = [primary] if primary is not None else []
+            for pane in (getattr(ws, "panes", None) or {}).values():
+                if pane is not None and not sip.isdeleted(pane):
+                    candidate = getattr(pane, "editor", None)
+                    if candidate is not None and not sip.isdeleted(candidate):
+                        others.append(candidate)
+            for widget in others:
+                if widget is editor:
+                    continue
+                if not sip.isdeleted(widget) and widget.document() is doc:
+                    return
+        if width is None:
+            width = editor.width()
+        if width <= 0:
+            return
+        # T-1472: layout metrics must come from the persisted configured font,
+        # never from a widget that may still carry a stale one. Reflow rebuilds
+        # text layout; it must not change any font state.
+        canonical = self.configured_font()
+        try:
+            editor.setFont(canonical)
+            doc.setDefaultFont(canonical)
+        except (RuntimeError, AttributeError):
+            pass
+        # T-1491: rebuilding QTextLayout is pure layout work. Setting the
+        # document's target width and asking its layout for a size forces every
+        # block to relayout synchronously, without a temporary QWidget and
+        # without QApplication.processEvents(). Pumping events here let queued
+        # Silo clicks and timers reenter the half-swapped document transaction.
+        viewport = getattr(editor, "viewport", None)
+        target_width = (float(viewport().width()) if callable(viewport)
+                        else float(width))
+        if target_width <= 0:
+            return
+        try:
+            doc.setTextWidth(target_width)
+            layout = doc.documentLayout()
+            if layout is not None:
+                layout.documentSize()
+            block = doc.begin()
+            while block.isValid():
+                block_layout = block.layout()
+                if block_layout is not None:
+                    block_layout.lineCount()
+                block = block.next()
+        except (RuntimeError, AttributeError):
+            pass
+
     def open_help_dialog(self):
         """Open the comprehensive help window (hotkeys, gestures, features)."""
         self.play_tick_sound()
@@ -14839,6 +15644,14 @@ class FastPrompter(
     _SNAPSHOT_META = ("_seq", "_doc_id", "_text_steps")
 
     def _active_doc(self):
+        """The legacy editor's document (the OWNED, authoritative one).
+
+        This is intentionally the pane-1 document: `commit_current_text`,
+        owner stamps and T-1227 flush decisions key off `active_temp_slot`
+        and MUST read the same document. A secondary pane's document is a
+        VIEW of the same owner; command routing resolves it separately via
+        `_workspace_active_editor()` in `_smart_undo`/`_smart_redo`.
+        """
         area = getattr(self, "text_area", None)
         if area is None:
             return None
@@ -14847,10 +15660,31 @@ class FastPrompter(
         except RuntimeError:          # C++ side already gone (shutdown)
             return None
 
+    def _command_doc(self):
+        """The document the current document-scoped command edits.
+
+        Resolves through the same fail-closed editor as the actual undo and
+        redo commands. An invalid secondary target returns None rather than
+        silently falling back to pane 1's document, which would let history
+        decisions read a different Silo than the one being acted on.
+        """
+        resolver = getattr(self, "_workspace_routed_editor", None)
+        area = resolver() if resolver is not None else None
+        if area is None:
+            return None
+        try:
+            return area.document()
+        except RuntimeError:
+            return None
+
     def _text_undo_steps(self):
-        """How many undo steps the OPEN document has — the ordering key that
-        tells a data action apart from the typing that followed it."""
-        doc = self._active_doc()
+        """Undo steps of the document the actual undo command will target.
+
+        Must use the same resolver as `_command_doc`; using `_active_doc`
+        here made undo-ordering decisions read pane 1 while the undo acted
+        on a secondary pane.
+        """
+        doc = self._command_doc()
         try:
             return doc.availableUndoSteps() if doc is not None else 0
         except (RuntimeError, AttributeError):
@@ -15155,75 +15989,165 @@ class FastPrompter(
             return not doc.isUndoAvailable()
         return self._text_undo_steps() <= top.get("_text_steps", 0)
 
-    def _active_interaction_history(self):
-        doc = self._active_doc()
+    def _active_interaction_history(self, doc=_UNSET):
+        """History for the EXPLICIT command document, never pane 1 by default.
+
+        An omitted document keeps the legacy pane-1 behaviour for global
+        bookkeeping call sites. An explicitly supplied ``None`` is an invalid
+        command target and resolves to NO history (P0-A).
+        """
+        if doc is _UNSET:
+            doc = self._active_doc()
         if doc is None or sip.isdeleted(doc):
             return None
         return get_document_interaction_history(doc)
 
-    def _validate_interaction_record(self, record, doc):
+    def _pane_for_editor(self, editor):
+        """Stable pane number for an editor, or None when it is not a view."""
+        ws = getattr(self, "silo_workspace", None)
+        for pane_no in range(1, (ws.pane_capacity() if ws is not None else 1) + 1):
+            if self._workspace_editor_for_pane(pane_no) is editor:
+                return pane_no
+        return None
+
+    def _bump_interaction_view_generation(self, pane_no=None):
+        """Invalidate interaction records for a retargeted/lifecycled view."""
+        versions = getattr(self, "_interaction_view_generations", None)
+        if versions is None:
+            versions = self._interaction_view_generations = {}
+        if pane_no is None:
+            for key in list(versions):
+                versions[key] = versions[key] + 1
+        else:
+            for key in list(versions):
+                if key[0] == int(pane_no):
+                    versions[key] = versions[key] + 1
+
+    def _interaction_view_context(self, editor, doc):
+        """Explicit ownership for a selection interaction (document + view).
+
+        A record is only replayable if the same editor still shows the same
+        document in the same pane, under the same Silo/profile assignment and
+        view lifecycle generation. A secondary QTextEdit without a usable
+        assignment fails closed: no cursor restoration is possible there.
+        """
+        if editor is None or doc is None or sip.isdeleted(editor) or sip.isdeleted(doc):
+            return None
+        if getattr(editor, "document", lambda: None)() is not doc:
+            return None
+        pane_no = self._pane_for_editor(editor)
+        if pane_no is None:
+            return None
+        assignment = (getattr(self, "_workspace_assignments", None) or {}).get(pane_no)
+        if pane_no != 1 and not assignment:
+            return None
+        st = getattr(self, "state", None)
+        profile_id = int(getattr(st, "profile_id", 1) or 1)
+        versions = getattr(self, "_interaction_view_generations", None)
+        if versions is None:
+            versions = self._interaction_view_generations = {}
+        key = (pane_no, id(editor))
+        if key not in versions:
+            versions[key] = 1
+        return InteractionViewContext(
+            pane=int(pane_no),
+            editor_id=id(editor),
+            document_id=id(doc),
+            silo_id=str(assignment.get("silo_id", "")) if assignment else "",
+            profile_id=profile_id,
+            view_generation=versions[key],
+        )
+
+    def _interaction_context_for(self, doc):
+        """Context for the command editor bound to ``doc`` (fail closed)."""
+        editor = self._workspace_routed_editor()
+        if editor is None or doc is None:
+            return None
+        try:
+            if editor.document() is not doc:
+                return None
+        except RuntimeError:
+            return None
+        return self._interaction_view_context(editor, doc)
+
+    def _validate_interaction_record(self, record, doc, context=None):
         if record is None or doc is None or sip.isdeleted(doc):
             return False
         if record.doc_id != id(doc):
             return False
         if record.doc_generation != getattr(doc, "_fastprompter_generation", 0):
             return False
-        cur_steps = self._text_undo_steps()
+        if context is not None and not view_matches(record, context):
+            return False
+        try:
+            cur_steps = doc.availableUndoSteps()
+        except (RuntimeError, AttributeError):
+            return False
         if cur_steps <= record.text_undo_steps:
             text_len = max(0, doc.characterCount() - 1)
             if record.text_length != text_len:
                 return False
         return True
 
-    def _prune_stale_interaction_undo(self, history, doc):
+    def _peek_valid_interaction_undo(self, history, doc, context=None):
+        """Peek the newest VALID undo record without mutating the stack.
+
+        A rejected or failed operation must leave both stacks exactly as they
+        were (TX03/TX09). Stale entries are never silently consumed here; a
+        caller that genuinely wants to discard them does so explicitly.
+        """
         if history is None or doc is None or sip.isdeleted(doc):
             return None
-        while history.undo_stack:
-            top = history.peek_undo()
-            if self._validate_interaction_record(top, doc):
-                return top
-            history.pop_undo()
-        return None
+        top = history.peek_undo()
+        return top if self._validate_interaction_record(top, doc, context) else None
 
-    def _prune_stale_interaction_redo(self, history, doc):
+    def _peek_valid_interaction_redo(self, history, doc, context=None):
+        """Peek the newest VALID redo record without mutating the stack."""
         if history is None or doc is None or sip.isdeleted(doc):
             return None
-        while history.redo_stack:
-            top = history.peek_redo()
-            if self._validate_interaction_record(top, doc):
-                return top
-            history.pop_redo()
-        return None
+        top = history.peek_redo()
+        return top if self._validate_interaction_record(top, doc, context) else None
 
-    def _undo_interaction(self):
-        doc = self._active_doc()
-        history = self._active_interaction_history()
-        if history is None or doc is None or sip.isdeleted(doc):
+    def _undo_interaction(self, doc=_UNSET):
+        """Transactional interaction undo: commit history only on success."""
+        doc = self._active_doc() if doc is _UNSET else doc
+        context = self._interaction_context_for(doc)
+        history = self._active_interaction_history(doc)
+        if history is None or context is None:
             return False
-        record = self._prune_stale_interaction_undo(history, doc)
+        record = self._peek_valid_interaction_undo(history, doc, context)
         if record is None:
+            return False
+        area = getattr(self, "_workspace_routed_editor", lambda: None)()
+        if area is None:
+            return False
+        # apply_cursor_state validates positions before touching the view, so
+        # a False result leaves the editor as it was. History moves ONLY after
+        # the state restoration succeeds (P0-C).
+        if not apply_cursor_state(area, record.before):
             return False
         history.pop_undo()
         history.push_redo(record)
-        area = getattr(self, "text_area", None)
-        if area is not None and hasattr(area, "_apply_cursor_state"):
-            return area._apply_cursor_state(record.before)
-        return False
+        return True
 
-    def _redo_interaction(self):
-        doc = self._active_doc()
-        history = self._active_interaction_history()
-        if history is None or doc is None or sip.isdeleted(doc):
+    def _redo_interaction(self, doc=_UNSET):
+        """Transactional interaction redo: commit history only on success."""
+        doc = self._active_doc() if doc is _UNSET else doc
+        context = self._interaction_context_for(doc)
+        history = self._active_interaction_history(doc)
+        if history is None or context is None:
             return False
-        record = self._prune_stale_interaction_redo(history, doc)
+        record = self._peek_valid_interaction_redo(history, doc, context)
         if record is None:
+            return False
+        area = getattr(self, "_workspace_routed_editor", lambda: None)()
+        if area is None:
+            return False
+        if not apply_cursor_state(area, record.after):
             return False
         history.pop_redo()
         history.push(record)
-        area = getattr(self, "text_area", None)
-        if area is not None and hasattr(area, "_apply_cursor_state"):
-            return area._apply_cursor_state(record.after)
-        return False
+        return True
 
     def _flush_pending_table_edit(self):
         """Commit the active table pane's parked cell edit NOW (T-1462 Stage 8).
@@ -15265,9 +16189,10 @@ class FastPrompter(
         try:
             self._flush_pending_table_edit()
             kinds = self._undo_kinds()
-            doc = self._active_doc()
-            history = self._active_interaction_history()
-            inter_top = self._prune_stale_interaction_undo(history, doc)
+            doc = self._command_doc()
+            history = self._active_interaction_history(doc)
+            context = self._interaction_context_for(doc)
+            inter_top = self._peek_valid_interaction_undo(history, doc, context)
             cur_text_steps = self._text_undo_steps()
             has_text_undo = doc is not None and doc.isUndoAvailable()
 
@@ -15288,7 +16213,7 @@ class FastPrompter(
                         inter_is_newest = True
 
             if inter_is_newest:
-                if self._undo_interaction():
+                if self._undo_interaction(doc):
                     kinds.append("interaction")
                     self.play_sound("undo")
                     return
@@ -15299,11 +16224,18 @@ class FastPrompter(
                     return
 
             if has_text_undo:
-                self.text_area.undo()
-                self.text_area.invalidate_word_count()
+                # FPB6 T-1468: a secondary pane's undo stack is its own;
+                # routing to the legacy text_area silently undid pane 1.
+                editor = self._workspace_routed_editor()
+                if editor is None:
+                    return
+                editor.undo()
+                invalidate = getattr(editor, "invalidate_word_count", None)
+                if invalidate is not None:
+                    invalidate()
                 self.play_sound("undo")
                 kinds.append("text")
-            elif inter_top is not None and self._undo_interaction():
+            elif inter_top is not None and self._undo_interaction(doc):
                 kinds.append("interaction")
                 self.play_sound("undo")
             elif self.undo_action():
@@ -15361,32 +16293,49 @@ class FastPrompter(
         self._increment_focus_lock()
         try:
             kinds = self._undo_kinds()
-            kind = kinds.pop() if kinds else None
-            doc = self._active_doc()
+            kind = kinds[-1] if kinds else None  # peek; commit only on success
+
+            def commit():
+                if kinds and kinds[-1] == kind:
+                    kinds.pop()
+
+            def redo_text(target_doc):
+                editor = self._workspace_routed_editor()
+                if editor is None:
+                    return False
+                editor.redo()
+                invalidate = getattr(editor, "invalidate_word_count", None)
+                if invalidate is not None:
+                    invalidate()
+                self.play_sound("redo")
+                return True
+
+            doc = self._command_doc()
             if kind == "interaction":
-                if self._redo_interaction():
+                if self._redo_interaction(doc):
+                    commit()
                     self.play_sound("redo")
                     return
                 self.statusBar().showMessage(tr("Nothing to redo", getattr(self, "_current_lang", "EN")), 2000)
                 return
             if kind == "text":
+                # A text marker owns ONLY the validated text document's redo.
+                # Falling through to global data-redo would mutate an unrelated
+                # Silo and consume a history entry of the wrong domain.
                 if doc is not None and doc.isRedoAvailable():
-                    self.text_area.redo()
-                    self.text_area.invalidate_word_count()
-                    self.play_sound("redo")
-                    return
-                if self.redo_action():
-                    return
-                self.statusBar().showMessage(tr("Nothing to redo", getattr(self, "_current_lang", "EN")), 2000)
+                    if redo_text(doc):
+                        commit()
                 return
             if kind == "data":
                 if self.redo_action():
+                    commit()
                     return
                 self.statusBar().showMessage(tr("Nothing to redo", getattr(self, "_current_lang", "EN")), 2000)
                 return
             if kind == "ptext":
                 # T-1227 §14: replay the persistent-history recovery step.
                 if self._persistent_text_step(forward=True):
+                    commit()
                     self.play_sound("redo")
                     return
                 self.statusBar().showMessage(tr("Nothing to redo", getattr(self, "_current_lang", "EN")), 2000)
@@ -15396,11 +16345,10 @@ class FastPrompter(
             if self.redo_action():
                 return
             if doc is not None and doc.isRedoAvailable():
-                self.text_area.redo()
-                self.text_area.invalidate_word_count()
-                self.play_sound("redo")
+                if redo_text(doc):
+                    commit()
                 return
-            if self._redo_interaction():
+            if self._redo_interaction(doc):
                 self.play_sound("redo")
                 return
             if self._persistent_text_step(forward=True):
@@ -16306,7 +17254,6 @@ class FastPrompter(
 
     def _write_undo_file(self, undo_path, job):
         """Publish one snapshot atomically; record failure per job (P1-3)."""
-        import json
         import os
         import threading
         try:
@@ -16323,10 +17270,29 @@ class FastPrompter(
                 except OSError:
                     pass
             with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump({"undo": undo_data, "redo": redo_data}, f)
-            try:
-                os.replace(tmp_path, undo_path)
-            except OSError as exc:
+                _undo_json_dump({"undo": undo_data, "redo": redo_data}, f)
+            replace_error = None
+            for _attempt in range(4):
+                try:
+                    os.replace(tmp_path, undo_path)
+                except OSError as exc:
+                    replace_error = exc
+                    # A reader (another process, an indexer or a test) can hold
+                    # the destination open for a moment. Retrying the SAME
+                    # atomic replace is safe: either it lands or the previous
+                    # file stays untouched. After the bounded retries the
+                    # failure is still recorded and logged.
+                    transient = (getattr(exc, "winerror", None) in (5, 32, 33)
+                                 or getattr(exc, "errno", None) in (13, 16))
+                    if transient and _attempt < 3:
+                        time.sleep(0.02 * (_attempt + 1))
+                        continue
+                    break
+                else:
+                    replace_error = None
+                    break
+            if replace_error is not None:
+                exc = replace_error
                 # The previous final undo file stays untouched; the temp is
                 # removed so no stray file can be mistaken for published
                 # state. The failure is recorded and logged — a silent `pass`
@@ -16684,6 +17650,15 @@ class FastPrompter(
                 # exactly that list calling styleSheet()/unpolish/polish, and
                 # touching a destroyed object there is an access violation,
                 # not an exception: the process dies with no traceback.
+                #
+                # hide() FIRST is what keeps this a retirement instead of a
+                # promotion: ``setParent(None)`` on a VISIBLE child makes it a
+                # top-level window, and the queued show it already had is then
+                # delivered to the new top level, so the removed buttons float
+                # over the app as stray "1 2 3" windows until they are
+                # destroyed. A hidden widget unparents into a hidden window and
+                # nothing is ever painted on the desktop.
+                w.hide()
                 w.setParent(None)
                 w.deleteLater()
         self._cat_num_buttons = []
@@ -17195,6 +18170,60 @@ class FastPrompter(
             payload["document_owner_stamp"], payload["text_length"],
             digest[:12], payload.get("artifact", "UNAVAILABLE"))
 
+    def _workspace_adopt_primary_identity(self, doc, coords, identity):
+        """Refresh a primary document's identity after a stable-id change.
+
+        Creating or moving a child Silo can replace the silo_id while the
+        authoritative pane-1 document keeps the same owner coords. That
+        document is the owner, not a stale receiver: refresh its identity
+        only when the OWNER STAMP and the active editor both still match the
+        target Silo. Secondary views never reach this path.
+        """
+        if doc is None or sip.isdeleted(doc):
+            return False
+        if self._workspace_coords_for_doc(doc) != coords:
+            return False
+        primary = getattr(self, "text_area", None)
+        if primary is None or sip.isdeleted(primary):
+            return False
+        try:
+            if primary.document() is not doc:
+                return False
+            if (int(getattr(self, "active_temp_slot", -1)) != int(coords[2])
+                    or bool(getattr(self, "active_is_archive", False))
+                    != bool(coords[1])
+                    or str(self.get_current_category()) != str(coords[0])):
+                return False
+            doc._fastprompter_view_identity = identity
+        except (RuntimeError, AttributeError):
+            return False
+        return True
+
+    def _workspace_primary_write_allowed(
+            self, category, is_archive, slot, doc, text):
+        """One stale-content gate for every authoritative pane-1 write.
+
+        A view that never received a newer accepted edit keeps its original
+        base revision and remains a legitimate author. Once another view has
+        advanced the stable Silo revision, however, that unchanged old view is
+        stale evidence and must not replace the newer accepted text.
+        """
+        if doc is None or sip.isdeleted(doc):
+            return False
+        identity = self._workspace_identity_key((category, is_archive, slot))
+        stamped_identity = getattr(doc, "_fastprompter_view_identity", None)
+        if stamped_identity is not None and stamped_identity != identity:
+            if not self._workspace_adopt_primary_identity(
+                    doc, (category, is_archive, slot), identity):
+                return False
+        base_rev = int(getattr(doc, "_fastprompter_view_revision", 0) or 0)
+        accepted_rev = self._workspace_view_revision((category, is_archive, slot))
+        if base_rev < accepted_rev:
+            self._workspace_release_stale_flush(
+                1, doc, text, base_rev, accepted_rev)
+            return False
+        return True
+
     def _flush_live_editor(self, current_text):
         """Copy the live editor text into its owning store.
 
@@ -17237,6 +18266,21 @@ class FastPrompter(
             # slot already holds the authoritative text. Scroll-only and
             # settings-only saves stop here.
             return
+        # T-1487 P0-C: ONE authoritative validation boundary. The primary
+        # save path must reject stale local content just as the secondary
+        # pane flush does, regardless of which UI route called it.
+        identity = self._workspace_identity_key((
+            cat, is_arc, slot)) if (cat := self.get_current_category()) else None
+        if identity is not None:
+            allowed = getattr(self, "_workspace_primary_write_allowed", None)
+            if callable(allowed) and not allowed(
+                    cat, is_arc, slot, doc, current_text):
+                return
+        # T-1487: prime the accepted-state cache from the OLD store text
+        # BEFORE writing. Otherwise the later sync boundary would lazily
+        # initialize from the NEW text and mistake a real edit for a no-op.
+        if identity is not None:
+            self._workspace_accepted_state((cat, is_arc, slot))
         old_text = target[slot]
         target[slot] = current_text
         self._remember_active_document_text(current_text)
@@ -17277,6 +18321,2530 @@ class FastPrompter(
                                                False)))
             return
         self._flush_live_editor(current_text)
+        sync = getattr(self, "_workspace_sync_view_docs", None)
+        if callable(sync):
+            sync(1, getattr(self, "text_area", None))
+        if getattr(self, "editing_snippet", None):
+            return
+
+    # ------------------------------------------------------------------
+    # T-1466 — Duo/Quadro multi-pane workspace (window half)
+    #
+    # ui/silo_workspace.py owns the splitter tree and the pane views;
+    # this section is the window's half: document allocation, the guarded
+    # per-pane flush, assignment routing and persistence. The T-1227 /
+    # T-1465 invariant carries over unchanged: a pane flush writes only
+    # into the Silo whose current stable silo_id still matches the
+    # assignment AND whose document still carries the matching owner
+    # stamp; anything else fails closed into a recovery artifact with
+    # the pane detached. A focus or layout change can never rewrite the
+    # storage owner of an unrelated pane's document.
+    # ------------------------------------------------------------------
+
+    def _silo_button_cache_key(self, btn):
+        """Render cache key for a Silo row, including workspace association.
+
+        T-1469: a pane-assignment change must invalidate exactly that row's
+        cached rendering without rebuilding the whole sidebar.
+        """
+        if btn is None:
+            return None
+        return (
+            getattr(btn, "global_idx", -1),
+            getattr(btn, "full_name", ""),
+            tuple(getattr(btn, "pane_association", ()) or ()),
+            getattr(btn, "pane_accent", None),
+        )
+
+    def _workspace_store_layout(self):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return
+        try:
+            self.data["workspace_layout_v1"] = ws.payload()
+        except Exception:
+            return
+        # settings JSON key: mark the settings generation, not _db_dirty,
+        # so a splitter drag does not flip the whole-save heuristic
+        self.mark_dirty("settings")
+
+    def _workspace_presets(self):
+        """Named layout presets: built-ins + this profile's saved ones.
+
+        Only layouts (Silo references, ratios, modes) are stored — never
+        Silo text. Persisted under the existing profile-scoped `data`.
+        """
+        from fastprompter.ui.silo_workspace import (
+            BUILTIN_PRESETS,
+            WORKSPACE_PRESETS_KEY,
+            normalize_layout,
+        )
+        out = {name: normalize_layout(payload)
+               for name, payload in BUILTIN_PRESETS.items()}
+        custom = self.data.get(WORKSPACE_PRESETS_KEY)
+        if isinstance(custom, dict):
+            for name, payload in custom.items():
+                if isinstance(name, str) and name and name not in out:
+                    out[name] = normalize_layout(payload)
+        return out
+
+    def _workspace_save_preset(self, name):
+        from fastprompter.ui.silo_workspace import (
+            WORKSPACE_PRESETS_KEY,
+            layout_to_jsonable,
+        )
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not isinstance(name, str) or not name.strip():
+            return False
+        name = name.strip()
+        presets = self.data.get(WORKSPACE_PRESETS_KEY)
+        if not isinstance(presets, dict):
+            presets = {}
+            self.data[WORKSPACE_PRESETS_KEY] = presets
+        layouts = ws.payload()
+        presets[name] = layout_to_jsonable({
+            "mode": layouts.get("mode"),
+            "active_pane": layouts.get("active_pane"),
+            "assignments": layouts.get("assignments"),
+            "ratios": layouts.get("ratios"),
+            "pane_modes": layouts.get("pane_modes"),
+            "vertical_duo_default": layouts.get("vertical_duo_default"),
+        })
+        self.mark_dirty("settings")
+        return True
+
+    def _workspace_apply_preset(self, name):
+        preset = self._workspace_presets().get(name)
+        if preset is None:
+            return False
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return False
+        ws.set_ratios_from_settings(preset.get("ratios") or {})
+        if ws.enabled:
+            ws.set_mode(preset.get("mode", "single"))
+        for key, mode in (preset.get("pane_modes") or {}).items():
+            try:
+                pane_no = int(key)
+            except (TypeError, ValueError):
+                continue
+            pane = ws.pane(pane_no)
+            if pane is not None and 2 <= pane_no <= 4:
+                pane.set_mode(mode)
+        # Re-resolve assignments through stable identity, never by position.
+        self._workspace_restore_assignments(preset.get("assignments") or {})
+        if preset.get("active_pane"):
+            ws.set_active_pane(int(preset["active_pane"]))
+        self._workspace_store_layout()
+        return True
+
+    def _workspace_rename_preset(self, old, new):
+        from fastprompter.ui.silo_workspace import (
+            BUILTIN_PRESETS,
+            WORKSPACE_PRESETS_KEY,
+        )
+        presets = self.data.get(WORKSPACE_PRESETS_KEY)
+        if (not isinstance(presets, dict) or old not in presets
+                or old in BUILTIN_PRESETS or not isinstance(new, str)):
+            return False
+        name = new.strip()
+        # T-1470: refuse collisions and no-op renames. The old code overwrote
+        # a DIFFERENT saved preset when the new name already existed, silently
+        # destroying the other layout. A rename to itself is a no-op, not a
+        # destructive rewrite.
+        if (not name or name in BUILTIN_PRESETS or name in presets
+                or name == old):
+            return False
+        presets[name] = presets.pop(old)
+        self.mark_dirty("settings")
+        return True
+
+    def _workspace_delete_preset(self, name):
+        from fastprompter.ui.silo_workspace import (
+            BUILTIN_PRESETS,
+            WORKSPACE_PRESETS_KEY,
+        )
+        presets = self.data.get(WORKSPACE_PRESETS_KEY)
+        if (not isinstance(presets, dict) or name not in presets
+                or name in BUILTIN_PRESETS):
+            return False
+        presets.pop(name)
+        self.mark_dirty("settings")
+        return True
+
+    def _apply_imported_settings(self, data):
+        """Apply a settings import to LIVE state without resetting documents.
+
+        The T-1466 review found that importing settings updated the
+        Workspace checkbox model (blocked signals) but never called
+        `_workspace_apply_enabled()` — the imported state only took effect
+        after a restart. Mirror the checkbox change into the controller now.
+        """
+        if not isinstance(data, dict):
+            return False
+        self.data = data
+        enabled = data.get("workspace_enabled", "True") == "True"
+        self._workspace_apply_enabled(enabled)
+        return True
+
+    def _workspace_assignment_payload(self):
+        out = {}
+        for pane_no, assignment in (getattr(self, "_workspace_assignments", None)
+                                    or {}).items():
+            out[str(pane_no)] = dict(assignment)
+        return out
+
+    def _workspace_silo_texts(self, is_archive):
+        key = "archive_temp_presets_all" if is_archive else "temp_presets_all"
+        all_map = self.data.get(key)
+        return all_map if isinstance(all_map, dict) else {}
+
+    def _workspace_silo_type(self, category, slot):
+        """A pane is a TEXT view: Kanban/Table Silos are represented
+        explicitly instead of being silently converted to text."""
+        all_map = self.data.get("silo_type_all")
+        if not isinstance(all_map, dict):
+            return "text"
+        per_cat = all_map.get(category)
+        if not isinstance(per_cat, dict):
+            return "text"
+        stype = per_cat.get(str(int(slot)))
+        return stype if stype in ("kanban", "table") else "text"
+
+    def _workspace_document_for(self, category, is_archive, slot, pane_no):
+        """Allocate the authoritative QTextDocument for a pane target.
+
+        Sharing rules (pane 1 IS the legacy editor):
+        - the pane and pane 1 showing the same Silo receive the SAME
+          document object, so text edits synchronize live;
+        - documents already materialized for a category (live lists or
+          the category cache) are reused and pinned so cache eviction
+          can never delete a document a visible pane still shows;
+        - otherwise a private document is created from the stored text
+          and registered in the workspace document registry (and, when
+          that category is warm in the cache, in its cached list so a
+          later switch to the category reuses it instead of
+          materializing a second diverging copy).
+        """
+        docs = (self.archive_docs if is_archive else self.silo_docs)
+        texts_all = self._workspace_silo_texts(is_archive)
+        texts = texts_all.get(category)
+        if not isinstance(texts, list) or not (0 <= int(slot) < len(texts)):
+            return None, None
+
+        doc = None
+        if category == self.get_current_category():
+            while len(docs) <= int(slot):
+                docs.append(None)
+            doc = docs[int(slot)]
+            if doc is None or sip.isdeleted(doc):
+                from PyQt6.QtGui import QTextDocument
+                doc = QTextDocument()
+                doc.setDefaultFont(self.text_area.font())
+                docs[int(slot)] = doc
+            self._ensure_document_text(doc, texts[int(slot)])
+        else:
+            cache = getattr(self, "_category_document_cache", {}) or {}
+            cached = cache.get(category)
+            arc_idx = 1 if is_archive else 0
+            cat_docs = None
+            if isinstance(cached, tuple) and len(cached) == 2:
+                cat_docs = cached[arc_idx]
+                if isinstance(cat_docs, list) and int(slot) < len(cat_docs):
+                    maybe = cat_docs[int(slot)]
+                    if maybe is not None and not sip.isdeleted(maybe):
+                        doc = maybe
+            if doc is None:
+                key = (category, bool(is_archive), int(slot))
+                doc = self._workspace_pane_docs.get(key)
+                if doc is None or sip.isdeleted(doc):
+                    from PyQt6.QtGui import QTextDocument
+                    doc = QTextDocument()
+                    doc.setDefaultFont(self.text_area.font())
+                    self._workspace_pane_docs[key] = doc
+                self._ensure_document_text(doc, texts[int(slot)])
+                if isinstance(cat_docs, list):
+                    while len(cat_docs) <= int(slot):
+                        cat_docs.append(None)
+                    cat_docs[int(slot)] = doc
+        try:
+            pins = getattr(doc, "_fastprompter_workspace_pins", None)
+            if pins is None:
+                pins = set()
+            pins.add(int(pane_no))
+            doc._fastprompter_workspace_pins = pins
+        except (RuntimeError, AttributeError):
+            pass
+        # Owner-stamp the document for this target so a later flush
+        # verifies identity instead of trusting a slot number.
+        try:
+            doc._fastprompter_owner = (category, bool(is_archive), int(slot))
+        except (RuntimeError, AttributeError):
+            pass
+        return doc, texts[int(slot)]
+
+    def _workspace_release_stale_flush(self, pane_no, doc, text, base_rev,
+                                       accepted_rev):
+        """T-1486 P0-B: preserve rejected stale user text for recovery."""
+        import hashlib as _hashlib
+        digest = _hashlib.sha256(
+            text.encode("utf-8", "surrogatepass")).hexdigest()
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        payload = {
+            "reason": "WORKSPACE_PANE_STALE_VIEW_REVISION",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "db_path": getattr(getattr(self, "state", None), "db_path", None),
+            "profile_id": profile,
+            "pane": int(pane_no),
+            "base_view_revision": int(base_rev),
+            "accepted_view_revision": int(accepted_rev),
+            "text_length": len(text),
+            "text_sha256": digest,
+        }
+        artifact = None
+        try:
+            db_path = getattr(getattr(self, "state", None), "db_path", None)
+            if db_path:
+                base = os.path.join(os.path.dirname(db_path), "recovery")
+                os.makedirs(base, exist_ok=True)
+                artifact = self._publish_owner_mismatch_artifact(
+                    base, digest, payload, text)
+        except Exception:
+            from fastprompter.core.logging import logger as _lg
+            _lg.exception("T-1486 stale-view recovery artifact FAILED")
+        try:
+            setattr(self, "_last_stale_flush_recovery", {
+                "pane": int(pane_no), "digest": digest, "artifact": artifact,
+                "base_revision": int(base_rev),
+                "accepted_revision": int(accepted_rev),
+                "text": text,
+            })
+        except (AttributeError, RuntimeError):
+            pass
+        record = {
+            "pane": int(pane_no), "digest": digest, "artifact": artifact,
+            "base_revision": int(base_rev),
+            "accepted_revision": int(accepted_rev), "text": text,
+        }
+        from fastprompter.core.logging import logger as _lg
+        _lg.critical(
+            "T-1486 WORKSPACE_PANE_STALE_VIEW_REVISION: pane=%s base=%s "
+            "accepted=%s len=%s sha=%s artifact=%s; text NOT written",
+            pane_no, base_rev, accepted_rev, len(text), digest, artifact)
+        return record
+
+    def _workspace_deliver_accepted_view(self, doc, identity, text, rev):
+        """Refresh an UNCHANGED stale view from accepted state.
+
+        This is presentation delivery, not acceptance: no revision is bumped,
+        no accepted text is changed and no source view is promoted. The native
+        undo history is reset because this text did not originate in the view.
+        """
+        if doc is None or sip.isdeleted(doc):
+            return False
+        try:
+            if doc.toPlainText() == text:
+                changed = False
+            else:
+                blocker = QSignalBlocker(doc)
+                was_undo = doc.isUndoRedoEnabled()
+                try:
+                    doc.setUndoRedoEnabled(False)
+                    doc.setPlainText(text)
+                finally:
+                    doc.setUndoRedoEnabled(was_undo)
+                    del blocker
+                changed = True
+            doc._fastprompter_generation = getattr(
+                doc, "_fastprompter_generation", 0) + 1
+            doc._fastprompter_flushed_rev = doc.revision()
+            doc._fastprompter_view_revision = int(rev)
+            doc._fastprompter_view_identity = identity
+            doc._fastprompter_base_text = text
+            doc._fastprompter_loaded_text_token = text
+        except (RuntimeError, AttributeError):
+            return False
+        return changed
+
+    def _workspace_stamp_resolved_view(self, target, identity, rev, text):
+        """Make one presentation document consistent with accepted state."""
+        if target is None or sip.isdeleted(target):
+            return
+        try:
+            target._fastprompter_generation = getattr(
+                target, "_fastprompter_generation", 0) + 1
+            target._fastprompter_flushed_rev = target.revision()
+            target._fastprompter_view_revision = int(rev)
+            target._fastprompter_view_identity = identity
+            target._fastprompter_base_text = text
+            target._fastprompter_loaded_text_token = text
+            if isinstance(
+                    getattr(target, "_fastprompter_pending_remote", None), dict):
+                delattr(target, "_fastprompter_pending_remote")
+            if isinstance(
+                    getattr(target, "_fastprompter_ime_conflict", None), dict):
+                delattr(target, "_fastprompter_ime_conflict")
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _workspace_reconcile_resolved_views(self, coords, identity, text, rev,
+                                            prior_text, reviewed_local_text):
+        """Deliver ONE explicit resolution to EVERY live view of the Silo.
+
+        This is view reconciliation after authority has already changed, not
+        acceptance. Receivers:
+
+        * already show ``text`` -> metadata only; undo history untouched;
+        * are composing -> deferred, never overwritten;
+        * hold an independent local edit/conflict -> preserved as evidence;
+        * are clean (accepted base, or the exact reviewed local snapshot) ->
+          replaced without recursive ``textChanged``, cursor and scroll kept.
+
+        A receiver is never matched by slot alone: stable identity and the
+        document owner stamp must agree.
+        """
+        pending = []
+        deferred = []
+        preserved = []
+        unchanged = []
+        ws = getattr(self, "silo_workspace", None)
+        for pane_no, editor in self._workspace_all_silo_views():
+            pane = (ws.pane(pane_no)
+                    if ws is not None and pane_no != 1 else None)
+            try:
+                target = editor.document()
+            except (RuntimeError, AttributeError):
+                continue
+            if target is None or sip.isdeleted(target):
+                continue
+            if self._workspace_coords_for_doc(target) != coords:
+                continue
+            target_identity = getattr(
+                target, "_fastprompter_view_identity", None)
+            if target_identity is not None and target_identity != identity:
+                continue
+            try:
+                current = target.toPlainText()
+            except RuntimeError:
+                continue
+            conflict = getattr(target, "_fastprompter_ime_conflict", None)
+            conflict_local = (str(conflict.get("local_text", ""))
+                              if isinstance(conflict, dict) else None)
+            composing = (pane is not None and not sip.isdeleted(pane)
+                         and bool(getattr(pane, "_composition_active", False)))
+            if current == text:
+                self._workspace_stamp_resolved_view(
+                    target, identity, rev, text)
+                unchanged.append(int(pane_no))
+                continue
+            if composing:
+                self._workspace_defer_remote(target, pane, coords, rev, text)
+                deferred.append(int(pane_no))
+                continue
+            base_text = getattr(target, "_fastprompter_base_text", None)
+            clean_receiver = (
+                current == prior_text
+                or current == reviewed_local_text
+                or (isinstance(conflict_local, str)
+                    and conflict_local == reviewed_local_text)
+                or (isinstance(base_text, str) and current == base_text))
+            if not clean_receiver:
+                preserved.append(int(pane_no))
+                continue
+            cursor = editor.textCursor()
+            pending.append((
+                int(pane_no), editor, target, pane,
+                cursor.anchor(), cursor.position(),
+                editor.verticalScrollBar().value(),
+            ))
+        if pending:
+            self._workspace_syncing_views = True
+            try:
+                for (pane_no, editor, target, pane, anchor, position,
+                     scroll) in pending:
+                    blocker = QSignalBlocker(target)
+                    was_undo = target.isUndoRedoEnabled()
+                    try:
+                        target.setUndoRedoEnabled(False)
+                        target.setPlainText(text)
+                    finally:
+                        target.setUndoRedoEnabled(was_undo)
+                        del blocker
+                    self._workspace_stamp_resolved_view(
+                        target, identity, rev, text)
+                    restored = editor.textCursor()
+                    limit = max(0, target.characterCount() - 1)
+                    restored.setPosition(min(anchor, limit))
+                    restored.setPosition(
+                        min(position, limit), restored.MoveMode.KeepAnchor)
+                    editor.setTextCursor(restored)
+                    editor.verticalScrollBar().setValue(scroll)
+                    if pane is not None and not sip.isdeleted(pane):
+                        pane.debounce.stop()
+            finally:
+                self._workspace_syncing_views = False
+        return {
+            "updated": [entry[0] for entry in pending],
+            "deferred": deferred,
+            "preserved": preserved,
+            "unchanged": unchanged,
+        }
+
+    def _workspace_view_document_for(self, pane_no, category, is_archive,
+                                     slot, text, authoritative_rev):
+        """Allocate a view-local presentation document for one pane.
+
+        The Silo's authoritative document stays in silo_docs/archive_docs (or
+        the category cache). This copy exists only to give the pane its OWN
+        QTextDocumentLayout, so two differently sized panes can both wrap the
+        same Silo correctly at the same time.
+        """
+        from PyQt6.QtGui import QTextDocument
+
+        key = (int(pane_no), str(category), bool(is_archive), int(slot))
+        cache = getattr(self, "_workspace_view_docs", None)
+        if cache is None:
+            cache = self._workspace_view_docs = {}
+        doc = cache.get(key)
+        if doc is None or sip.isdeleted(doc):
+            doc = QTextDocument()
+            doc.setDefaultFont(self.text_area.font())
+            cache[key] = doc
+        try:
+            current = doc.toPlainText()
+        except RuntimeError:
+            current = None
+        if current != text:
+            blocker = QSignalBlocker(doc)
+            was_undo = doc.isUndoRedoEnabled()
+            try:
+                doc.setUndoRedoEnabled(False)
+                doc.setPlainText(text)
+            finally:
+                doc.setUndoRedoEnabled(was_undo)
+                del blocker
+        identity = self._workspace_identity_key(
+            (str(category), bool(is_archive), int(slot)))
+        try:
+            doc._fastprompter_owner = (str(category), bool(is_archive), int(slot))
+            doc._fastprompter_view_identity = identity
+            doc._fastprompter_generation = getattr(
+                doc, "_fastprompter_generation", 0) + 1
+            doc._fastprompter_flushed_rev = doc.revision()
+            doc._fastprompter_view_revision = int(authoritative_rev)
+            doc._fastprompter_base_text = text
+            doc._fastprompter_loaded_text_token = text
+        except (RuntimeError, AttributeError):
+            pass
+        while len(cache) > 12:
+            old_key, old_doc = cache.pop(next(iter(cache)))
+            try:
+                if old_doc is not None and not sip.isdeleted(old_doc):
+                    old_doc.deleteLater()
+            except RuntimeError:
+                pass
+        return doc
+
+    def _workspace_release_view_document(self, pane_no):
+        """Drop cached presentation copies belonging to one pane."""
+        cache = getattr(self, "_workspace_view_docs", None) or {}
+        for key, doc in list(cache.items()):
+            if key[0] != int(pane_no):
+                continue
+            cache.pop(key, None)
+            try:
+                if doc is not None and not sip.isdeleted(doc):
+                    doc.deleteLater()
+            except RuntimeError:
+                pass
+
+    def _workspace_release_all_view_documents(self):
+        cache = getattr(self, "_workspace_view_docs", None) or {}
+        for key in list(cache):
+            self._workspace_release_view_document(key[0])
+
+    def _workspace_identity_key(self, coords):
+        """Stable revision key for a Silo.
+
+        Slot/category coordinates are routing metadata: a reorder, move or
+        deletion can reuse them for a DIFFERENT Silo. The stable silo_id and
+        profile identity are the authoritative revision domain (T-1486 P0-C).
+        """
+        cat, is_arc, slot = coords
+        sid = ""
+        if not isinstance(slot, int):
+            # A non-integer third field is already a stable silo_id.
+            sid = str(slot)
+        else:
+            try:
+                sid = str(self.state.silo_id_for(
+                    cat, bool(is_arc), slot) or "")
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                sid = ""
+        if not sid or sid.startswith("pending::"):
+            key = (str(cat), bool(is_arc), int(slot))
+        else:
+            key = (str(cat), bool(is_arc), sid)
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        return (profile, key)
+
+    def _workspace_view_revision(self, coords):
+        key = self._workspace_identity_key(coords)
+        return int((getattr(self, "_workspace_silo_revisions", None) or {}).get(key, 0))
+
+    def _workspace_bump_view_revision(self, coords):
+        key = self._workspace_identity_key(coords)
+        revisions = getattr(self, "_workspace_silo_revisions", None)
+        if revisions is None:
+            revisions = self._workspace_silo_revisions = {}
+        next_rev = int(revisions.get(key, 0)) + 1
+        revisions[key] = next_rev
+        return next_rev
+
+    def _workspace_accepted_state(self, coords):
+        """Accepted content for one stable Silo identity.
+
+        Presentation delivery never decides whether content was accepted.
+        This state is the single in-memory record of the authoritative text
+        and its revision; every save path consults it before writing.
+        """
+        identity = self._workspace_identity_key(coords)
+        states = getattr(self, "_workspace_accepted_content", None)
+        if states is None:
+            states = self._workspace_accepted_content = {}
+        state = states.get(identity)
+        category, is_archive, slot = coords
+        if state is None:
+            texts = self._workspace_silo_texts(bool(is_archive)).get(category)
+            text = ""
+            if isinstance(texts, list) and 0 <= int(slot) < len(texts):
+                text = texts[int(slot)]
+            state = {
+                "revision": self._workspace_view_revision(coords),
+                "text": text,
+            }
+            states[identity] = state
+        current_rev = self._workspace_view_revision(coords)
+        if int(state.get("revision", 0)) != current_rev:
+            if state.get("text") is None:
+                texts = self._workspace_silo_texts(bool(is_archive)).get(category)
+                state["text"] = (texts[int(slot)] if isinstance(texts, list)
+                                 and 0 <= int(slot) < len(texts) else "")
+            state["revision"] = current_rev
+        return identity, state
+
+    def _workspace_accept_content(self, coords, text, source_doc=None):
+        """Accept a genuine source-content change, independent of receivers.
+
+        Returns (accepted_revision, changed). A pure presentation sync of
+        unchanged text never bumps the revision (T-1486 no-op guarantee).
+        """
+        identity, state = self._workspace_accepted_state(coords)
+        if state.get("text") == text:
+            rev = self._workspace_view_revision(coords)
+            state["revision"] = rev
+            if source_doc is not None:
+                try:
+                    source_doc._fastprompter_view_revision = rev
+                    source_doc._fastprompter_view_identity = identity
+                except (RuntimeError, AttributeError):
+                    pass
+            return rev, False
+        rev = self._workspace_bump_view_revision(coords)
+        state["revision"] = rev
+        state["text"] = text
+        if source_doc is not None:
+            try:
+                source_doc._fastprompter_view_revision = rev
+                source_doc._fastprompter_view_identity = identity
+                source_doc._fastprompter_loaded_text_token = text
+            except (RuntimeError, AttributeError):
+                pass
+        return rev, True
+
+    def _workspace_defer_remote(self, target, pane, coords, rev, text):
+        """Record a remote update that a composing receiver cannot apply.
+
+        The base text is captured once, at the first deferral, so local IME
+        output can later be compared against the exact text the user edited.
+        """
+        identity = self._workspace_identity_key(coords)
+        try:
+            pending = getattr(target, "_fastprompter_pending_remote", None)
+            if not isinstance(pending, dict) or pending.get("identity") != identity:
+                pending = {
+                    "identity": identity,
+                    "base_text": target.toPlainText(),
+                }
+            pending.update({
+                "revision": int(rev),
+                "text": text,
+                "generation": getattr(target, "_fastprompter_generation", 0),
+                "profile_id": int(getattr(getattr(self, "state", None),
+                                          "profile_id", 1) or 1),
+                "pane": int(getattr(pane, "pane_no", 0) or 0),
+            })
+            target._fastprompter_pending_remote = pending
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _workspace_coords_for_doc(self, doc):
+        """Resolve a document's owner stamp to (category, archive, slot)."""
+        try:
+            stamp = getattr(doc, "_fastprompter_owner", None)
+        except (RuntimeError, AttributeError):
+            return None
+        if (not isinstance(stamp, tuple) or len(stamp) != 3
+                or not isinstance(stamp[0], str)
+                or not isinstance(stamp[1], bool)
+                or not isinstance(stamp[2], int)):
+            return None
+        return (stamp[0], stamp[1], stamp[2])
+
+    def _workspace_all_silo_views(self):
+        """All live editors showing a Silo, including legacy pane 1."""
+        views = []
+        primary = getattr(self, "text_area", None)
+        if primary is not None and not sip.isdeleted(primary):
+            views.append((1, primary))
+        ws = getattr(self, "silo_workspace", None)
+        for pane_no, pane in list(
+                ((getattr(ws, "panes", None) or {}) if ws is not None
+                 else {}).items()):
+            if pane is None or sip.isdeleted(pane):
+                continue
+            editor = getattr(pane, "editor", None)
+            if editor is not None and not sip.isdeleted(editor):
+                views.append((int(pane_no), editor))
+        return views
+
+    def _refresh_stale_workspace_views(
+            self, coords, identity, text, rev, source_pane):
+        """Deliver a newly accepted stale-source edit to the other views."""
+        pending = []
+        ws = getattr(self, "silo_workspace", None)
+        for pane_no, editor in self._workspace_all_silo_views():
+            if pane_no == source_pane:
+                continue
+            pane = ws.pane(pane_no) if ws is not None and pane_no != 1 else None
+            target = editor.document()
+            if target is None or sip.isdeleted(target):
+                continue
+            if self._workspace_coords_for_doc(target) != coords:
+                continue
+            target_identity = getattr(target, "_fastprompter_view_identity", None)
+            if target_identity is not None and target_identity != identity:
+                continue
+            if isinstance(getattr(target, "_fastprompter_ime_conflict", None), dict):
+                continue
+            if (pane is not None and not sip.isdeleted(pane)
+                    and bool(getattr(pane, "_composition_active", False))):
+                self._workspace_defer_remote(target, pane, coords, rev, text)
+                continue
+            try:
+                if target.toPlainText() == text:
+                    continue
+            except RuntimeError:
+                continue
+            cursor = editor.textCursor()
+            pending.append((
+                editor, target, pane, cursor.anchor(), cursor.position(),
+                editor.verticalScrollBar().value(),
+            ))
+        if not pending:
+            return
+        self._workspace_syncing_views = True
+        try:
+            for editor, target, pane, anchor, position, scroll in pending:
+                blocker = QSignalBlocker(target)
+                was_undo = target.isUndoRedoEnabled()
+                try:
+                    target.setUndoRedoEnabled(False)
+                    target.setPlainText(text)
+                finally:
+                    target.setUndoRedoEnabled(was_undo)
+                    del blocker
+                target._fastprompter_generation = getattr(
+                    target, "_fastprompter_generation", 0) + 1
+                target._fastprompter_flushed_rev = target.revision()
+                target._fastprompter_view_revision = rev
+                target._fastprompter_view_identity = identity
+                target._fastprompter_loaded_text_token = text
+                restored = editor.textCursor()
+                limit = max(0, target.characterCount() - 1)
+                restored.setPosition(min(anchor, limit))
+                restored.setPosition(
+                    min(position, limit), restored.MoveMode.KeepAnchor)
+                editor.setTextCursor(restored)
+                editor.verticalScrollBar().setValue(scroll)
+                if pane is not None and not sip.isdeleted(pane):
+                    pane.debounce.stop()
+        finally:
+            self._workspace_syncing_views = False
+
+    def _workspace_sync_view_docs(self, source_pane, source_editor):
+        """Replicate a committed view edit to every other live view.
+
+        T-1486 cross-view undo policy: the SOURCE view owns native undo
+        history. A receiver whose text already equals the source is left
+        completely untouched — no setPlainText, no undo toggle, no cursor
+        change, no debounce restart and no revision bump. A genuine content
+        change is a remote edit from the receiver's point of view: its native
+        history is intentionally reset and the new text becomes the accepted
+        view state. Silent receiver writes prevent recursive textChanged.
+
+        Revision identity is the stable silo_id plus profile, never the slot.
+        """
+        if getattr(self, "_workspace_syncing_views", False):
+            return
+        if getattr(self, "editing_snippet", None):
+            return
+        doc = source_editor.document() if source_editor is not None else None
+        if doc is None or sip.isdeleted(doc):
+            return
+        coords = self._workspace_coords_for_doc(doc)
+        if coords is None:
+            return
+        identity = self._workspace_identity_key(coords)
+        if (source_pane != 1
+                and isinstance(getattr(doc, "_fastprompter_pending_remote", None), dict)):
+            # An IME commit is reconciled only by the composition lifecycle;
+            # textChanged must not turn it into a new authoritative revision.
+            return
+        stamped_identity = getattr(doc, "_fastprompter_view_identity", None)
+        if stamped_identity is not None and stamped_identity != identity:
+            return
+        # T-1498 P0-A: a stale view is not an author merely because its text
+        # still matches its base snapshot. A LOCAL EDIT (base text changed or
+        # a native document revision beyond the flush point) is preserved as
+        # recoverable evidence; it is never promoted by presentation sync.
+        # An UNCHANGED stale view instead receives the newer accepted version.
+        view_rev = int(getattr(doc, "_fastprompter_view_revision", 0) or 0)
+        accepted_rev = self._workspace_view_revision(coords)
+        if view_rev < accepted_rev:
+            # T-1498 P0-A: presentation sync NEVER changes accepted state.
+            # Keep a stale source's local text visible and locked. Recovery
+            # is published at the PERSISTENCE boundary, so every textChanged
+            # replay cannot churn artifacts or silently replace the view.
+            try:
+                current_text = doc.toPlainText()
+            except RuntimeError:
+                return
+            _, accepted = self._workspace_accepted_state(coords)
+            if (accepted.get("text") is not None
+                    and accepted.get("text") != current_text):
+                self._workspace_release_stale_flush(
+                    source_pane, doc, current_text, view_rev, accepted_rev)
+            return
+        try:
+            text = doc.toPlainText()
+        except RuntimeError:
+            return
+
+        pending = []
+        deferred = []
+        ws = getattr(self, "silo_workspace", None)
+        for pane_no, editor in self._workspace_all_silo_views():
+            if pane_no == source_pane:
+                continue
+            pane = None
+            if ws is not None and pane_no != 1:
+                pane = ws.pane(pane_no)
+            target = editor.document()
+            if target is None or sip.isdeleted(target):
+                continue
+            if self._workspace_coords_for_doc(target) != coords:
+                continue
+            target_identity = getattr(target, "_fastprompter_view_identity", None)
+            if target_identity is not None and target_identity != identity:
+                continue
+            # An unresolved conflict's local text is user-authored evidence.
+            # A later remote edit must never overwrite it; the user resolves
+            # the conflict explicitly by editing the pane.
+            if isinstance(getattr(target, "_fastprompter_ime_conflict", None), dict):
+                continue
+            composing = (pane is not None and not sip.isdeleted(pane)
+                         and bool(getattr(pane, "_composition_active", False)))
+            if composing:
+                deferred.append((pane_no, target, pane))
+                continue
+            try:
+                target_text = target.toPlainText()
+            except RuntimeError:
+                continue
+            # T-1503 (preserving T-1497/T-1498): a receiver older than the
+            # accepted revision is not a clean duplicate. Only its unchanged
+            # base may be refreshed; a local edit there is user evidence and
+            # must not be overwritten by another pane's presentation sync.
+            target_rev = int(getattr(
+                target, "_fastprompter_view_revision", 0) or 0)
+            if target_rev < accepted_rev:
+                _, receiver_state = self._workspace_accepted_state(coords)
+                receiver_accepted = str(receiver_state.get("text", ""))
+                base_text = getattr(target, "_fastprompter_base_text", None)
+                if (target_text != receiver_accepted
+                        and not (isinstance(base_text, str)
+                                 and target_text == base_text)):
+                    continue
+            if target_text == text:
+                continue
+            cursor = editor.textCursor()
+            pending.append((
+                pane_no, editor, target, pane,
+                cursor.anchor(), cursor.position(),
+                editor.verticalScrollBar().value(),
+            ))
+
+        # T-1487 P0-A: acceptance is decided by the source content, never by
+        # how many receivers happen to be available right now. A deferred IME
+        # view must not block the revision, and a pure presentation-only sync
+        # must not churn it (T-1486 no-op guarantee).
+        rev, changed = self._workspace_accept_content(coords, text, doc)
+        if changed:
+            for pane_no, target, pane in deferred:
+                self._workspace_defer_remote(target, pane, coords, rev, text)
+
+        # SYNC01..SYNC04/SYNC11/SYNC12: no receiver text delta means no write,
+        # no undo reset, no cursor/debounce mutation.
+        if not pending:
+            return
+
+        self._workspace_syncing_views = True
+        try:
+            for _pane_no, editor, target, pane, anchor, position, scroll in pending:
+                blocker = QSignalBlocker(target)
+                was_undo = target.isUndoRedoEnabled()
+                try:
+                    target.setUndoRedoEnabled(False)
+                    target.setPlainText(text)
+                finally:
+                    target.setUndoRedoEnabled(was_undo)
+                    del blocker
+                target._fastprompter_generation = getattr(
+                    target, "_fastprompter_generation", 0) + 1
+                target._fastprompter_flushed_rev = target.revision()
+                target._fastprompter_view_revision = rev
+                target._fastprompter_view_identity = identity
+                target._fastprompter_loaded_text_token = text
+                restored = editor.textCursor()
+                limit = max(0, target.characterCount() - 1)
+                restored.setPosition(min(anchor, limit))
+                restored.setPosition(
+                    min(position, limit), restored.MoveMode.KeepAnchor)
+                editor.setTextCursor(restored)
+                editor.verticalScrollBar().setValue(scroll)
+                if pane is not None and not sip.isdeleted(pane):
+                    pane.debounce.stop()
+        finally:
+            self._workspace_syncing_views = False
+
+    def _workspace_publish_ime_conflict(self, pane_no, doc, pending,
+                                        local_text, coords):
+        """Persist BOTH sides of an IME conflict before any later flush."""
+        import hashlib as _hashlib
+
+        remote_text = pending.get("text", "")
+        digest_seed = repr((
+            pending.get("profile_id"), coords, int(pane_no),
+            int(pending.get("revision", 0) or 0),
+            str(local_text), str(remote_text),
+        )).encode("utf-8", "surrogatepass")
+        digest = _hashlib.sha256(digest_seed).hexdigest()
+        payload = {
+            "reason": "WORKSPACE_IME_VIEW_CONFLICT",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "db_path": getattr(getattr(self, "state", None), "db_path", None),
+            "profile_id": pending.get("profile_id"),
+            "pane": int(pane_no),
+            "category": coords[0],
+            "slot": coords[2],
+            "is_archive": bool(coords[1]),
+            "base_revision": int(getattr(doc, "_fastprompter_view_revision", 0) or 0),
+            "pending_revision": int(pending.get("revision", 0) or 0),
+            "base_text": pending.get("base_text", ""),
+            "local_text": str(local_text),
+            "remote_text": str(remote_text),
+            "text_length": len(str(local_text)),
+            "text_sha256": digest,
+        }
+        artifact = None
+        try:
+            db_path = getattr(getattr(self, "state", None), "db_path", None)
+            if db_path:
+                base = os.path.join(os.path.dirname(db_path), "recovery")
+                os.makedirs(base, exist_ok=True)
+                artifact = self._publish_owner_mismatch_artifact(
+                    base, digest, payload, str(local_text))
+        except Exception:
+            from fastprompter.core.logging import logger as _lg
+            _lg.exception("T-1487 IME conflict recovery artifact FAILED")
+        record = {
+            "pane": int(pane_no),
+            "local_text": str(local_text),
+            "remote_text": str(remote_text),
+            "pending_revision": int(pending.get("revision", 0) or 0),
+            "artifact": artifact,
+        }
+        try:
+            setattr(self, "_last_ime_conflict", record)
+            doc._fastprompter_ime_conflict = {
+                "pending": dict(pending),
+                "coords": coords,
+                "local_text": str(local_text),
+            }
+        except (AttributeError, RuntimeError):
+            pass
+        # T-1498 P1: conflict state is durable, not merely a Qt attribute.
+        # The settings registry is the single source of truth; the artifact
+        # remains the human-readable copy of both versions.
+        self._workspace_register_pending_conflict(
+            coords, pending, local_text, str(remote_text), artifact, digest)
+        from fastprompter.core.logging import logger as _lg
+        _lg.critical(
+            "T-1487 WORKSPACE_IME_VIEW_CONFLICT: pane=%s pending_rev=%s "
+            "local_len=%s remote_len=%s artifact=%s; local text preserved",
+            pane_no, record["pending_revision"], len(str(local_text)),
+            len(str(remote_text)), artifact)
+        return record
+
+    def _workspace_resolve_ime_conflict(self, pane_no, choice,
+                                        chosen_text=None):
+        """The only sanctioned route that may consume an IME conflict lock.
+
+        ``choice='remote'`` applies the accepted remote version unchanged.
+        ``choice='local'`` overwrites with an EXPLICIT operator-supplied text;
+        an omitted value is refused rather than treating one more keystroke
+        as consent. Every path validates stable identity, ownership and pane
+        assignment before any authoritative state is touched.
+        """
+        import hashlib as _hashlib
+
+        ws = getattr(self, "silo_workspace", None)
+        pane = ws.pane(pane_no) if ws is not None else None
+        assignment = (getattr(self, "_workspace_assignments", None) or {}).get(
+            pane_no)
+        if pane is None or assignment is None:
+            return False
+        doc = self._workspace_assigned_doc(pane_no)
+        if doc is None or sip.isdeleted(doc):
+            return False
+        conflict = getattr(doc, "_fastprompter_ime_conflict", None)
+        if not isinstance(conflict, dict):
+            return False
+        coords = conflict.get("coords")
+        if not (isinstance(coords, tuple) and len(coords) == 3):
+            return False
+        category, is_arc, slot = coords
+        if (str(getattr(doc, "_fastprompter_owner", None)) != str(coords)
+                or str(assignment.get("category")) != str(category)
+                or bool(assignment.get("is_archive")) != bool(is_arc)
+                or int(assignment.get("slot")) != int(slot)):
+            return False
+        if str(self.state.silo_id_for(category, bool(is_arc), int(slot))) != str(
+                assignment.get("silo_id")):
+            return False
+        identity = self._workspace_identity_key(coords)
+        stamped_identity = getattr(doc, "_fastprompter_view_identity", None)
+        if stamped_identity is not None and stamped_identity != identity:
+            return False
+        pending = conflict.get("pending") or {}
+        if pending.get("identity") != identity:
+            return False
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        if int(pending.get("profile_id", profile)) != profile:
+            return False
+        _, accepted = self._workspace_accepted_state(coords)
+        remote_text = str(accepted.get("text", pending.get("text", "")))
+        if choice == "remote":
+            chosen_text = remote_text
+        elif choice == "local":
+            if not isinstance(chosen_text, str):
+                return False
+        else:
+            return False
+        texts = self._workspace_silo_texts(bool(is_arc)).get(category)
+        if not isinstance(texts, list) or not (0 <= int(slot) < len(texts)):
+            return False
+        digest_seed = repr((
+            identity, int(pane_no), str(conflict.get("local_text", "")),
+            remote_text, str(chosen_text),
+        )).encode("utf-8", "surrogatepass")
+        digest = _hashlib.sha256(digest_seed).hexdigest()
+        payload = {
+            "reason": "WORKSPACE_IME_VIEW_CONFLICT_RESOLVED",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "db_path": getattr(getattr(self, "state", None), "db_path", None),
+            "profile_id": profile,
+            "pane": int(pane_no),
+            "coords": list(coords),
+            "choice": str(choice),
+            "accepted_revision": int(self._workspace_view_revision(coords)),
+            "local_text": str(conflict.get("local_text", "")),
+            "remote_text": remote_text,
+            "chosen_text": str(chosen_text),
+            "text_sha256": digest,
+        }
+        db_path = getattr(getattr(self, "state", None), "db_path", None)
+        try:
+            if db_path:
+                base = os.path.join(os.path.dirname(db_path), "recovery")
+                os.makedirs(base, exist_ok=True)
+                self._publish_owner_mismatch_artifact(
+                    base, digest, payload, str(chosen_text))
+        except Exception:
+            from fastprompter.core.logging import logger as _lg
+            _lg.exception("T-1498 conflict resolution evidence FAILED")
+            return False
+        rev, changed = self._workspace_accept_content(
+            coords, str(chosen_text), doc)
+        texts[int(slot)] = str(chosen_text)
+        try:
+            delattr(doc, "_fastprompter_ime_conflict")
+        except (AttributeError, RuntimeError):
+            pass
+        self._workspace_clear_pending_conflict(coords)
+        self._workspace_deliver_accepted_view(
+            doc, identity, str(chosen_text), rev)
+        if changed:
+            self.mark_dirty("arc" if is_arc else "temp")
+        self._workspace_sync_view_docs(pane_no, pane.editor)
+        return True
+
+    def _workspace_pending_conflict_key(self, identity, coords):
+        sid = identity[1][2] if (
+            isinstance(identity, tuple) and len(identity) == 2
+            and isinstance(identity[1], tuple) and len(identity[1]) == 3
+        ) else None
+        if not sid:
+            sid = self.state.silo_id_for(coords[0], bool(coords[1]), int(coords[2]))
+        return str(sid or f"{coords[0]}:{coords[1]}:{coords[2]}")
+
+    def _workspace_register_pending_conflict(
+            self, coords, pending, local_text, remote_text, artifact, digest):
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict):
+            registry = {}
+        identity = self._workspace_identity_key(coords)
+        key = self._workspace_pending_conflict_key(identity, coords)
+        registry[key] = {
+            "schema_version": 1,
+            "coords": [str(coords[0]), bool(coords[1]), int(coords[2])],
+            "identity": list(identity),
+            "profile_id": int(pending.get("profile_id", 1) or 1),
+            "base_text": str(pending.get("base_text", "")),
+            "local_text": str(local_text),
+            "remote_text": str(remote_text),
+            "base_revision": int(pending.get("revision", 0) or 0),
+            "artifact": artifact,
+            "digest": digest,
+        }
+        self.data["workspace_pending_conflicts"] = registry
+        self.mark_dirty("settings")
+
+    def _workspace_clear_pending_conflict(self, coords):
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict) or not registry:
+            return
+        identity = self._workspace_identity_key(coords)
+        key = self._workspace_pending_conflict_key(identity, coords)
+        if key in registry:
+            del registry[key]
+            self.data["workspace_pending_conflicts"] = registry
+            self.mark_dirty("settings")
+
+    def _workspace_parse_pending_conflict_coords(self, record, key):
+        """Return validated ``(category, is_archive, slot)`` or None.
+
+        A structurally broken record is rejected by the caller; a missing
+        Silo or a moved identity is NOT a reason to delete durable recovery
+        data.
+        """
+        if not isinstance(record, dict):
+            raise ValueError("not a conflict record")
+        coords_raw = record.get("coords")
+        if not (isinstance(coords_raw, list) and len(coords_raw) == 3):
+            raise ValueError("malformed coords")
+        try:
+            coords = (str(coords_raw[0]), bool(coords_raw[1]),
+                      int(coords_raw[2]))
+        except (TypeError, ValueError):
+            raise ValueError("malformed coords")
+        if coords[2] < 0:
+            raise ValueError("malformed slot")
+        return coords
+
+    def _workspace_parse_pending_identity(self, value):
+        """Read the persisted ``(profile, (category, archive, silo_id))``."""
+        if not (isinstance(value, (tuple, list)) and len(value) == 2):
+            return None
+        inner = value[1]
+        if not (isinstance(inner, (tuple, list)) and len(inner) == 3):
+            return None
+        try:
+            return (int(value[0]), (str(inner[0]), bool(inner[1]),
+                                    str(inner[2])))
+        except (TypeError, ValueError):
+            return None
+
+    def _workspace_conflict_review_snapshots(self):
+        """Immutable review values for every displayable durable conflict.
+
+        Built BEFORE the modal loop starts. A later registry mutation can no
+        longer change what the dialog shows or what the confirmation is
+        validated against.
+        """
+        from fastprompter.core.conflict_snapshot import snapshot_from_record
+
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict) or not registry:
+            return []
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        snapshots = []
+        for key, record in list(registry.items()):
+            if not isinstance(record, dict):
+                continue
+            try:
+                if (str(record.get("schema_version", 1)) != "1"
+                        or int(record.get("profile_id", profile) or 1) != profile):
+                    continue
+                coords = self._workspace_parse_pending_conflict_coords(
+                    record, key)
+                identity = self._workspace_identity_key(coords)
+                stored = self._workspace_parse_pending_identity(
+                    record.get("identity"))
+                if (stored is None
+                        or str(stored[1][2]) != str(identity[1][2])):
+                    continue
+                texts = self._workspace_silo_texts(bool(coords[1])).get(
+                    coords[0])
+                title = ""
+                if (isinstance(texts, list)
+                        and 0 <= int(coords[2]) < len(texts)):
+                    title = self._workspace_title_for(str(texts[int(coords[2])]))
+                _identity, accepted = self._workspace_accepted_state(coords)
+                snapshot = snapshot_from_record(
+                    key, record, profile_id=profile, title=title,
+                    accepted_revision=int(accepted.get("revision", 0) or 0))
+                if snapshot is not None:
+                    snapshots.append(snapshot)
+            except (ValueError, TypeError, RuntimeError, AttributeError):
+                from fastprompter.core.logging import logger as _lg
+                _lg.exception(
+                    "T-1503 conflict %s could not be reviewed; durable record "
+                    "preserved", key)
+        return snapshots
+
+    def _workspace_conflict_review_snapshot(self, key, record):
+        """The reviewed snapshot for one record, or None if not displayable."""
+        from fastprompter.core.conflict_snapshot import snapshot_from_record
+
+        if not isinstance(record, dict):
+            return None
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        coords = self._workspace_parse_pending_conflict_coords(record, key)
+        identity = self._workspace_identity_key(coords)
+        stored = self._workspace_parse_pending_identity(record.get("identity"))
+        if stored is None or str(stored[1][2]) != str(identity[1][2]):
+            return None
+        texts = self._workspace_silo_texts(bool(coords[1])).get(coords[0])
+        title = ""
+        if (isinstance(texts, list)
+                and 0 <= int(coords[2]) < len(texts)):
+            title = self._workspace_title_for(str(texts[int(coords[2])]))
+        _identity, accepted = self._workspace_accepted_state(coords)
+        return snapshot_from_record(
+            key, record, profile_id=profile, title=title,
+            accepted_revision=int(accepted.get("revision", 0) or 0))
+
+    def _workspace_find_coords_for_silo_id(self, sid):
+        """Locate a stable Silo id in the current profile, or None."""
+        target = str(sid or "")
+        if not target:
+            return None
+        for is_arc, all_texts in (
+                (False, self._workspace_silo_texts(False)),
+                (True, self._workspace_silo_texts(True))):
+            if not isinstance(all_texts, dict):
+                continue
+            for category, texts in all_texts.items():
+                if not isinstance(texts, list):
+                    continue
+                for slot in range(len(texts)):
+                    try:
+                        current = self.state.silo_id_for(
+                            str(category), bool(is_arc), slot)
+                    except (AttributeError, RuntimeError, TypeError, ValueError):
+                        continue
+                    if str(current or "") == target:
+                        return (str(category), bool(is_arc), slot)
+        return None
+
+    def _workspace_resolve_pending_conflict_target(self, key, record):
+        """Resolve a durable record to its current coords and stable identity.
+
+        ``None`` means "valid record, no matching Silo in this profile", not
+        "corrupt record". The record is preserved for a later start or for a
+        profile that owns the Silo.
+        """
+        coords = self._workspace_parse_pending_conflict_coords(record, key)
+        identity = self._workspace_identity_key(coords)
+        stored = self._workspace_parse_pending_identity(record.get("identity"))
+        if stored is not None and str(stored[1][2]) != str(identity[1][2]):
+            moved = self._workspace_find_coords_for_silo_id(stored[1][2])
+            if moved is None:
+                return None
+            coords = moved
+            identity = self._workspace_identity_key(coords)
+        if self._workspace_pending_conflict_key(identity, coords) != key:
+            return None
+        return coords, identity
+
+    def _workspace_validate_pending_conflicts(self):
+        """Drop only structurally invalid records; validate without Qt."""
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict):
+            return {}
+        for key, record in list(registry.items()):
+            try:
+                self._workspace_parse_pending_conflict_coords(record, key)
+            except (ValueError, TypeError):
+                del registry[key]
+                from fastprompter.core.logging import logger as _lg
+                _lg.critical(
+                    "T-1499 malformed workspace conflict record discarded: %s",
+                    key)
+        self.data["workspace_pending_conflicts"] = registry
+        return registry
+
+    def _workspace_attach_pending_conflict(self, coords, identity=None,
+                                           record=None):
+        """Attach a durable conflict lock to a LIVE view of its Silo.
+
+        The editor may show accepted remote text at startup. The lock is
+        metadata about an unresolved recovery, not a claim that the document
+        currently contains the local snapshot; no text is replaced here.
+        """
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict) or not registry:
+            return False
+        if identity is None:
+            identity = self._workspace_identity_key(coords)
+        if record is None:
+            record = registry.get(
+                self._workspace_pending_conflict_key(identity, coords))
+        if not isinstance(record, dict):
+            return False
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        if (int(record.get("profile_id", profile) or 1) != profile
+                or str(record.get("schema_version", 1)) != "1"):
+            return False
+        doc = self._workspace_open_view_document(coords)
+        if doc is None or sip.isdeleted(doc):
+            return False
+        if self._workspace_coords_for_doc(doc) != coords:
+            return False
+        if isinstance(getattr(doc, "_fastprompter_ime_conflict", None), dict):
+            return True
+        try:
+            doc._fastprompter_ime_conflict = {
+                "pending": {
+                    "identity": identity,
+                    "profile_id": profile,
+                    "revision": int(record.get("base_revision", 0) or 0),
+                    "base_text": str(record.get("base_text", "")),
+                    "text": str(record.get("remote_text", "")),
+                },
+                "coords": coords,
+                "local_text": str(record.get("local_text", "")),
+            }
+        except (AttributeError, RuntimeError):
+            return False
+        setattr(self, "_last_ime_conflict", {
+            "pane": None,
+            "local_text": str(record.get("local_text", "")),
+            "remote_text": str(record.get("remote_text", "")),
+            "artifact": record.get("artifact"),
+        })
+        return True
+
+    def _workspace_restore_pending_conflicts(self):
+        """Validate durable conflicts and attach locks to any live views."""
+        registry = self._workspace_validate_pending_conflicts()
+        if not registry:
+            return
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        for key, record in list(registry.items()):
+            try:
+                if int(record.get("profile_id", profile) or 1) != profile:
+                    continue
+                if str(record.get("schema_version", 1)) != "1":
+                    continue
+                target = self._workspace_resolve_pending_conflict_target(
+                    key, record)
+                if target is None:
+                    continue
+                coords, identity = target
+                self._workspace_attach_pending_conflict(
+                    coords, identity=identity, record=record)
+            except (ValueError, TypeError, RuntimeError, AttributeError):
+                from fastprompter.core.logging import logger as _lg
+                _lg.exception(
+                    "T-1499 could not attach workspace conflict %s; "
+                    "durable record preserved", key)
+
+    def _workspace_open_view_document(self, coords):
+        """Return the live QTextDocument showing coords, or None.
+
+        Recovery records are data, not documents. A missing view must never
+        be represented by a Python string from the Silo text store.
+        """
+        for _pane_no, editor in self._workspace_all_silo_views():
+            try:
+                doc = editor.document()
+            except (RuntimeError, AttributeError):
+                continue
+            if self._workspace_coords_for_doc(doc) == coords:
+                return doc
+        return None
+
+    def _workspace_resolve_durable_conflict(self, key, choice,
+                                            chosen_text=None, confirmed=False,
+                                            expected_remote=None):
+        """Resolve a persisted conflict by stable Silo id, with no view needed.
+
+        Programmatic route: the reviewed snapshot is built at entry from the
+        record that is being resolved. The in-window review never uses this
+        gap -- it calls :meth:`_workspace_resolve_reviewed_conflict` with the
+        immutable snapshot the user actually confirmed, so a registry change
+        during the modal loop cannot retroactively widen consent.
+        """
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict):
+            return False
+        record = registry.get(str(key))
+        if not isinstance(record, dict):
+            return False
+        if (expected_remote is not None
+                and str(record.get("remote_text", "")) != str(expected_remote)):
+            return False
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        if (str(record.get("schema_version", 1)) != "1"
+                or int(record.get("profile_id", profile) or 1) != profile):
+            return False
+        try:
+            snapshot = self._workspace_conflict_review_snapshot(
+                str(key), record)
+        except (ValueError, TypeError, RuntimeError, AttributeError):
+            return False
+        if snapshot is None:
+            return False
+        return self._workspace_resolve_reviewed_conflict(
+            snapshot, choice, chosen_text, confirmed=confirmed)
+
+    def _workspace_resolve_reviewed_conflict(self, snapshot, choice,
+                                             chosen_text=None,
+                                             confirmed=True):
+        """Apply ONLY the versions a user actually reviewed and confirmed.
+
+        Validation is deliberately independent of the mutable registry: the
+        record token, accepted text/revision, silo text, stable identity,
+        profile and recovery artifact must all still describe the reviewed
+        generation. Any difference refuses without changing either version.
+        """
+        import hashlib as _hashlib
+
+        from fastprompter.core.conflict_snapshot import ConflictReviewSnapshot
+
+        if not isinstance(snapshot, ConflictReviewSnapshot):
+            return False
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        if int(snapshot.profile_id) != profile:
+            return False
+        registry = self.data.get("workspace_pending_conflicts")
+        if not isinstance(registry, dict):
+            return False
+        key = str(snapshot.key)
+        record = registry.get(key)
+        if not isinstance(record, dict):
+            return False
+        if (str(record.get("schema_version", 1)) != "1"
+                or int(record.get("profile_id", profile) or 1) != profile):
+            return False
+        if not snapshot.matches_record(record):
+            return False
+        target = self._workspace_resolve_pending_conflict_target(key, record)
+        if target is None:
+            return False
+        coords, identity = target
+        if (tuple(coords) != snapshot.coords
+                or tuple(identity) != tuple(snapshot.identity)):
+            return False
+        stored = self._workspace_parse_pending_identity(record.get("identity"))
+        if stored is None or str(stored[1][2]) != str(snapshot.silo_id):
+            return False
+        try:
+            current_id = self.state.silo_id_for(
+                str(snapshot.category), bool(snapshot.is_archive),
+                int(snapshot.slot))
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return False
+        if str(current_id or "") != str(snapshot.silo_id):
+            return False
+        if self._workspace_identity_key(coords) != snapshot.identity:
+            return False
+        texts = self._workspace_silo_texts(bool(snapshot.is_archive)).get(
+            snapshot.category)
+        if (not isinstance(texts, list)
+                or not (0 <= int(snapshot.slot) < len(texts))):
+            return False
+        _, accepted = self._workspace_accepted_state(coords)
+        accepted_rev = int(accepted.get("revision", 0) or 0)
+        accepted_text = str(accepted.get("text", ""))
+        # A newer acceptance -- even one that changed and changed back -- is a
+        # different generation and invalidates the old confirmation.
+        if accepted_text != snapshot.remote_text:
+            return False
+        if str(texts[int(snapshot.slot)]) != snapshot.remote_text:
+            return False
+        if accepted_rev != int(snapshot.accepted_revision):
+            return False
+        if int(record.get("base_revision", 0) or 0) != int(snapshot.base_revision):
+            return False
+        if snapshot.artifact:
+            if not os.path.isfile(snapshot.artifact):
+                return False
+            if not snapshot.artifact_matches():
+                return False
+        if choice == "remote":
+            chosen_text = snapshot.remote_text
+        elif choice == "local":
+            if not confirmed or not isinstance(chosen_text, str):
+                return False
+            if chosen_text != snapshot.local_text:
+                return False
+        else:
+            return False
+        local_text = snapshot.local_text
+        digest_seed = repr((
+            key, snapshot.identity, snapshot.coords, str(choice),
+            str(chosen_text), accepted_rev, accepted_text, local_text,
+            snapshot.record_token, snapshot.artifact_sha256,
+        )).encode("utf-8", "surrogatepass")
+        digest = _hashlib.sha256(digest_seed).hexdigest()
+        payload = {
+            "reason": "WORKSPACE_DURABLE_CONFLICT_RESOLVED",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "db_path": getattr(getattr(self, "state", None), "db_path", None),
+            "profile_id": profile,
+            "conflict_key": key,
+            "coords": [str(snapshot.category), bool(snapshot.is_archive),
+                       int(snapshot.slot)],
+            "identity": list(snapshot.identity),
+            "choice": str(choice),
+            "accepted_revision": accepted_rev,
+            "reviewed_remote_sha256": snapshot.remote_sha256,
+            "reviewed_local_sha256": snapshot.local_sha256,
+            "record_token": snapshot.record_token,
+            "recovery_artifact": snapshot.artifact,
+            "local_text": local_text,
+            "remote_text": accepted_text,
+            "chosen_text": str(chosen_text),
+            "text_sha256": digest,
+        }
+        db_path = getattr(getattr(self, "state", None), "db_path", None)
+        if db_path:
+            try:
+                base = os.path.join(os.path.dirname(db_path), "recovery")
+                os.makedirs(base, exist_ok=True)
+                published = self._publish_owner_mismatch_artifact(
+                    base, digest, payload, str(chosen_text))
+            except Exception:
+                from fastprompter.core.logging import logger as _lg
+                _lg.exception(
+                    "T-1503 durable conflict resolution evidence FAILED")
+                return False
+            if not published:
+                # No new evidence could be published (cap/IO). Refuse rather
+                # than apply a resolution whose only durable proof is missing.
+                return False
+        prior_text = accepted_text
+        rev, _changed = self._workspace_accept_content(
+            coords, str(chosen_text), None)
+        texts[int(snapshot.slot)] = str(chosen_text)
+        # The active category normally aliases this list; keep a detached
+        # copy truthful if an older state shape left one behind.
+        active = self.data.get("temp_presets")
+        if (str(snapshot.category) == str(self.get_current_category())
+                and isinstance(active, list) and active is not texts
+                and 0 <= int(snapshot.slot) < len(active)):
+            active[int(snapshot.slot)] = str(chosen_text)
+        reconciled = self._workspace_reconcile_resolved_views(
+            coords, identity, str(chosen_text), rev,
+            prior_text=prior_text, reviewed_local_text=local_text,
+        )
+        del registry[key]
+        self.data["workspace_pending_conflicts"] = registry
+        self.mark_dirty("temp" if not snapshot.is_archive else "arc")
+        self.mark_dirty("settings")
+        # True means the explicit resolution is now the in-memory authority
+        # and every applicable domain is dirty for the ordinary autosave. A
+        # crash before that commit can resurrect the pending record, but the
+        # chosen text remains recoverable from the evidence artifact above.
+        setattr(self, "_last_durable_conflict_resolution", {
+            "key": key,
+            "choice": str(choice),
+            "revision": rev,
+            "artifact": str(digest),
+            "reviewed_remote_sha256": snapshot.remote_sha256,
+            "reviewed_local_sha256": snapshot.local_sha256,
+            "persisted": False,
+            "reconciled": reconciled,
+        })
+        return True
+
+    def _workspace_ime_composition_ended(self, pane_no, editor):
+        """Reconcile a composing view with the accepted revision.
+
+        A stale local commit is never silently replaced. When local text
+        actually changed, both versions are preserved in a recovery artifact
+        and the view remains editable; the accepted remote text is already in
+        the authoritative store and cannot be overwritten by this view.
+        """
+        doc = editor.document() if editor is not None else None
+        if doc is None or sip.isdeleted(doc):
+            return
+        coords = self._workspace_coords_for_doc(doc)
+        if coords is None:
+            return
+        # A conflict rejected this view's last write. Never let a later
+        # debounce or save-all turn it into a stale overwrite.
+        pending = getattr(doc, "_fastprompter_pending_remote", None)
+        if not isinstance(pending, dict):
+            return
+        identity = self._workspace_identity_key(coords)
+        if pending.get("identity") != identity:
+            return
+        profile = int(getattr(getattr(self, "state", None), "profile_id", 1) or 1)
+        if int(pending.get("profile_id", profile)) != profile:
+            return
+        generation = getattr(doc, "_fastprompter_generation", None)
+        if (generation is not None
+                and int(pending.get("generation", generation)) != int(generation)):
+            return
+        delattr(doc, "_fastprompter_pending_remote")
+        try:
+            local_text = doc.toPlainText()
+        except RuntimeError:
+            return
+        remote_text = str(pending.get("text", ""))
+        base_text = str(pending.get("base_text", ""))
+        authoritative = self._workspace_view_revision(coords)
+        if int(getattr(doc, "_fastprompter_view_revision", 0) or 0) >= authoritative:
+            return
+        if local_text == remote_text:
+            try:
+                doc._fastprompter_view_revision = authoritative
+                doc._fastprompter_view_identity = identity
+                doc._fastprompter_flushed_rev = doc.revision()
+            except (RuntimeError, AttributeError):
+                pass
+            return
+        if local_text == base_text:
+            blocker = QSignalBlocker(doc)
+            was_undo = doc.isUndoRedoEnabled()
+            try:
+                doc.setUndoRedoEnabled(False)
+                doc.setPlainText(remote_text)
+            finally:
+                doc.setUndoRedoEnabled(was_undo)
+                del blocker
+            try:
+                doc._fastprompter_view_revision = authoritative
+                doc._fastprompter_view_identity = identity
+                doc._fastprompter_flushed_rev = doc.revision()
+                doc._fastprompter_loaded_text_token = remote_text
+            except (RuntimeError, AttributeError):
+                pass
+            return
+        self._workspace_publish_ime_conflict(
+            pane_no, doc, pending, local_text, coords)
+        try:
+            doc._fastprompter_view_revision = authoritative
+            doc._fastprompter_view_identity = identity
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _workspace_view_text_changed(self, pane_no, editor):
+        """Live synchronization hook for one pane's view-local document."""
+        if getattr(self, "_workspace_syncing_views", False):
+            return
+        if getattr(self, "_initializing_ui", False):
+            return
+        self._workspace_sync_view_docs(int(pane_no), editor)
+
+    def _workspace_unpin_doc(self, doc, pane_no):
+        if doc is None:
+            return
+        try:
+            pins = getattr(doc, "_fastprompter_workspace_pins", None)
+            if pins:
+                pins.discard(int(pane_no))
+                doc._fastprompter_workspace_pins = pins
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _workspace_title_for(self, text):
+        shown = (text[:100] if len(text) > 100 else text).replace("\n", " ").strip()
+        if shown.startswith("#"):
+            shown = shown[1:].lstrip()
+        return shown[:60]
+
+    def _workspace_pane(self, pane_no):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return None, None
+        return ws, ws.pane(pane_no)
+
+    def _workspace_active_editor(self):
+        """The QTextEdit that document-scoped commands must target.
+
+        The legacy editor is pane 1; a secondary pane exposes its own
+        QTextEdit view of the SAME owned document. Resolving at FIRE time
+        keeps delayed callbacks bound to the intended pane instead of a
+        stale global `self.text_area` swap. Pane 1 always returns the
+        legacy editor, even when the workspace is disabled.
+        """
+        ws = getattr(self, "silo_workspace", None)
+        pane_no = int(getattr(ws, "active_pane", 1) or 1) if ws is not None else 1
+        if pane_no != 1 and ws is not None and ws.pane_available(pane_no):
+            pane = ws.pane(pane_no)
+            editor = getattr(pane, "editor", None) if pane is not None else None
+            if editor is not None:
+                try:
+                    if not sip.isdeleted(editor):
+                        return editor
+                except RuntimeError:
+                    pass
+        ta = getattr(self, "text_area", None)
+        if ta is not None:
+            try:
+                if not sip.isdeleted(ta):
+                    return ta
+            except RuntimeError:
+                pass
+        return None
+
+    def _workspace_routed_editor(self):
+        """Editor for a document command, or None when the target is invalid.
+
+        A secondary pane that cannot supply a live editor is a fail-closed
+        condition: returning the legacy pane-1 editor would let a command
+        bound to another Silo mutate an unrelated document. Pane 1 alone
+        falls back to the legacy editor.
+        """
+        ws = getattr(self, "silo_workspace", None)
+        pane_no = int(getattr(ws, "active_pane", 1) or 1) if ws is not None else 1
+        if pane_no != 1:
+            if ws is None or not ws.pane_available(pane_no):
+                return None
+            pane = ws.pane(pane_no)
+            editor = getattr(pane, "editor", None) if pane is not None else None
+            if editor is None or getattr(editor, "_force_invalid", False):
+                return None
+            try:
+                if sip.isdeleted(editor):
+                    return None
+            except RuntimeError:
+                return None
+            return editor
+        ta = getattr(self, "text_area", None)
+        if ta is not None:
+            try:
+                if not sip.isdeleted(ta):
+                    return ta
+            except RuntimeError:
+                pass
+        return None
+
+    def _workspace_active_context(self):
+        """Explicit active-pane editing context for routed commands.
+
+        Identity and category come from the live assignment, never from
+        the widget that happens to hold focus. A secondary target that
+        cannot supply a live editor stays unresolved (editor/document None)
+        so no command can reach an unrelated Silo.
+        """
+        ws = getattr(self, "silo_workspace", None)
+        pane_no = int(getattr(ws, "active_pane", 1) or 1) if ws is not None else 1
+        assignment = (getattr(self, "_workspace_assignments", None) or {}).get(pane_no)
+        doc = None
+        editor = self._workspace_routed_editor()
+        if editor is not None:
+            try:
+                doc = editor.document()
+            except RuntimeError:
+                doc = None
+        stamp = getattr(doc, "_fastprompter_owner", None) if doc is not None else None
+        if isinstance(stamp, (tuple, list)) and len(stamp) == 3:
+            category, is_arc, slot = stamp
+        elif pane_no == 1:
+            category = self.get_current_category()
+            is_arc = bool(getattr(self, "active_is_archive", False))
+            slot = int(getattr(self, "active_temp_slot", -1))
+        else:
+            category = slot = None
+            is_arc = False
+        return {
+            "pane": pane_no,
+            "editor": editor,
+            "document": doc,
+            "category": category,
+            "slot": slot,
+            "is_archive": bool(is_arc),
+            "silo_id": str(assignment.get("silo_id", "")) if assignment else "",
+            "mode": "text",
+        }
+
+    def _workspace_open_slot(self, pane_no, slot, is_archive=False, category=None):
+        """Open a Silo in a secondary pane. Returns True on success.
+
+        The pane is a VIEW: this never deletes, moves or edits any
+        Silo, and never touches the other panes' documents."""
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled or pane_no == 1:
+            return False
+        category = category or self.get_current_category()
+        if not category:
+            return False
+        slot = int(slot)
+        silo_id = self.state.silo_id_for(category, bool(is_archive), slot)
+        if not silo_id or str(silo_id).startswith("pending::"):
+            return False
+        texts = self._workspace_silo_texts(is_archive).get(category)
+        if not isinstance(texts, list) or not (0 <= slot < len(texts)):
+            return False
+
+        # Flush the outgoing document before retargeting the view.
+        self._workspace_flush_pane(pane_no)
+        old_assignment = self._workspace_assignments.get(pane_no)
+        if old_assignment is not None:
+            old_doc = self._workspace_assigned_doc(pane_no)
+            self._workspace_unpin_doc(old_doc, pane_no)
+            self._workspace_release_view_document(pane_no)
+
+        self._bump_interaction_view_generation(pane_no)
+        self._workspace_assignments[pane_no] = {
+            "pane": int(pane_no),
+            "category": str(category),
+            "slot": slot,
+            "is_archive": bool(is_archive),
+            "silo_id": str(silo_id),
+        }
+        pane = ws._ensure_pane(pane_no)
+        stype = self._workspace_silo_type(category, slot)
+        title = self._workspace_title_for(texts[slot])
+        # FPB6 Phase F: a Kanban/Table silo is no longer refused in a
+        # secondary pane. The source document is the single authority; the
+        # pane's view mode (set here from the silo type) renders it as a
+        # real board/grid or as text. No content conversion takes place.
+        doc, text = self._workspace_document_for(
+            category, is_archive, slot, pane_no)
+        if doc is None:
+            pane.set_document(None, title, "")
+            self._workspace_store_layout()
+            return True
+        try:
+            doc._fastprompter_flushed_rev = doc.revision()
+        except (RuntimeError, AttributeError):
+            pass
+        view_doc = self._workspace_view_document_for(
+            pane_no, category, is_archive, slot, text,
+            self._workspace_view_revision((category, is_archive, slot)))
+        if view_doc is not None:
+            doc = view_doc
+        pane.set_document(doc, title, str(category))
+        # T-1499: a durable conflict attaches when its Silo is opened, not
+        # only when a view happened to exist at startup.
+        self._workspace_attach_pending_conflict(
+            (str(category), bool(is_archive), int(slot)))
+        if stype in ("kanban", "table"):
+            pane.set_mode(stype)
+        elif pane.mode in ("kanban", "table"):
+            pane.set_mode("text")
+        if ws.pane_available(pane_no):
+            pane.setVisible(True)
+        self._workspace_store_layout()
+        return True
+
+    def _workspace_set_pane_mode(self, pane_no, mode):
+        """Switch a secondary pane's presentation (text/preview/kanban/table).
+
+        The document and stable silo assignment are untouched. Pane 1 keeps
+        the legacy silo_view stack: its mode is selected by the existing
+        preview combo and silo_type machinery, never by this router.
+        """
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or pane_no == 1:
+            return False
+        pane = ws.pane(pane_no)
+        if pane is None:
+            return False
+        pane.set_mode(mode)
+        self._workspace_store_layout()
+        return True
+
+    def _workspace_open_in_pane(self, pane_no, category, slot,
+                                is_archive=False):
+        """Explicit 'Open in Pane N' action — a stable-identity view open."""
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled or not (1 <= int(pane_no) <= 4):
+            return False
+        if int(pane_no) == 1:
+            texts = self._workspace_silo_texts(bool(is_archive)).get(category)
+            if not isinstance(texts, list) or not (0 <= int(slot) < len(texts)):
+                return False
+            self.commit_current_text()
+            self._switch_to_slot(int(slot), is_archive=bool(is_archive))
+            return True
+        return bool(self._workspace_open_slot(
+            int(pane_no), int(slot), bool(is_archive), category=category))
+
+    def _workspace_swap_panes(self, a, b):
+        """Swap two panes' assignments/documents. Silo text is never edited;
+        each pane is flushed before retargeting so pending edits are kept."""
+        ws = getattr(self, "silo_workspace", None)
+        a, b = int(a), int(b)
+        if ws is None or a == b or a == 1 or b == 1:
+            return False
+        if not (ws.pane_available(a) and ws.pane_available(b)):
+            return False
+        assigns = getattr(self, "_workspace_assignments", None) or {}
+        if a not in assigns or b not in assigns:
+            return False
+        self._workspace_flush_pane(a)
+        self._workspace_flush_pane(b)
+        entry_a = dict(assigns[a])
+        entry_b = dict(assigns[b])
+        # Swap Silo identity/category/slot between the two POSITIONS. The
+        # `pane` field always names the position (the widget), so it must
+        # stay a/b — never travel with the Silo.
+        entry_a["pane"] = a
+        entry_b["pane"] = b
+        assigns[a], assigns[b] = entry_b, entry_a
+        assigns[a]["pane"] = a
+        assigns[b]["pane"] = b
+        # Re-attach each pane's document from its NEW assignment.
+        for pane_no, entry in ((a, assigns[a]), (b, assigns[b])):
+            pane = ws.pane(pane_no)
+            texts = self._workspace_silo_texts(entry["is_archive"]).get(
+                entry["category"])
+            title = ""
+            if isinstance(texts, list) and 0 <= entry["slot"] < len(texts):
+                title = self._workspace_title_for(texts[entry["slot"]])
+            doc, text = self._workspace_document_for(
+                entry["category"], entry["is_archive"], entry["slot"], pane_no)
+            if doc is not None:
+                view_doc = self._workspace_view_document_for(
+                    pane_no, entry["category"], entry["is_archive"],
+                    entry["slot"], text,
+                    self._workspace_view_revision((
+                        entry["category"], entry["is_archive"], entry["slot"])))
+                if view_doc is not None:
+                    doc = view_doc
+                pane.set_document(doc, title, str(entry["category"]))
+        # T-1470: ONE canonical semantic — the WIDGETS stay in their fixed
+        # screen positions and their CONTENT (document + assignment + title +
+        # accent) moves. The old extra swap_pane_positions() moved the widgets
+        # too, so the content bounced back to its original screen location and
+        # only the logical assignment changed. Never do both.
+        self._workspace_store_layout()
+        return True
+
+    def _workspace_maximize_pane(self, pane_no):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return False
+        ok = ws.maximize_pane(int(pane_no))
+        if ok:
+            self._workspace_store_layout()
+        return ok
+
+    def _workspace_restore_panes(self):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return False
+        ok = ws.restore_panes()
+        if ok:
+            self._workspace_store_layout()
+        return ok
+
+    def _workspace_handle_drop(self, target_pane, mime):
+        """Dispatch a drop by its explicit MIME kind. A pane-header drop
+        rearranges panes; a Silo reference opens a view; pane-local text is
+        an explicit selection transfer. Unknown (external) data is refused.
+        """
+        from fastprompter.ui.silo_workspace import (
+            MIME_PANE_HEADER,
+            MIME_PANE_TEXT,
+            MIME_SILO_REF,
+        )
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled:
+            return False
+        target_pane = int(target_pane)
+        if not (1 <= target_pane <= 4):
+            return False
+        if mime.hasFormat(MIME_PANE_HEADER):
+            raw = bytes(mime.data(MIME_PANE_HEADER)).decode("ascii", "ignore")
+            try:
+                return self._workspace_swap_panes(int(raw), target_pane)
+            except ValueError:
+                return False
+        if mime.hasFormat(MIME_SILO_REF):
+            raw = bytes(mime.data(MIME_SILO_REF)).decode("utf-8", "ignore")
+            parts = raw.split("|")
+            if len(parts) != 3 or not parts[0]:
+                return False
+            try:
+                slot, is_arc = int(parts[1]), bool(int(parts[2]))
+            except ValueError:
+                return False  # malformed external MIME never reaches a widget
+            return self._workspace_open_in_pane(
+                target_pane, parts[0], slot, is_archive=is_arc)
+        if mime.hasFormat(MIME_PANE_TEXT):
+            text = bytes(mime.data(MIME_PANE_TEXT)).decode("utf-8", "ignore")
+            editor = self._workspace_editor_for_pane(target_pane)
+            # A text transfer needs a live, owned destination: no silent
+            # write into an unassigned pane (transactional safety).
+            owned = (self._workspace_assignments.get(target_pane) is not None
+                     if target_pane != 1 else True)
+            if not owned or editor is None or editor.isReadOnly():
+                return False
+            cursor = editor.textCursor()
+            cursor.insertText(text)
+            self._on_text_edited() if target_pane == 1 else None
+            if target_pane != 1:
+                pane = ws.pane(target_pane)
+                if pane is not None:
+                    pane._on_text_edited()
+            return True
+        return False
+
+    def _workspace_editor_for_pane(self, pane_no):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return None
+        if int(pane_no) == 1:
+            return getattr(self, "text_area", None)
+        pane = ws.pane(int(pane_no))
+        return getattr(pane, "editor", None) if pane is not None else None
+
+    def _workspace_assigned_doc(self, pane_no):
+        pane = None
+        ws = getattr(self, "silo_workspace", None)
+        if ws is not None:
+            pane = ws.pane(pane_no)
+        if pane is None:
+            return None
+        try:
+            return pane.editor.document()
+        except RuntimeError:
+            return None
+
+    def _workspace_flush_pane(self, pane_no, *, skip_sync=False):
+        """The single guarded write path for a secondary pane.
+
+        The assignment (category, space, slot, silo_id) is resolved from
+        the CURRENT pane state at FIRE time, re-validated against the
+        stable identity map and the document owner stamp, and only then
+        written into the per-category store. A stale identity fails
+        closed: recovery artifact + pane detach, never a wrong-slot
+        write.
+        """
+        ws = getattr(self, "silo_workspace", None)
+        pane = ws.pane(pane_no) if ws is not None else None
+        if pane is None:
+            return
+        assignment = self._workspace_assignments.get(pane_no)
+        if assignment is None:
+            return
+        doc = self._workspace_assigned_doc(pane_no)
+        if doc is None or sip.isdeleted(doc):
+            return
+        if getattr(doc, "_fastprompter_owner", None) is None:
+            return  # detached placeholder: nothing is claimed
+        try:
+            unedited = (getattr(doc, "_fastprompter_flushed_rev", None)
+                        == doc.revision())
+        except (RuntimeError, AttributeError):
+            return
+        if unedited:
+            # No new edit in THIS view. Propagate another pane's committed
+            # text into this view so a debounced flush cannot later write a
+            # stale copy back. A stale view is a pure receiver here: it has
+            # no local edit to lose, so delivery is safe and never promotes
+            # the view's old text into accepted state.
+            if not skip_sync:
+                coords_pane = self._workspace_coords_for_doc(doc)
+                if coords_pane is not None:
+                    _, accepted_pane = self._workspace_accepted_state(coords_pane)
+                    accepted_text_pane = accepted_pane.get("text")
+                    view_rev_pane = int(getattr(
+                        doc, "_fastprompter_view_revision", 0) or 0)
+                    if (view_rev_pane < self._workspace_view_revision(coords_pane)
+                            and accepted_text_pane is not None):
+                        self._workspace_deliver_accepted_view(
+                            doc, self._workspace_identity_key(coords_pane),
+                            accepted_text_pane,
+                            self._workspace_view_revision(coords_pane))
+                self._workspace_sync_view_docs(pane_no, pane.editor)
+            return
+        try:
+            text = pane.text()
+        except Exception:
+            return
+        if text is None:
+            return
+        category = assignment["category"]
+        is_arc = bool(assignment["is_archive"])
+        slot = int(assignment["slot"])
+        silo_id = str(assignment["silo_id"])
+        current_id = self.state.silo_id_for(category, is_arc, slot)
+        stamp = getattr(doc, "_fastprompter_owner", None)
+        texts = self._workspace_silo_texts(is_arc).get(category)
+        ok = (
+            str(current_id) == silo_id
+            and stamp == (category, is_arc, slot)
+            and isinstance(texts, list)
+            and 0 <= slot < len(texts)
+        )
+        if not ok:
+            self._workspace_refuse_flush_pane(
+                pane_no, category, is_arc, slot, silo_id, current_id, doc, text)
+            return
+        # T-1486 P0-B: the persistence boundary is the authoritative gate.
+        # A locally edited view whose base revision is older than the latest
+        # accepted revision must never write into its Silo, even if its stable
+        # id, owner stamp and slot all still match.
+        identity = self._workspace_identity_key((category, is_arc, slot))
+        stamped_identity = getattr(doc, "_fastprompter_view_identity", None)
+        base_rev = int(getattr(doc, "_fastprompter_view_revision", 0) or 0)
+        accepted_rev = self._workspace_view_revision((category, is_arc, slot))
+        conflict = getattr(doc, "_fastprompter_ime_conflict", None)
+        _, accepted = self._workspace_accepted_state((category, is_arc, slot))
+        accepted_text = accepted.get("text")
+        # T-1498 P0-B: an unresolved conflict is a lock, not a stale-revision
+        # hint. An extra keystroke cannot self-authorize the old local text.
+        # Resolution goes through _workspace_resolve_ime_conflict with an
+        # explicit choice and an atomic evidence + acceptance transaction.
+        if isinstance(conflict, dict):
+            rejected = self._workspace_release_stale_flush(
+                pane_no, doc, text, base_rev, accepted_rev)
+            pane.debounce.stop()
+            if rejected is not None:
+                try:
+                    doc._fastprompter_stale_rejected = rejected
+                except (RuntimeError, AttributeError):
+                    pass
+            return
+        conflict_text = None
+        if ((stamped_identity is not None and stamped_identity != identity)
+                or (conflict_text is not None and conflict_text == text)
+                or base_rev < accepted_rev
+                or (accepted_text is not None and accepted_text != text
+                    and base_rev <= accepted_rev)):
+            rejected = self._workspace_release_stale_flush(
+                pane_no, doc, text, base_rev, accepted_rev)
+            pane.debounce.stop()
+            if rejected is not None:
+                # Keep the rejected text locally visible but locked: it can
+                # never be retried as a silent overwrite. It stays recoverable
+                # in the artifact and this record until the pane is closed.
+                try:
+                    doc._fastprompter_stale_rejected = rejected
+                except (RuntimeError, AttributeError):
+                    pass
+            return
+
+        old_text = texts[slot]
+        texts[slot] = text
+        try:
+            doc._fastprompter_flushed_rev = doc.revision()
+        except (RuntimeError, AttributeError):
+            pass
+        if text != old_text:
+            self.mark_dirty("arc" if is_arc else "temp")
+            led_all = self.data.get("silo_last_edited_all")
+            if isinstance(led_all, dict):
+                led = led_all.get(category)
+                if isinstance(led, dict):
+                    led[slot] = int(time.time())
+                    if category == self.get_current_category() and not is_arc:
+                        try:
+                            self.refresh_header_stamp(slot, led[slot])
+                        except Exception:
+                            pass
+            pane.header.set_title(self._workspace_title_for(text), str(category))
+        if not skip_sync:
+            self._workspace_sync_view_docs(pane_no, pane.editor)
+
+    def _workspace_refuse_flush_pane(self, pane_no, category, is_arc, slot,
+                                     silo_id, current_id, doc, text):
+        """T-1227-style fail-closed for a workspace pane: publish the
+        text into the bounded recovery store, detach the pane, refuse."""
+        import hashlib as _hashlib
+        digest = _hashlib.sha256(
+            text.encode("utf-8", "surrogatepass")).hexdigest()
+        payload = {
+            "reason": "WORKSPACE_PANE_OWNER_MISMATCH",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "db_path": getattr(getattr(self, "state", None), "db_path", None),
+            "profile_id": getattr(getattr(self, "state", None),
+                                  "profile_id", None),
+            "pane": int(pane_no),
+            "category": category,
+            "claimed_slot": slot,
+            "claimed_space": "archive" if is_arc else "normal",
+            "silo_id_assigned": silo_id,
+            "silo_id_current": str(current_id),
+            "document_owner_stamp": (list(getattr(doc, "_fastprompter_owner", None))
+                                     or None),
+            "text_length": len(text),
+            "text_sha256": digest,
+        }
+        artifact = None
+        try:
+            db_path = getattr(getattr(self, "state", None), "db_path", None)
+            if db_path:
+                base = os.path.join(os.path.dirname(db_path), "recovery")
+                os.makedirs(base, exist_ok=True)
+                artifact = self._publish_owner_mismatch_artifact(
+                    base, digest, payload, text)
+        except Exception:
+            from fastprompter.core.logging import logger as _lg
+            _lg.exception("T-1466 workspace pane recovery artifact FAILED")
+        from fastprompter.core.logging import logger as _lg
+        _lg.critical(
+            "T-1466 WORKSPACE_PANE_OWNER_MISMATCH: pane=%s category=%r slot=%s "
+            "assigned_id=%s current_id=%s len=%s sha=%s artifact=%s; text NOT "
+            "written into any slot, pane detached",
+            pane_no, category, slot, silo_id, current_id, len(text),
+            digest, artifact)
+        self._workspace_detach_pane(pane_no)
+
+    def _workspace_detach_pane(self, pane_no):
+        self._bump_interaction_view_generation(pane_no)
+        ws, pane = self._workspace_pane(pane_no)
+        assignment = self._workspace_assignments.pop(pane_no, None)
+        if assignment is not None:
+            doc = self._workspace_assigned_doc(pane_no)
+            self._workspace_unpin_doc(doc, pane_no)
+        self._workspace_release_view_document(pane_no)
+        if pane is not None:
+            pane.debounce.stop()
+            from fastprompter.core.translations import tr as _tr
+            pane.set_document(
+                None, "", _tr("Silo unavailable — open another from the sidebar",
+                              self._current_lang))
+        self._workspace_store_layout()
+
+    def _workspace_flush_all_panes(self):
+        """Flush every assigned secondary pane now (save/close path).
+        Shutdown must save dirty documents in EVERY visible pane, not
+        merely the one holding focus."""
+        for pane_no in list((getattr(self, "_workspace_assignments", None)
+                             or {}).keys()):
+            self._workspace_flush_pane(pane_no)
+
+    def _workspace_close_pane(self, pane_no):
+        """Close a pane VIEW via its header button: flush first, then
+        detach the assignment. Never deletes a Silo, never destroys the
+        shared document, never closes the last available editor (pane 1
+        has no close button)."""
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or pane_no == 1:
+            return
+        self._workspace_flush_pane(pane_no)
+        ws.close_pane(pane_no)
+        self._workspace_detach_pane(pane_no)
+        self._workspace_store_layout()
+
+    def _workspace_cycle_mode(self):
+        """Shift+Alt+Q: Single -> Duo H -> Duo V -> Quadro -> Single."""
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled:
+            return
+        ws.cycle_mode()
+
+    def _workspace_set_mode(self, mode):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or mode not in (
+                "single", "duo_h", "duo_v", "quadro"):
+            return
+        if not ws.enabled and mode != "single":
+            return
+        ws.set_mode(mode)
+
+    def _workspace_on_mode_changed(self, mode):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return
+        capacity = ws.pane_capacity()
+        for no, pane in list(ws.panes.items()):
+            if no > capacity:
+                pane.debounce.stop()
+                self._workspace_flush_pane(no)
+                pane.setVisible(False)
+            elif no >= 2 and no not in ws._closed:
+                pane.setVisible(True)
+        ws._apply_ratios()
+        self._workspace_store_layout()
+        doc = getattr(self, "text_area", None)
+        doc = doc.document() if doc is not None and not sip.isdeleted(doc) else None
+        if mode == "single" and doc is not None:
+            # Returning to Single gives pane 1 the full viewport again.
+            # T-1485: the shared authoritative document is not owned by the
+            # editor's view-local presentation copy, so the reflow guard only
+            # has to check physical attachment.
+            self._reflow_document_for_editor(doc, self.text_area)
+
+    def _workspace_route_silo_click(self, slot, is_archive=False):
+        """Sidebar click routing: with a secondary pane active, the
+        clicked Silo opens THERE; pane 1 and Single mode keep the exact
+        legacy behavior."""
+        ws = getattr(self, "silo_workspace", None)
+        if (ws is None or not ws.enabled or ws.mode == "single"
+                or not (2 <= int(getattr(ws, "active_pane", 1)) <= 4)):
+            return False
+        return bool(self._workspace_open_slot(
+            int(ws.active_pane), int(slot), bool(is_archive)))
+
+    def _workspace_assign_hovered(self, pane_no, button):
+        """Shift+N over a Silo row: assign it to pane N (1 = main pane).
+
+        Auto-expands the layout when the setting allows and the target
+        pane does not exist yet. Never edits the hovered Silo. Pane 1
+        goes through the established `_switch_to_slot` owner workflow;
+        secondary panes keep the independent-view allocation path.
+        """
+        pane_no = int(pane_no)
+        if not (1 <= pane_no <= 4):
+            return False
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled:
+            return False
+        slot = int(getattr(button, "global_idx", -1))
+        is_archive = bool(getattr(button, "is_archive", False))
+        # validate the target BEFORE any layout mutation: auto-expansion is
+        # not rolled back, so it must only happen when the assignment will
+        # actually stick.
+        texts = self._workspace_silo_texts(is_archive).get(
+            self.get_current_category())
+        if not isinstance(texts, list) or not (0 <= slot < len(texts)):
+            return False
+        if pane_no == 1:
+            # Shift+1 = open the hovered Silo in the MAIN editor. Same safe
+            # category/Silo transition a sidebar click uses: commit the
+            # outgoing text to its real owner first, then switch documents.
+            # Secondary panes and their assignments stay untouched.
+            same = (slot == getattr(self, "active_temp_slot", -1)
+                    and is_archive == getattr(self, "active_is_archive", False))
+            if not same:
+                self.commit_current_text()
+                self._switch_to_slot(slot, is_archive=is_archive)
+            if not sip.isdeleted(button):
+                button.repaint()
+            return True
+        auto_expand = self.data.get("workspace_auto_expand", "True") == "True"
+        if not ws.pane_available(pane_no):
+            if not auto_expand:
+                return False
+            new_mode = "quadro" if pane_no >= 3 else (
+                "duo_v" if self.data.get("workspace_duo_vertical",
+                                         "False") == "True" else "duo_h")
+            ws.set_mode(new_mode)
+        ok = self._workspace_open_slot(pane_no, slot, is_archive)
+        if ok and not sip.isdeleted(button):
+            button.repaint()
+        # the gesture was recognized: consume the keystroke even when the
+        # open was refused (a stray '!' must not land in an editor)
+        return ok or auto_expand
+
+    def _workspace_resolve_identity(self, entry):
+        """Resolve a persisted assignment's stable silo_id back to live
+        coordinates. Renames mint new ids for unchanged text; a move
+        carries the id. A vanished id returns None (the pane is dropped,
+        never silently re-targeted at whatever now occupies the slot)."""
+        if not isinstance(entry, dict):
+            return None
+        silo_id = str(entry.get("silo_id", ""))
+        if not silo_id or silo_id.startswith("pending::"):
+            return None
+        identities = getattr(self.state, "silo_identities", None) or {}
+        categories = self.data.get("categories")
+        for (cat, is_arc, slot), known in identities.items():
+            if known != silo_id:
+                continue
+            if not isinstance(categories, dict) or cat not in categories:
+                continue
+            texts = self._workspace_silo_texts(is_arc).get(cat)
+            if not isinstance(texts, list) or not (0 <= int(slot) < len(texts)):
+                continue
+            return {"category": cat, "slot": int(slot),
+                    "is_archive": bool(is_arc)}
+        return None
+
+    def _workspace_restore_from_settings(self):
+        """Startup restore: mode, ratios, active pane, then assignments
+        resolved through stable identity."""
+        from fastprompter.ui.silo_workspace import normalize_layout
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return
+        if getattr(self, "_initializing_ui", False):
+            # bounded retry: an init that never clears must not spin forever
+            attempts = int(getattr(self, "_workspace_restore_attempts", 0)) + 1
+            self._workspace_restore_attempts = attempts
+            if attempts <= 25:
+                QTimer.singleShot(200, weak_qt_callback(
+                    self,
+                    lambda window: window._workspace_restore_from_settings()))
+            return
+        self._workspace_restore_attempts = 0
+        layout = normalize_layout(self.data.get("workspace_layout_v1"))
+        ws.set_ratios_from_settings(layout.get("ratios") or {})
+        enable = self.data.get("workspace_enabled", "True") == "True"
+        ws.set_enabled(enable)
+        if enable and layout.get("mode") in ("duo_h", "duo_v", "quadro"):
+            ws.set_mode(layout["mode"])
+            self._workspace_on_mode_changed(ws.mode)
+        self._workspace_restore_assignments(layout.get("assignments") or {})
+        self._workspace_restore_pending_conflicts()
+        # Per-pane presentation survives restart: apply AFTER assignments so a
+        # mode is attached to a resolved document, never to a stale pane.
+        for key, mode in (layout.get("pane_modes") or {}).items():
+            try:
+                pane_no = int(key)
+            except (TypeError, ValueError):
+                continue
+            pane = ws.pane(pane_no) if 2 <= pane_no <= 4 else None
+            if pane is not None and getattr(pane, "mode", None) != mode:
+                pane.set_mode(mode)
+        if layout.get("active_pane") and enable:
+            ws.set_active_pane(int(layout["active_pane"]))
+        self._workspace_store_layout()
+
+    def sync_workspace_fonts(self, font=None):
+        """Push the canonical configured font to every workspace view.
+
+        T-1472: QTextEdit widgets with their own stylesheet do not inherit
+        QApplication's font, and a QTextDocument keeps the default font it had
+        when it was first created. Layout rebuilds and document attachment
+        therefore have to re-apply the one persisted font, never copy a
+        possibly stale widget font. No preference is written here.
+        """
+        if font is None:
+            font = self.configured_font()
+        try:
+            size = int(font.pointSize())
+        except (TypeError, ValueError):
+            size = 11
+        ta = getattr(self, "text_area", None)
+        doc = None
+        if ta is not None:
+            try:
+                ta.setFont(font)
+                doc = ta.document()
+                if doc is not None:
+                    doc.setDefaultFont(font)
+            except (RuntimeError, AttributeError):
+                pass
+        preview = getattr(self, "preview_area", None)
+        if preview is not None:
+            try:
+                preview.setFont(font)
+            except (RuntimeError, AttributeError):
+                pass
+        ws = getattr(self, "silo_workspace", None)
+        if ws is not None and hasattr(ws, "sync_fonts"):
+            ws.sync_fonts(font)
+        highlighter = getattr(self, "highlighter", None)
+        if highlighter is not None and hasattr(highlighter, "update_base_size"):
+            highlighter.update_base_size(size)
+
+    def _workspace_restore_assignments(self, entries):
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None or not ws.enabled:
+            return
+        for key, entry in (entries or {}).items():
+            try:
+                pane_no = int(key)
+            except (TypeError, ValueError):
+                continue
+            if not (2 <= pane_no <= 4):
+                continue
+            coords = self._workspace_resolve_identity(entry)
+            if coords is None:
+                continue  # vanished Silo: assignment dropped safely
+            self._workspace_open_slot(
+                pane_no, coords["slot"], coords["is_archive"],
+                category=coords["category"])
+
+    def _workspace_reset_for_profile(self):
+        """Profile boundary: flush, detach and drop every pane
+        document. Another profile's Silos must never keep writable views
+        or write stale text into the restored database."""
+        ws = getattr(self, "silo_workspace", None)
+        if ws is not None:
+            ws.shutdown()
+        self._workspace_flush_all_panes()
+        for pane_no in list((getattr(self, "_workspace_assignments", None)
+                             or {}).keys()):
+            self._workspace_detach_pane(pane_no)
+        for key, doc in list((getattr(self, "_workspace_pane_docs", None)
+                              or {}).items()):
+            try:
+                if doc is not None and not sip.isdeleted(doc):
+                    doc._fastprompter_workspace_pins = set()
+                    doc.deleteLater()
+            except (RuntimeError, AttributeError):
+                pass
+            self._workspace_pane_docs.pop(key, None)
+        self._workspace_release_all_view_documents()
+        if hasattr(self, "_workspace_silo_revisions"):
+            self._workspace_silo_revisions.clear()
+        if hasattr(self, "_workspace_accepted_content"):
+            self._workspace_accepted_content.clear()
+        if ws is not None:
+            ws.set_mode("single")
+
+    def _workspace_apply_enabled(self, checked):
+        """Settings toggle: enable/disable the multi-pane workspace."""
+        from fastprompter.ui.silo_workspace import normalize_layout
+        ws = getattr(self, "silo_workspace", None)
+        if ws is None:
+            return
+        if not checked:
+            self._workspace_flush_all_panes()
+            ws.set_enabled(False)
+            self._workspace_store_layout()
+            return
+        layout = normalize_layout(self.data.get("workspace_layout_v1"))
+        ws.set_ratios_from_settings(layout.get("ratios") or {})
+        ws.set_enabled(True)
+        if layout.get("mode") in ("duo_h", "duo_v", "quadro"):
+            ws.set_mode(layout["mode"])
+        self._workspace_restore_assignments(layout.get("assignments") or {})
+        for key, mode in (layout.get("pane_modes") or {}).items():
+            try:
+                pane_no = int(key)
+            except (TypeError, ValueError):
+                continue
+            pane = ws.pane(pane_no) if 2 <= pane_no <= 4 else None
+            if pane is not None and getattr(pane, "mode", None) != mode:
+                pane.set_mode(mode)
+        if layout.get("active_pane"):
+            ws.set_active_pane(int(layout["active_pane"]))
 
     def open_color_settings(self):
         from fastprompter.ui.settings import ColorConfigDialog
@@ -17286,7 +20854,7 @@ class FastPrompter(
             dlg = ColorConfigDialog(self)
             dlg.exec()
         finally:
-            if dlg is not None:
+            if dlg is not None and self._widget_alive(dlg):
                 dlg.deleteLater()
             self.ignore_focus_loss = False
 
@@ -17299,14 +20867,20 @@ class FastPrompter(
             dlg = BackupDialog(self)
             dlg.exec()
         finally:
-            if dlg is not None:
+            # exec() returns after the dialog may have already destroyed itself:
+            # its own accept handler calls deleteLater() and Qt can flush that
+            # deletion while the nested event loop is still unwinding. The Python
+            # wrapper then survives while the C++ object is gone, so a second
+            # deleteLater() raises "wrapped C/C++ object ... has been deleted".
+            if dlg is not None and self._widget_alive(dlg):
                 dlg.deleteLater()
-            else:
+            elif dlg is None:
                 # construction raised after super().__init__(): retire the orphan
                 for child in list(self.children()):
                     try:
                         if isinstance(child, BackupDialog):
-                            child.deleteLater()
+                            if self._widget_alive(child):
+                                child.deleteLater()
                     except RuntimeError:
                         pass
             QTimer.singleShot(300, weak_qt_callback(
@@ -17342,6 +20916,26 @@ class FastPrompter(
                         self, tr("Error", self._current_lang),
                         tr("Restore aborted — your current data could not be "
                            "saved; nothing was touched.", self._current_lang))
+                    return
+                # Handoff §8: a restore is a destructive operation and must have
+                # a protected, versioned checkpoint behind it. The existing
+                # `.prerestore.bak` is a single same-name slot that the next
+                # restore overwrites; this generation is protected from ordinary
+                # retention. If it cannot be created, the restore is refused
+                # while the live database is still intact.
+                try:
+                    from fastprompter.utils.db_backup import checkpoint
+                    checkpoint(db_path, "restore")
+                except Exception as _checkpoint_exc:      # noqa: BLE001
+                    from fastprompter.core.logging import logger as _log
+                    _log.error("Restore aborted: no protected recovery "
+                               "checkpoint could be created (%s); the live "
+                               "database is unchanged", _checkpoint_exc)
+                    QMessageBox.critical(
+                        self, tr("Error", self._current_lang),
+                        tr("Restore aborted — a protected recovery checkpoint "
+                           "could not be created; nothing was touched.",
+                           self._current_lang))
                     return
                 # T-809: the watcher must quiesce BEFORE we close the live DB or
                 # replace it. A failed quiesce aborts the restore (the restored
@@ -17745,11 +21339,30 @@ class FastPrompter(
         self._update_last_geometry()
         super().moveEvent(event)
 
+    def _release_owned_toasts(self):
+        """Close every toast that belongs to this window.
+
+        T-1441: a toast is a top-level Tool window with no Qt parent, so it is
+        NOT owned by the window it belongs to. It survives that window's
+        destruction as a floating rectangle whose Snooze/Dismiss callbacks
+        point into a dead window. Profile switch already closes them
+        (``close_for_main``); the window close is the other exit and had no
+        owner at all.
+        """
+        try:
+            from fastprompter.ui.timer_toast import TimerToast
+            TimerToast.close_for_main(self)
+        except Exception:
+            from fastprompter.core.logging import logger
+            logger.debug("toast release on close failed")
+
     def closeEvent(self, event):
         # never exit leaving the user's desktop minimised on our account
         self.exit_zen_solo()
         # W2-002: during post-loop physical teardown, skip logical save fallback.
         if getattr(self, "_in_physical_teardown", False):
+            self._release_owned_toasts()
+            self._remove_app_event_filters()
             super().closeEvent(event)
             return
         # P0-6: the ONE finalization path is _pre_quit_logical_finalize --
@@ -17779,6 +21392,7 @@ class FastPrompter(
         # reopened resident process permanently retired. Worker retirement
         # belongs exclusively to _shutdown_application, which runs the same
         # close as part of the single canonical quiesce path.
+        self._release_owned_toasts()
         super().closeEvent(event)
         self.quit_app()
 
@@ -17806,6 +21420,7 @@ class FastPrompter(
 
         super().resizeEvent(event)
         self._apply_header_density()
+        self._schedule_editor_reflow()
         # a wrapping settings panel changes height when the window changes width
         if getattr(self, "mini_settings_frame", None) is not None and \
                 not sip.isdeleted(self.mini_settings_frame) and \
@@ -18129,6 +21744,9 @@ class FastPrompter(
         # underlines — see Settings > Editor > Typos)
         menu.addAction(tr("🔍 Check Typos in this project…", lang),
                        on_target(self.check_project_typos))
+        act_conflicts = menu.addAction(tr("Sync conflict", lang),
+                                       self.open_conflict_review_dialog)
+        act_conflicts.setEnabled(bool(self.data.get("workspace_pending_conflicts")))
         menu_pos = (global_pos if global_pos is not None
                     else (anchor or self.cat_combo).mapToGlobal(pos))
         try:
@@ -18246,6 +21864,26 @@ class FastPrompter(
             self.ignore_focus_loss = False
         self.activateWindow()
         if reply == QMessageBox.StandardButton.Yes:
+            # SRC-199 Wave E: deleting a project is a mass deletion. It may
+            # not run without a protected, currently verified recovery
+            # checkpoint that covers the attachment tree this operation is
+            # about to destroy. A checkpoint failure refuses the delete while
+            # every byte is still intact.
+            from fastprompter.utils.db_backup import checkpoint as _checkpoint
+            try:
+                _checkpoint(self.state.db_path, "mass-delete")
+            except Exception as _checkpoint_exc:      # noqa: BLE001
+                from fastprompter.core.logging import logger as _lg
+                _lg.error(
+                    "category delete ABORTED: no protected recovery "
+                    "checkpoint could be created (%s); nothing was touched",
+                    _checkpoint_exc)
+                QMessageBox.critical(
+                    self,
+                    tr("Error", self._current_lang),
+                    str(_checkpoint_exc),
+                )
+                return
             # Snapshot BEFORE any retirement: the undo restore needs the
             # folder mappings intact so trash-restore knows where files
             # belong. Captured now; popped again if retirement fails.
@@ -18853,6 +22491,11 @@ class FastPrompter(
                 for doc in docs:
                     if doc is None or doc is active_doc:
                         continue
+                    # T-1466: a document a workspace pane still shows is
+                    # pinned; the pane keeps the authoritative reference
+                    # and the flush path stays valid across the eviction.
+                    if getattr(doc, "_fastprompter_workspace_pins", None):
+                        continue
                     try:
                         doc.deleteLater()
                     except (AttributeError, RuntimeError):
@@ -18860,6 +22503,17 @@ class FastPrompter(
 
     def _reset_profile_document_caches(self):
         """Drop every document-derived cache at a profile ownership boundary."""
+        # A record from the outgoing profile may share a slot, category and
+        # even a document id; only the profile boundary makes it stale. Guard
+        # the call: cache-reset oracles use a minimal host without the full
+        # interaction-view controller.
+        bump = getattr(self, "_bump_interaction_view_generation", None)
+        if callable(bump):
+            bump()
+        # T-1466: workspace views go FIRST — they may still reference other
+        # documents; after this call no pane holds a writable document.
+        if hasattr(self, "silo_workspace"):
+            self._workspace_reset_for_profile()
         active_doc = getattr(getattr(self, "text_area", None),
                              "document", lambda: None)()
         seen = set()
@@ -19001,6 +22655,29 @@ class FastPrompter(
             cache.pop(next(iter(cache)))
         return fingerprint
 
+    def _on_cat_index_changed(self, index):
+        """Silo switch boundary: no autosave/flush until the new document is attached.
+
+        QComboBox changes its currentIndex BEFORE this slot runs, so a plain
+        ``connect(on_tab_changed)`` let the 10-second save timer observe the
+        new category with the outgoing document still in the editor. The
+        T-1227 owner guard then correctly refused the flush and dumped the
+        user's text into a recovery artifact. Suspend the cache for the whole
+        transition instead; the switch itself commits the outgoing silo
+        through the explicit ``commit_current_text`` path.
+        """
+        already_suspended = getattr(self, "_suspend_cache", False)
+        if not already_suspended:
+            self._suspend_cache = True
+        was_switching = getattr(self, "_switching_category", False)
+        self._switching_category = True
+        try:
+            self.on_tab_changed(index)
+        finally:
+            self._switching_category = was_switching
+            if not already_suspended:
+                self._suspend_cache = False
+
     def on_tab_changed(self, index, prev_identity=None):
         if index < 0:
             return
@@ -19047,7 +22724,8 @@ class FastPrompter(
             self._remember_category_documents(prev_cat)
             _tab_phase("cache_store_evict", cache_store_started, prev_cat)
         self.data["last_tab_idx"] = index
-        self.commit_current_text()
+        if not getattr(self, "_switching_category", False):
+            self.commit_current_text()
         _tab_phase("commit", _tab_commit_started)
         self.cancel_editing(silent=True)
 
@@ -19554,6 +23232,27 @@ class FastPrompter(
         if order[new_pos] != self.active_temp_slot or self.editing_snippet:
             self._switch_to_slot(order[new_pos], is_archive=is_arc)
 
+    def _silo_display_position(self, idx):
+        """Visual row position of a Silo in the last rendered hierarchy.
+
+        Raw slot index is storage order, not display order: a pinned parent's
+        child can be the first visible row while its slot is 9. Returns None
+        when the target is not in the current display order.
+        """
+        cache = getattr(self, "_hierarchy_cache", None)
+        display_order = cache[0] if cache else None
+        if display_order and idx in display_order:
+            return display_order.index(idx)
+        return None
+
+    def _silo_display_page(self, idx):
+        """Page containing a Silo, computed from the hierarchy display order."""
+        pos = self._silo_display_position(idx)
+        if pos is None:
+            pos = int(idx)
+        return max(0, pos) // max(1, self._visible_silos)
+
+    @_switch_serialized
     def _switch_to_slot(self, idx, initial=False, is_archive=False,
                         sync_outgoing=True):
         # T-1456: a document switch must invalidate stale code candidates --
@@ -19564,7 +23263,7 @@ class FastPrompter(
         if is_archive:
             self.arc_silo_page = idx // 10
         else:
-            self.silo_page = idx // max(1, self._visible_silos)
+            self.silo_page = self._silo_display_page(idx)
 
         was_editing_snippet = bool(getattr(self, "editing_snippet", None))
         was_archive = getattr(self, "active_is_archive", False)
@@ -19610,6 +23309,7 @@ class FastPrompter(
             outgoing_txt = self._editor_text_snapshot()
             if outgoing_txt is None:
                 self._log_snapshot_unavailable("switch_silo", was_archive)
+                self._reflow_origin_slot = outgoing_slot
                 return
 
         # remember where we were before the document underneath us changes
@@ -19632,9 +23332,14 @@ class FastPrompter(
                     # document really owns this slot; otherwise refuse (recovery
                     # artifact) exactly like _flush_live_editor.
                     outgoing_doc = self._active_doc()
-                    if self._document_owner_matches(
+                    if (self._document_owner_matches(
                             self.active_temp_slot, was_archive,
-                            doc=outgoing_doc):
+                            doc=outgoing_doc)
+                            and (not callable(getattr(
+                                self, "_workspace_primary_write_allowed", None))
+                                 or self._workspace_primary_write_allowed(
+                                     self.get_current_category(), was_archive,
+                                     self.active_temp_slot, outgoing_doc, new_txt))):
                         self._sync_silo_folder(
                             self.get_current_category(),
                             old_arc_txt,
@@ -19659,8 +23364,13 @@ class FastPrompter(
                 new_text = outgoing_txt
                 if 0 <= old_slot < len(self.data["temp_presets"]):
                     outgoing_doc = self._active_doc()
-                    if self._document_owner_matches(old_slot, False,
-                                                    doc=outgoing_doc):
+                    if (self._document_owner_matches(old_slot, False,
+                                                    doc=outgoing_doc)
+                            and (not callable(getattr(
+                                self, "_workspace_primary_write_allowed", None))
+                                 or self._workspace_primary_write_allowed(
+                                     self.get_current_category(), False, old_slot,
+                                     outgoing_doc, new_text))):
                         old_text = self.data["temp_presets"][old_slot]
                         self._sync_silo_folder(self.get_current_category(), old_text, new_text)
                         self.data["temp_presets"][old_slot] = new_text
@@ -19696,6 +23406,7 @@ class FastPrompter(
             and self.active_temp_slot == idx
             and getattr(self, "active_is_archive", False) == is_archive
         ):
+            self._reflow_origin_slot = idx
             self._begin_batch_update()
             try:
                 self.text_area.setFocus()
@@ -19718,6 +23429,8 @@ class FastPrompter(
             self.cancel_editing(silent=True)
             self.active_temp_slot = idx
             self.active_is_archive = is_archive
+            self._switch_generation = getattr(self, "_switch_generation", 0) + 1
+            self._reflow_origin_slot = idx
 
             self._suspend_cache = True
             try:
@@ -19774,6 +23487,11 @@ class FastPrompter(
                     doc._fastprompter_flushed_rev = doc.revision()
                 except (RuntimeError, AttributeError):
                     pass
+                # T-1499: pane 1 is the legacy view. Attach a durable conflict
+                # for this Silo after the owner stamp, never by rewriting text.
+                active_coords = self._document_owner_stamp(idx, is_archive)
+                if self._workspace_coords_for_doc(doc) == active_coords:
+                    self._workspace_attach_pending_conflict(active_coords)
                 # The "Switch silo" snapshot was stamped against the document
                 # we were LEAVING (add_data_undo_state ran before the swap).
                 # Ctrl+Z routing compares the ACTIVE document's undo steps
@@ -19789,6 +23507,11 @@ class FastPrompter(
                 self._apply_text_alignment()
                 self._restore_centered_blocks()
                 self._restore_aligned_blocks()
+                # T-1471: the document was populated before this view had its
+                # final viewport, and the font/alignment applied above does not
+                # invalidate cached QTextLayouts. Rebuild the visual layout now,
+                # before cursor/scroll restoration, at the editor's real width.
+                self._reflow_document_for_editor(doc, self.text_area)
 
                 # "Remember Silo Scroll Position" ON restores the per-silo
                 # cursor/scroll captured on the last visit; OFF — or a
@@ -20231,6 +23954,25 @@ class FastPrompter(
             self.cat_combo.setCurrentIndex(idx)
 
     def refresh_temp_presets(self):
+        # T-1466: which secondary panes show each slot of THIS category
+        # (the ⧉N sidebar assignment indicator). Pane 1 IS the legacy
+        # active editor: its own active-marker stays unchanged.
+        ws_pane_of = {}
+        _ws = getattr(self, "silo_workspace", None)
+        if _ws is not None and _ws.enabled and _ws.mode != "single":
+            _cat = self.get_current_category()
+            for _no, _a in (getattr(self, "_workspace_assignments", None)
+                            or {}).items():
+                if (_a.get("category") == _cat and not _a.get("is_archive")
+                        and isinstance(_a.get("slot"), int)):
+                    ws_pane_of.setdefault(int(_a["slot"]), []).append(int(_no))
+            # T-1469: pane 1 is part of the SAME indicator system. When the
+            # workspace is active it owns the legacy silo slot, so that row
+            # must show a gold [1] chip alongside any secondary panes.
+            if not getattr(self, "active_is_archive", False):
+                _p1 = int(getattr(self, "active_temp_slot", -1))
+                if _p1 >= 0 and _cat == self.get_current_category():
+                    ws_pane_of.setdefault(_p1, []).append(1)
         total = len(self.data["temp_presets"])
         if total == 0:
             self.silos_section.setVisible(False)
@@ -20339,10 +24081,6 @@ class FastPrompter(
             if not is_pinned and not is_child and first_unpinned_ui_index == -1 and pinned_list:
                 first_unpinned_ui_index = i
 
-            text = (raw[:100] if len(raw) > 100 else raw).replace("\n", " ").strip()
-            if text.startswith("#"):
-                text = text[1:].lstrip()
-
             # labels were built by the hierarchy walk above, so a
             # grandchild reads 1.1.1 rather than being mislabelled 1.1
             display_idx = label_of.get(slot_idx)
@@ -20352,43 +24090,32 @@ class FastPrompter(
                                if slot_idx in unpinned else slot_idx + 1)
 
             line_count = self._cached_silo_line_count(raw, slot_idx)
-            line_str = str(line_count) if line_count > 0 else ""
 
             # the rightmost 📁N button carries the file count — the text
             # counter stays lines-only (no duplicated 📁)
             fcount = self._silo_file_count(slot_idx)
-            # No "📌 " text prefix — the pin button itself is the indicator
-            # and its click unpins (see DraggableSiloButton.update_data)
-            if is_child:
-                label = f"↳ {display_idx}: {text}" if text else f"↳ {display_idx}"
-            else:
-                label = f"{display_idx}: {text}" if text else f"{display_idx}"
-            # a silo bound to a file (Sync-Project or per-silo link) shows a
-            # 🔗 so it reads as "this row is synced" at a glance
-            if self._silo_is_synced(slot_idx):
-                label += " 🔗"
             is_active = (
                 (not getattr(self, "active_is_archive", False))
                 and (slot_idx == self.active_temp_slot)
                 and not getattr(self, "editing_snippet", None)
             )
-            bg_color = active_color if is_active else inactive_color
-            if text and slot_idx in self.silo_last_edited:
-                bg_color = self._overlay_silo_bg(bg_color, self.silo_last_edited[slot_idx])
-            title_bold = (
-                self.data.get("bold_hash_titles", "True") == "True"
-                and raw.lstrip().startswith("#")
+            # No "📌 " text prefix — the pin button itself is the indicator
+            # and its click unpins (see DraggableSiloButton.update_data).
+            # Shared row builder ensures full and incremental refreshes render
+            # identical hierarchy prefixes, pane chips, sync icons and tints.
+            row = self._build_silo_row_presentation(
+                slot_idx,
+                raw,
+                display_idx,
+                is_child,
+                is_active=is_active,
+                active_color=active_color,
+                inactive_color=inactive_color,
+                pane_marks=ws_pane_of.get(slot_idx),
+                line_count=line_count,
             )
-            has_hash = (
-                raw.lstrip().startswith("#")
-                and self.data.get("silo_color_box", "True") == "True"
-            )
-            silo_colors = self.data.get("silo_colors", {})
-            if not isinstance(silo_colors, dict):
-                silo_colors = {}
-            color_val = silo_colors.get(str(slot_idx), "")
-            color_hex = color_val if (has_hash or (color_val and self.data.get("silo_color_box", "True") == "True")) else ""
-            btn.update_data(label, slot_idx, bg_color, font_family, scale, line_count_str=line_str, is_pushed=is_active, title_bold=title_bold, is_child=is_child, fcount=fcount, has_children=len(kids)>0, is_collapsed=slot_idx in collapsed, has_hash=has_hash, color_hex=color_hex, is_pinned=is_pinned)
+            from fastprompter.ui.silo_workspace import PANE_COLORS as _PANE_COLORS
+            btn.update_data(row["label"], slot_idx, row["bg_color"], font_family, scale, line_count_str=row["line_str"], is_pushed=is_active, title_bold=row["title_bold"], is_child=is_child, fcount=fcount, has_children=len(kids)>0, is_collapsed=slot_idx in collapsed, has_hash=row["has_hash"], color_hex=row["color_hex"], is_pinned=is_pinned, pane_association=row["panes"], pane_accent=_PANE_COLORS)
 
         if show_gap and first_unpinned_ui_index != -1:
             # layout contains the buttons, so insertWidget at first_unpinned_ui_index puts it before that button
@@ -20451,7 +24178,7 @@ class FastPrompter(
                     gw.setFixedHeight(h)
                     font = gw.font()
                     font.setBold(True)
-                    font.setPointSize(max(8, int(self.data.get("font_size", 11)) - 1))
+                    font.setPointSize(max(8, self._font_size - 1))
                     gw.setFont(font)
                     
                     try:
@@ -20745,6 +24472,18 @@ class FastPrompter(
             if isinstance(kids, list) and new_idx not in kids:
                 kids.append(new_idx)
 
+        # An explicitly created child must be revealed. refresh_temp_presets
+        # omits descendants of collapsed parents, so expanding only the new
+        # child's ancestor chain (never unrelated branches) is required before
+        # the hierarchy is rebuilt and the child is selected.
+        collapsed = self.data.get("silo_collapsed")
+        if isinstance(collapsed, list):
+            ancestor = self.silo_parent_of(new_idx)
+            while ancestor is not None:
+                if ancestor in collapsed:
+                    collapsed.remove(ancestor)
+                ancestor = self.silo_parent_of(ancestor)
+
         self.mark_dirty()
         self.refresh_temp_presets()
         self._switch_to_slot(new_idx)
@@ -20906,8 +24645,6 @@ class FastPrompter(
             if presets:
                 self.active_temp_slot = max(
                     0, min(self.active_temp_slot, len(presets) - 1))
-                self.silo_page = self.active_temp_slot // max(
-                    1, self._visible_silos)
                 self._switch_to_slot(
                     self.active_temp_slot, initial=True, is_archive=False)
             self.cancel_editing()
@@ -21160,6 +24897,8 @@ class FastPrompter(
                 kid_menu = menu.addMenu(
                     tr("↳ Children", getattr(self, "_current_lang", "EN"))
                     + f" ({len(kids)})")
+                if sip.isdeleted(menu) or kid_menu is None or sip.isdeleted(kid_menu):
+                    return
                 for kid in kids:
                     if not (0 <= kid < len(presets)):
                         continue
@@ -21178,6 +24917,8 @@ class FastPrompter(
                 lambda i=idx: self.new_child_silo(i))
             preset_menu = menu.addMenu(
                 tr("▤ Fill from preset", getattr(self, "_current_lang", "EN")))
+            if sip.isdeleted(menu) or preset_menu is None or sip.isdeleted(preset_menu):
+                return
             if not self._add_silo_preset_actions(
                     preset_menu, lambda t, i=idx: self.fill_silo_from_preset(i, t)):
                 preset_menu.setEnabled(False)
@@ -21260,6 +25001,8 @@ class FastPrompter(
         # Replace Silo submenu — shows all non-empty silos to copy text from
         presets = self.data["archive_temp_presets"] if is_archive else self.data["temp_presets"]
         replace_menu = menu.addMenu("🔁 Replace from…")
+        if sip.isdeleted(menu) or replace_menu is None or sip.isdeleted(replace_menu):
+            return
         has_source = False
         for src_i, src_text in enumerate(presets):
             if src_i == idx or not src_text or not src_text.strip():
@@ -21297,6 +25040,12 @@ class FastPrompter(
         # archive slots.
         if not is_archive:
             transform_menu = menu.addMenu(tr("✨ Transform to…", getattr(self, "_current_lang", "EN")))
+            # A context menu is WA_DeleteOnClose. A re-entrant close (another
+            # right-click while the previous popup is tearing down) can delete
+            # the menu tree between addMenu() and the first addAction(). Never
+            # keep building into a wrapped C++ object that is already gone.
+            if sip.isdeleted(menu) or transform_menu is None or sip.isdeleted(transform_menu):
+                return
             current_type = self.data.get("silo_types", {}).get(str(idx), "text")
 
             def make_transform(tgt_type):
@@ -21345,7 +25094,11 @@ class FastPrompter(
         try:
             menu.exec(pos)
         finally:
-            menu.deleteLater()
+            # WA_DeleteOnClose already frees the menu when exec() closes it.
+            # A second delete touches a wrapped C++ object that no longer
+            # exists and raises RuntimeError in the window's event handler.
+            if not sip.isdeleted(menu):
+                menu.deleteLater()
             self.ignore_focus_loss = False
         self.activateWindow()
 
@@ -22444,11 +26197,12 @@ class FastPrompter(
             self, lambda window: window.simulate_ctrl_v()))
 
     def _insert_into_editor(self, text):
-        cursor = self.text_area.textCursor()
+        editor = self._command_editor()
+        cursor = editor.textCursor()
         cursor.insertText(text)
-        self.text_area.setTextCursor(cursor)
-        self.text_area.ensureCursorVisible()
-        self.text_area.setFocus()
+        editor.setTextCursor(cursor)
+        editor.ensureCursorVisible()
+        editor.setFocus()
         self.mark_dirty()
 
     @staticmethod
@@ -22593,6 +26347,9 @@ class FastPrompter(
         # here — the spec entry carries `action=None` so the editor does not
         # dispatch this chord too.
         add_shortcut("hk_pack_silo", "Ctrl+Shift+P", self.silo_bundle_quick_pack)
+        # T-1466: layout cycle Single -> Duo H -> Duo V -> Quadro.
+        add_shortcut("hk_workspace_mode", "Shift+Alt+Q",
+                     self._workspace_cycle_mode)
         add_shortcut("hk_line_nums", "Alt+Z",
                      lambda: self.set_line_numbers(
                          self.data.get("show_line_numbers", "False") != "True"))
@@ -22789,7 +26546,8 @@ class FastPrompter(
         except (TypeError, ValueError):
             weight = 4.0
         if mode == "words":
-            return int(round(len(text.split()) * max(0.1, min(10.0, weight))))
+            from fastprompter.core.text_stats import word_count
+            return int(round(word_count(text) * max(0.1, min(10.0, weight))))
         weight = max(1.0, min(20.0, weight))
         return int(round(len(text) / weight))
 
@@ -22817,7 +26575,26 @@ class FastPrompter(
             weight = 4.0
 
         if mode == "words":
-            word_count = self.text_area.document_word_count()
+            # PERF-004: the top bar is repainted from inside textChanged, so it
+            # must not force the O(block count) recount there. Ask for the
+            # cached aggregate and, while a structural edit has it marked
+            # stale, publish NOTHING rather than a number we already know to be
+            # wrong — the editor's settle timer calls back into this method
+            # with the reconciled count a moment later.
+            word_count = getattr(
+                self.text_area, "word_count_if_known", None)
+            word_count = word_count() if word_count is not None else None
+            if word_count is None:
+                if lbl.text():
+                    lbl.setText("")
+                pending_tip = tr(
+                    "Recalculating the word and token estimate for the open silo",
+                    getattr(self, "_current_lang", "EN")
+                )
+                if lbl.toolTip() != pending_tip:
+                    lbl.setToolTip(pending_tip)
+                self._set_topbar_semantic("lbl_token_count", False)
+                return
 
             weight = max(0.1, min(10.0, weight))
             tokens = int(round(word_count * weight))
@@ -23107,6 +26884,11 @@ class FastPrompter(
         if hasattr(self, "_code_run_debounce"):
             self._code_candidates = []
             self._code_run_debounce.start()
+        if getattr(self, "editing_snippet", None):
+            return
+        hook = getattr(self, "_workspace_view_text_changed", None)
+        if callable(hook):
+            hook(1, self.text_area)
 
     def _on_cache_timer(self):
         self.cache_current_text()
@@ -23149,6 +26931,12 @@ class FastPrompter(
                 if not self._document_owner_matches(slot, is_arc, doc=doc):
                     self._refuse_unowned_flush(slot, is_arc, doc,
                                                current_text)
+                elif (not callable(getattr(
+                        self, "_workspace_primary_write_allowed", None))
+                      or not self._workspace_primary_write_allowed(
+                          self.get_current_category(), is_arc, slot, doc,
+                          current_text)):
+                    self._last_cached_text = None
                 else:
                     self._last_cached_text = current_text
                     target = self.data["archive_temp_presets"] if is_arc else self.data["temp_presets"]
@@ -23285,6 +27073,13 @@ class FastPrompter(
                 self.tray_icon.hide()
         except Exception:
             pass
+        # The quit is committed: nothing can re-show these, and leaving them up
+        # would paint orphan toasts after the process drops its window.
+        # Guarded like the tray above: the exit-order contract drives this
+        # method on a stub window that carries only the attributes it asserts.
+        _release_toasts = getattr(self, "_release_owned_toasts", None)
+        if _release_toasts is not None:
+            _release_toasts()
         self._quit_in_progress = True
         try:
             try:
@@ -23540,10 +27335,55 @@ def main_entry():
     window.activateWindow()
 
     probe_marker = _release_probe_marker(sys.argv)
-    if probe_marker:
+    probe_native = "--release-probe-native" in sys.argv
+    if probe_marker or probe_native:
         def _write_release_probe_marker():
             try:
-                window.data["release_probe_marker"] = probe_marker
+                if probe_marker:
+                    window.data["release_probe_marker"] = probe_marker
+                if probe_native:
+                    # RUST-001 packaging probe: exercise EVERY adopted native
+                    # family under strict mode, so a bundled-but-unusable
+                    # extension cannot be reported as a native-enabled build.
+                    from fastprompter.core import (
+                        hashtags,
+                        link_tokens,
+                        markdown_refs,
+                        native_backend,
+                    )
+                    from fastprompter.ui import clipboard_tsv, qt_text_coords
+                    tags = hashtags.extract_tags("#release #probe #Release")
+                    grid = [["a", "b"], ["1", "2"]]
+                    tsv_ok = clipboard_tsv.decode_grid(
+                        clipboard_tsv.encode_grid(grid)) == grid
+                    refs = markdown_refs.find_markdown_refs(
+                        "see [d](a.md)")
+                    links = link_tokens.tokenize_block(
+                        "[d](https://x.test)")
+                    qt_py = qt_text_coords.qt_to_py("\U0001F600x", 2)
+                    qt_spans = qt_text_coords.convert_spans_py_to_qt(
+                        "\U0001F600x", [(0, 1)])
+                    ok = (
+                        tags == ["release", "probe"]
+                        and tsv_ok
+                        and len(refs) == 1
+                        and len(links) == 1
+                        and links[0].kind == "markdown"
+                        and qt_py == 1
+                        and qt_spans == [(0, 2)]
+                        and native_backend.status()["native_available"]
+                        and native_backend.native_execution_count() >= 5
+                    )
+                    if ok:
+                        window.data["release_probe_native"] = (
+                            "release,probe|tsv=ok|md=ok|links=ok|qt=ok")
+                    else:
+                        window.data["release_probe_native"] = (
+                            "FAILED|tags=" + ",".join(tags)
+                            + "|tsv=" + str(tsv_ok)
+                            + "|md=" + str(len(refs))
+                            + "|links=" + str(len(links))
+                            + "|qt=" + str(qt_py) + "/" + str(qt_spans))
                 ok = window.save_data_to_db(force=True, durable=True)
                 _log.info("release probe marker committed: %s", bool(ok))
             except Exception:
@@ -23686,6 +27526,12 @@ def _shutdown_application(window, app, lock):
     # is strictly pre-exit and occurs before the Qt event loop dies.
     # _shutdown_application owns PHYSICAL retirement only.
     setattr(window, "_in_physical_teardown", True)
+    try:
+        remove_flts = getattr(window, "_remove_app_event_filters", None)
+        if callable(remove_flts):
+            remove_flts()
+    except Exception:
+        pass
     try:
         if hasattr(window, "close"):
             window.close()

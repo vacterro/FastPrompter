@@ -188,6 +188,48 @@ def test_atomic_failure_preserves_old(store, monkeypatch):
 
 # --- 5. Import and Export roundtrip -----------------------------------------
 
+def test_non_finite_json_number_never_aborts_the_library(tmp_path):
+    """improve imp-vacterro-fastprompter-20261210-2 IMP-001.
+
+    Python's json emits and accepts ``Infinity`` even though it is not valid
+    JSON. A document carrying one in an integer field used to raise
+    OverflowError from ``int(float('inf'))``, escaping both the healing path
+    and the reader's ``except PresetValidationError`` -- one such file then
+    aborted the whole ``load()`` and the UI silently lost the library.
+    The literal must be classified as an unreadable document (skipped, bytes
+    kept) and the strict import must refuse it with PresetValidationError.
+    """
+    store = IntervalPresetStore(directory=str(tmp_path / "presets"))
+    good = store.create_preset("Good", [_sample_rule()], kind=KIND_SINGLE)
+    bad_rule = _sample_rule(end_minute=float("inf"))
+    bad_doc = {
+        "schema_version": 1,
+        "id": "infpreset01",
+        "name": "Infinity Preset",
+        "kind": KIND_SINGLE,
+        "rules": [bad_rule],
+    }
+    bad_path = tmp_path / "presets" / "infpreset01.json"
+    # json.dump emits the bare Infinity literal by default, exactly what a
+    # hand-edited or foreign producer document can contain.
+    bad_path.write_text(json.dumps(bad_doc), encoding="utf-8")
+    bad_bytes = bad_path.read_bytes()
+
+    presets = IntervalPresetStore(directory=str(tmp_path / "presets")).load()
+    assert [p["id"] for p in presets] == [good["id"]]
+    # A skipped document is never rewritten or deleted.
+    assert bad_path.read_bytes() == bad_bytes
+
+    with pytest.raises(PresetValidationError):
+        clean_preset(bad_doc, strict=True)
+    with pytest.raises(PresetValidationError):
+        store.import_document_bytes(bad_path.read_bytes())
+    # An ordinary out-of-range number still heals to the default rather than
+    # raising, so the healing path is unchanged for real JSON numbers.
+    healed = clean_rule(_sample_rule(end_minute=99999), strict=False)
+    assert healed["end_minute"] == 1439
+
+
 def test_export_import_roundtrip(store, tmp_path):
     p = store.create_preset("Exportable", [_sample_rule()], kind=KIND_SINGLE)
     doc = store.export_preset(p["id"])

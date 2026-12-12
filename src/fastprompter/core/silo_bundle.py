@@ -40,7 +40,7 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from urllib.parse import unquote, urlsplit
 
-from fastprompter.core import silo_index
+from fastprompter.core import native_backend, silo_index
 from fastprompter.core.markdown_refs import (
     encode_destination,
     find_markdown_refs,
@@ -215,7 +215,7 @@ def _omission(raw: str) -> str:
     return "[local path omitted]"
 
 
-def sanitize_residual_local_paths(text: str) -> tuple[str, int]:
+def _py_sanitize_residual_local_paths(text: str) -> tuple[str, int]:
     """Deterministically redact absolute workstation paths in generated share text.
 
     Leaves remote URLs (https://, http://) and safe relative paths intact, and
@@ -295,6 +295,30 @@ def sanitize_residual_local_paths(text: str) -> tuple[str, int]:
         pos = match.start() + len(raw) + len(trailing)
 
     return "".join(out), count
+
+
+def _native_silo_bundle_text_reason(*values) -> str | None:
+    """Native eligibility for text inputs, classified explicitly."""
+    for value in values:
+        if value is None:
+            continue
+        if type(value) is not str:
+            return "silo_bundle.text"
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return "silo_bundle.lone_surrogate"
+    return None
+
+
+def sanitize_residual_local_paths(text: str) -> tuple[str, int]:
+    """Redact residual local paths; Python canonical, native replays it."""
+    return native_backend.dispatch(
+        "silo_bundle.sanitize_residual_local_paths",
+        lambda: _py_sanitize_residual_local_paths(text),
+        lambda native: native.silo_bundle_sanitize(text),
+        unsupported_probe=lambda: _native_silo_bundle_text_reason(text),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -427,7 +451,7 @@ def _resolve_target(target: str, base_dir: str | None):
     return kind, None
 
 
-def find_local_refs(text: str, base_dir: str | None = None):
+def _py_find_local_refs(text: str, base_dir: str | None = None):
     """Every Markdown target in ``text``, in document order.
 
     ``base_dir`` is the folder a relative target is resolved against; without
@@ -448,6 +472,34 @@ def find_local_refs(text: str, base_dir: str | None = None):
             target_span=m.target_span,
         ))
     return refs
+
+
+def _local_refs_from_rows(rows) -> list[LocalRef]:
+    """Rebuild LocalRef records from native rows; finish the fragment
+    `os.path.exists` branch Python-side (filesystem probe, not text)."""
+    refs = []
+    for (raw, path, kind, is_image, doc_index, link_start, link_end,
+         target_start, target_end, needs_fragment, fragment_candidate) in rows:
+        if (needs_fragment and fragment_candidate is not None and path is not None
+                and not os.path.exists(path)
+                and os.path.exists(fragment_candidate)):
+            path = fragment_candidate
+        refs.append(LocalRef(
+            raw=raw, path=path, kind=kind, is_image=is_image,
+            doc_index=doc_index, link_span=(link_start, link_end),
+            target_span=(target_start, target_end)))
+    return refs
+
+
+def find_local_refs(text: str, base_dir: str | None = None):
+    """Local refs; Python canonical, native replays classification/resolution."""
+    return native_backend.dispatch(
+        "silo_bundle.find_local_refs",
+        lambda: _py_find_local_refs(text, base_dir),
+        lambda native: _local_refs_from_rows(
+            native.silo_bundle_local_refs(text, base_dir)),
+        unsupported_probe=lambda: _native_silo_bundle_text_reason(text, base_dir),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -896,7 +948,7 @@ _SEL_CLEAN_PREFIX = re.compile(r"^\s*(?:#{1,6}\s+|[•⁃‣\-\*\+]\s+|\d{1,4}[.
 _SEL_CLEAN_PRIORITY = re.compile(r"(?i)\b(P[0-3])(?::|\b)")
 
 
-def extract_selection_words(text: str, fallback_title: str = "") -> list[str]:
+def _py_extract_selection_words(text: str, fallback_title: str = "") -> list[str]:
     """Extract up to 3 meaningful words from selection for fast naming.
 
     Strips Markdown headings, bullets, image tokens, priority markers, punctuation.
@@ -923,6 +975,16 @@ def extract_selection_words(text: str, fallback_title: str = "") -> list[str]:
     if not meaningful:
         return ["selection"]
     return meaningful[:3]
+
+
+def extract_selection_words(text: str, fallback_title: str = "") -> list[str]:
+    """Selection words; Python canonical, native replays the pure chain."""
+    return native_backend.dispatch(
+        "silo_bundle.extract_selection_words",
+        lambda: _py_extract_selection_words(text, fallback_title),
+        lambda native: native.silo_bundle_selection_words(text, fallback_title),
+        unsupported_probe=lambda: _native_silo_bundle_text_reason(text, fallback_title),
+    )
 
 
 def fast_selection_basename(words: list[str]) -> str:

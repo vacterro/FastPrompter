@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
+from fastprompter.core import native_backend
+
 
 @dataclass(frozen=True)
 class CodeCandidate:
@@ -290,7 +292,71 @@ def detect_selection(text: str, sel_start: int, sel_end: int) -> CodeCandidate |
     )
 
 
-def detect_all(
+def _candidates_from_rows(rows, document_id, revision) -> list[CodeCandidate]:
+    return [
+        CodeCandidate(
+            language=language,
+            source=source,
+            start=start,
+            end=end,
+            confidence=confidence,
+            reason=reason,
+            ambiguous=ambiguous,
+            document_id=document_id,
+            revision=revision,
+        )
+        for language, source, start, end, confidence, reason, ambiguous in rows
+    ]
+
+
+_I64_MIN = -(2 ** 63)
+_I64_MAX = 2 ** 63 - 1
+
+
+def _native_code_detection_reason(text, caret_pos, sel_start, sel_end,
+                                   document_id, revision) -> str | None:
+    """Native eligibility for one detection, classified explicitly.
+
+    The native pipeline carries UTF-8 text plus three optional i64
+    positions. Selection bounds are validated against the document
+    length because the core indexes a char vector; out-of-range input
+    keeps its historical Python outcome and is never native coverage.
+    ``document_id``/``revision`` are wrapper-stamped, so they must still
+    be representable as the dataclass fields they land on.
+    """
+    if type(text) is not str:
+        return "code_detection.text"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "code_detection.lone_surrogate"
+    for value, code in ((caret_pos, "code_detection.caret_pos"),
+                        (sel_start, "code_detection.sel_start"),
+                        (sel_end, "code_detection.sel_end")):
+        if value is None:
+            continue
+        if type(value) is not int:
+            return code
+        if not _I64_MIN <= value <= _I64_MAX:
+            return code + "_range"
+    if sel_start is not None and sel_end is not None:
+        # Only a bound the core cannot index is unrepresentable. An empty
+        # or reversed selection is representable: both implementations
+        # simply skip the selection route for it.
+        if sel_start < 0 or sel_end > len(text) or sel_end < 0:
+            return "code_detection.selection_range"
+    if type(document_id) is not str:
+        return "code_detection.document_id"
+    try:
+        document_id.encode("utf-8")
+    except UnicodeEncodeError:
+        return "code_detection.document_id_lone_surrogate"
+    if type(revision) is not int:
+        return "code_detection.revision"
+    return None
+
+
+def _py_detect_all(
     text: str,
     *,
     caret_pos: int | None = None,
@@ -335,6 +401,40 @@ def detect_all(
         return [replace(doc, document_id=document_id, revision=revision)]
 
     return []
+
+
+def detect_all(
+    text: str,
+    *,
+    caret_pos: int | None = None,
+    sel_start: int | None = None,
+    sel_end: int | None = None,
+    document_id: str = "",
+    revision: int = 0,
+) -> list[CodeCandidate]:
+    """Full detection pipeline. Returns candidates in precedence order.
+
+    1. Explicit selection (if provided and non-empty)
+    2. Fenced block at caret
+    3. All fenced blocks (if unambiguous single block)
+    4. Standalone document heuristic
+
+    The Python pipeline is canonical; the optional native pipeline
+    replays the same precedence in one batch crossing, and the wrapper
+    stamps ``document_id``/``revision`` uniformly afterwards.
+    """
+    return native_backend.dispatch(
+        "code_detection.detect_all",
+        lambda: _py_detect_all(
+            text, caret_pos=caret_pos, sel_start=sel_start, sel_end=sel_end,
+            document_id=document_id, revision=revision),
+        lambda native: _candidates_from_rows(
+            native.code_detection_detect_all(
+                text, caret_pos, sel_start, sel_end),
+            document_id, revision),
+        unsupported_probe=lambda: _native_code_detection_reason(
+            text, caret_pos, sel_start, sel_end, document_id, revision),
+    )
 
 
 def language_display(lang_key: str) -> str:

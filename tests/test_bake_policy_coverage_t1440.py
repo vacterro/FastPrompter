@@ -18,10 +18,12 @@ import pytest
 import fastprompter.core.state as state_mod
 from fastprompter.core.state import _JSON_SETTINGS, _STRUCTURED_CODECS
 from tools.set_default_from_current import (
+    COPY_KEYS,
     EXCLUDED_KEYS,
     BakePolicyError,
     assert_policy_covers,
     build_bake_plan,
+    classify_key,
     policy_conflicts,
 )
 
@@ -33,6 +35,40 @@ RUNTIME_EXCLUDED = (
     "silo_bundle_meta_retry",
     "silo_pack_coverage",
 )
+
+# T-1473: live preview/layout preferences that were orphaned by later UI
+# features. They are intentional user preferences, so a bake must copy the
+# live value instead of resetting or excluding it.
+UI_PREFERENCE_COPIES = (
+    "preview_syntax",
+    "sidebar_last_expanded_width",
+    "sidebar_collapsed",
+)
+
+
+class TestLiveUIPreferencesAreCopied:
+    def test_new_ui_preferences_are_copy_classified(self):
+        for key in UI_PREFERENCE_COPIES:
+            assert key in COPY_KEYS, key
+            assert classify_key(key) == "copy", key
+
+    def test_live_ui_preferences_bake_without_unclassified_error(self):
+        source = {
+            "theme": "Dark Golden Vintage",
+            "preview_syntax": "Markdown",
+            "sidebar_last_expanded_width": "312",
+            "sidebar_collapsed": "True",
+        }
+        plan = build_bake_plan(source, base_defaults={}, check_assets=False)
+        assert plan.ok
+        assert plan.profile["preview_syntax"] == "Markdown"
+        assert plan.profile["sidebar_collapsed"] == "True"
+
+    def test_preview_syntax_ships_as_a_shipped_default(self):
+        from fastprompter.core.default_profile import DEFAULT_PROFILE
+        assert DEFAULT_PROFILE["preview_syntax"] == "Auto"
+        assert DEFAULT_PROFILE["sidebar_collapsed"] == "False"
+        assert DEFAULT_PROFILE["sidebar_last_expanded_width"] == 258
 
 
 class TestPersistedUniverseIsClassified:

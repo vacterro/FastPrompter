@@ -8,7 +8,6 @@ can never block the pipe.
 
 from __future__ import annotations
 
-import functools
 import json
 import os
 import subprocess
@@ -16,10 +15,11 @@ import threading
 import time
 
 from fastprompter.core.usage_limits.cli_tools import (
+    resolve_binary,
     silent_creationflags,
     silent_startupinfo,
 )
-from fastprompter.core.usage_limits.model import qualified_key
+from fastprompter.core.usage_limits.model import UNAVAILABLE, qualified_key
 
 # Tunables
 READ_STEP_S = 0.02
@@ -33,7 +33,10 @@ CANCEL_GRACE_S = 0.5
 # idle took 14s all by itself. 12s was tight enough to turn that first slow
 # answer into "timed out waiting for account/rateLimits/read" and then a full
 # ERROR snapshot, which shows up as a phantom dead account in the header.
-RESPONSE_WINDOW_S = 25.0
+# Three accounts are probed concurrently with the other vendors' CLIs, and a
+# second measurement on a loaded machine put initialize past 25s: 60s keeps
+# the same shape without turning contention into "error".
+RESPONSE_WINDOW_S = 60.0
 
 # Windows. Codex varies the window set by plan: Plus reports 300 (5h) plus
 # 10080 (weekly); Free reports a single 43200 (30-day) primary. Durations
@@ -41,9 +44,25 @@ RESPONSE_WINDOW_S = 25.0
 # so a real quota is never silently discarded as "unavailable".
 DURATION_LABELS = {300: "five_hour", 10080: "weekly", 43200: "monthly"}
 
+# Shown in place of a reading when the CLI itself is absent. The Codex CLI is
+# the ONLY source of Codex quota, so this is a machine state with one remedy,
+# not a probe failure: it names the missing piece and where to fix it.
+CLI_NOT_INSTALLED_SUMMARY = (
+    "Codex CLI is not installed — install it in AI Limit Settings, then "
+    "refresh")
+
 
 class JsonRpcError(Exception):
     pass
+
+
+class CliNotInstalledError(RuntimeError):
+    """The Codex CLI is absent, so no app-server can be spawned.
+
+    A distinct type because it is a STATE of this machine, not a probe fault:
+    it maps to ``UNAVAILABLE`` with an actionable summary, never to the raw
+    ``FileNotFoundError`` that ``Popen`` used to raise into the header.
+    """
 
 
 # -- live child registry ---------------------------------------------------
@@ -255,18 +274,17 @@ class AppServerSession:
             unregister_probe_process(self.proc)
 
 
-@functools.lru_cache(maxsize=1)
 def _resolve_codex_cmd() -> str:
-    if os.name != "nt":
-        return "codex"
-    for name in ("codex.cmd", "codex.exe", "codex.bat"):
-        for base in os.environ.get("PATH", "").split(os.pathsep):
-            if not base:
-                continue
-            cand = os.path.join(base, name)
-            if os.path.isfile(cand):
-                return cand
-    return "codex.cmd"
+    """Absolute path to the Codex CLI, or ``""`` when it is not installed.
+
+    ``resolve_binary`` covers PATH *and* the installer's own directories, so a
+    CLI installed while FastPrompter is running is still found. No placeholder
+    command is ever returned: handing a nonexistent ``codex.cmd`` to ``Popen``
+    is what produced ``FileNotFoundError: [WinError 2]`` in the header. The
+    result is deliberately NOT cached, or a CLI installed after startup would
+    stay invisible until restart.
+    """
+    return resolve_binary("codex")
 
 
 def _start_app_server(codex_home: str, label: str,
@@ -277,6 +295,8 @@ def _start_app_server(codex_home: str, label: str,
         env.pop(k, None)
     creationflags = silent_creationflags()
     cmd = codex_cmd or _resolve_codex_cmd()
+    if not cmd:
+        raise CliNotInstalledError("codex")
     proc = subprocess.Popen(
         [cmd, "app-server", "--stdio"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -293,20 +313,6 @@ def _start_app_server(codex_home: str, label: str,
         _stop_process(proc, CANCEL_GRACE_S)
         unregister_probe_process(proc)
         raise
-
-
-def _handshake_and_read_rates(session: AppServerSession) -> dict:
-    init = session.call("initialize", {
-        "clientInfo": {"name": "fastprompter", "version": "1.0.0"},
-        "capabilities": None,
-    }, timeout=RESPONSE_WINDOW_S)
-    if "error" in init:
-        raise JsonRpcError(f"initialize error: {init['error']}")
-    session.notify("initialized")
-    rl = session.call("account/rateLimits/read", timeout=RESPONSE_WINDOW_S)
-    if "error" in rl:
-        raise JsonRpcError(f"rateLimits error: {rl['error']}")
-    return rl.get("result") or {}
 
 
 KNOWN_POOL_LABELS = {
@@ -632,11 +638,25 @@ def probe_codex_home(codex_home: str, deadline: float | None = None,
         payload["codex_email"] = email
         payload["fetched_at"] = time.time()
         return payload
+    except (CliNotInstalledError, FileNotFoundError):
+        # A resolved binary can still vanish between the lookup and the spawn;
+        # that race must read as the same machine state, never as a probe fault.
+        return {"ok": False, "status": UNAVAILABLE,
+                "error_code": "cli_not_installed",
+                "error": CLI_NOT_INSTALLED_SUMMARY,
+                "five_hour": {"available": False}, "weekly": {"available": False}}
     except JsonRpcError as exc:
         err_str = str(exc)[:160]
         status = "AUTH_REQUIRED" if any(w in err_str.lower() for w in ("unauthorized", "401", "authentication", "auth required")) else "ERROR"
-        return {"ok": False, "status": status, "error": err_str,
-                "five_hour": {"available": False}, "weekly": {"available": False}}
+        payload = {"ok": False, "status": status, "error": err_str,
+                   "five_hour": {"available": False},
+                   "weekly": {"available": False}}
+        # A handshake that ran past its window is contention, not a broken
+        # account: the consumer may hide a first-sweep result with this code
+        # and retry next sweep instead of painting "error".
+        if "timed out" in err_str.lower():
+            payload["error_code"] = "probe_timeout"
+        return payload
     except Exception as exc:
         return {"ok": False, "status": "ERROR", "error": f"{type(exc).__name__}: {exc}"[:120],
                 "five_hour": {"available": False}, "weekly": {"available": False}}
@@ -696,6 +716,9 @@ def consume_codex_reset(codex_home: str, credit_id: str | None = None,
         if outcome in ("noCredit", "alreadyRedeemed", "nothingToReset", "unauthorized"):
             return {"ok": False, "error": f"outcome: {outcome}", "outcome": outcome}
         return {"ok": True, "outcome": outcome}
+    except (CliNotInstalledError, FileNotFoundError):
+        return {"ok": False, "error_code": "cli_not_installed",
+                "error": CLI_NOT_INSTALLED_SUMMARY}
     except JsonRpcError as exc:
         return {"ok": False, "error": str(exc)[:160]}
     except Exception as exc:
@@ -703,4 +726,3 @@ def consume_codex_reset(codex_home: str, credit_id: str | None = None,
     finally:
         if session is not None:
             session.close()
-

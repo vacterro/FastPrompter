@@ -1,0 +1,51 @@
+{
+  "unit": "fastprompter.core.code_detection.detect_all",
+  "method": "public wrapper detect_all under FASTPROMPTER_RUST_BACKEND=python vs rust, median/min of 15, warm (OnceLock regex compiled)",
+  "cases": {
+    "code30_document": {
+      "chars": 489,
+      "python_median_ms": 0.4914,
+      "python_min_ms": 0.3283,
+      "rust_median_ms": 0.0184,
+      "rust_min_ms": 0.0133,
+      "speedup_median": 26.707,
+      "speedup_min": 24.684
+    },
+    "prose200_document": {
+      "chars": 26489,
+      "python_median_ms": 0.7459,
+      "python_min_ms": 0.602,
+      "rust_median_ms": 0.0541,
+      "rust_min_ms": 0.0503,
+      "speedup_median": 13.787,
+      "speedup_min": 11.968
+    },
+    "mixed_x20_fences": {
+      "chars": 1520,
+      "python_median_ms": 0.2937,
+      "python_min_ms": 0.1925,
+      "rust_median_ms": 0.1156,
+      "rust_min_ms": 0.0891,
+      "speedup_median": 2.541,
+      "speedup_min": 2.16
+    },
+    "powershell30_document": {
+      "chars": 1239,
+      "python_median_ms": 0.7436,
+      "python_min_ms": 0.537,
+      "rust_median_ms": 0.0333,
+      "rust_min_ms": 0.0286,
+      "speedup_median": 22.33,
+      "speedup_min": 18.776
+    },
+    "small_fence": {
+      "chars": 22,
+      "python_median_ms": 0.0137,
+      "python_min_ms": 0.0103,
+      "rust_median_ms": 0.0105,
+      "rust_min_ms": 0.0093,
+      "speedup_median": 1.305,
+      "speedup_min": 1.108
+    }
+  }
+}

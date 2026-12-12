@@ -112,7 +112,14 @@ def test_first_mutation_is_gated_on_background_snapshot(
         "the first save must block until the background snapshot completes"
 
     release.set()
-    assert done.wait(5), "save must proceed once the snapshot is ready"
+    # The contract is "the save proceeds once the snapshot is ready", not "it
+    # proceeds within a machine-speed-derived window": a real SQLite backup
+    # plus a save takes however long the disk takes, and under a concurrent
+    # multi-shard verification flight it exceeded 5 s once (T-1520: the whole
+    # plane reported 1 failure here with zero errors, while this case is green
+    # standalone and under six CPU hogs). The bound only has to separate
+    # progress from a deadlock; it is not a performance claim.
+    assert done.wait(60), "save must proceed once the snapshot is ready"
 
 
 def test_migration_takes_one_synchronous_backup_before_schema_write(

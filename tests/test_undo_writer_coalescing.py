@@ -15,6 +15,8 @@ import os
 import threading
 import time
 
+import fastprompter.main as main_module
+
 
 def _make():
     from types import SimpleNamespace
@@ -60,15 +62,15 @@ def test_100_dispatches_one_writer_one_coalesced_snapshot(
         tmp_path, monkeypatch):
     calls = {"n": 0}
     release = threading.Event()
-    real_dump = json.dump
+    real_dump = main_module._undo_json_dump
 
-    def gated_dump(obj, f, **kw):
+    def gated_dump(obj, f):
         calls["n"] += 1
         if calls["n"] == 1:
             release.wait(10)
-        return real_dump(obj, f, **kw)
+        return real_dump(obj, f)
 
-    monkeypatch.setattr(json, "dump", gated_dump)
+    monkeypatch.setattr(main_module, "_undo_json_dump", gated_dump)
     s, F = _make()
     path = os.path.join(str(tmp_path), "p1_undo.json")
 
@@ -91,15 +93,15 @@ def test_100_dispatches_one_writer_one_coalesced_snapshot(
 def test_two_profile_paths_both_persist_newest(tmp_path, monkeypatch):
     calls = {"n": 0}
     release = threading.Event()
-    real_dump = json.dump
+    real_dump = main_module._undo_json_dump
 
-    def gated_dump(obj, f, **kw):
+    def gated_dump(obj, f):
         calls["n"] += 1
         if calls["n"] == 1:
             release.wait(10)
-        return real_dump(obj, f, **kw)
+        return real_dump(obj, f)
 
-    monkeypatch.setattr(json, "dump", gated_dump)
+    monkeypatch.setattr(main_module, "_undo_json_dump", gated_dump)
     s, F = _make()
     pa = os.path.join(str(tmp_path), "a_undo.json")
     pb = os.path.join(str(tmp_path), "b_undo.json")
@@ -122,15 +124,15 @@ def test_two_profile_paths_both_persist_newest(tmp_path, monkeypatch):
 def test_earlier_failed_write_still_fails_the_drain(tmp_path, monkeypatch):
     calls = {"n": 0}
     release = threading.Event()
-    real_dump = json.dump
+    real_dump = main_module._undo_json_dump
 
-    def gated_dump(obj, f, **kw):
+    def gated_dump(obj, f):
         calls["n"] += 1
         if calls["n"] == 1:
             release.wait(10)
-        return real_dump(obj, f, **kw)
+        return real_dump(obj, f)
 
-    monkeypatch.setattr(json, "dump", gated_dump)
+    monkeypatch.setattr(main_module, "_undo_json_dump", gated_dump)
     s, F = _make()
     pa = os.path.join(str(tmp_path), "a_undo.json")
     pb = os.path.join(str(tmp_path), "b_undo.json")
@@ -163,15 +165,15 @@ def test_writer_reused_across_batches_without_thread_pileup(
     """A live writer must absorb later dispatches, not spawn a second one."""
     calls = {"n": 0}
     release = threading.Event()
-    real_dump = json.dump
+    real_dump = main_module._undo_json_dump
 
-    def gated_dump(obj, f, **kw):
+    def gated_dump(obj, f):
         calls["n"] += 1
         if calls["n"] == 1:
             release.wait(10)
-        return real_dump(obj, f, **kw)
+        return real_dump(obj, f)
 
-    monkeypatch.setattr(json, "dump", gated_dump)
+    monkeypatch.setattr(main_module, "_undo_json_dump", gated_dump)
     s, F = _make()
     path = os.path.join(str(tmp_path), "u_undo.json")
 

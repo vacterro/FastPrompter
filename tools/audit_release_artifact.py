@@ -49,6 +49,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SOUNDS_REL = Path("src/fastprompter/sound")
 MANIFEST_REL = Path("sounds-redistributable.manifest")
 AUDIO_SUFFIXES = {".wav", ".mp3", ".ogg", ".flac", ".aif", ".aiff", ".m4a"}
+#: Local material that is provably never packaged. The build's own data-file
+#: contract excludes this prefix (FastPrompter.pyw:
+#: ``--noinclude-data-files=sound/_vault/*``) and `audit_payload` rejects any
+#: payload entry under it. Counting those bytes as "unvetted release source"
+#: made every audit on a machine that owns the private library fail with ~2500
+#: findings, which buries the findings that matter (T-1520).
+PRIVATE_SOUND_PREFIXES = ("_vault/",)
+#: Written by `tools/stage_release.py` into the tree a release is actually built
+#: from. Its presence is what makes "every source WAV must be allowlisted" a
+#: true statement: a developer tree legitimately holds the operator's private
+#: library next to the redistributable set, and those bytes never ship.
+STAGING_MARKER = ".fastprompter-release-staging.json"
+#: Findings that report local state without rejecting the artifact. Only used
+#: for audio that provably cannot be in the payload (see PRIVATE_SOUND_PREFIXES
+#: and the staging-tree contract); anything about the artifact itself is fatal.
+INFORMATIONAL_FINDINGS = {"LOCAL_SOUND_NOT_REDISTRIBUTABLE"}
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 DEFAULT_EXE = PROJECT_ROOT / "build" / "FastPrompter.exe"
 PROBE_RESULT = PROJECT_ROOT / "build" / "probe_release_result.json"
@@ -128,6 +144,11 @@ def parse_payload(payload: bytes) -> list[tuple[str, bytes]]:
     return entries
 
 
+def is_private_sound(rel: str) -> bool:
+    """True for local audio the build contract excludes from every artifact."""
+    return rel.replace("\\", "/").lower().startswith(PRIVATE_SOUND_PREFIXES)
+
+
 def source_audio(root: Path) -> dict[str, str]:
     """rel path -> sha256 for every WAV in the shipped sound folder."""
     sounds = root / SOUNDS_REL
@@ -198,22 +219,47 @@ def audit_payload(payload: bytes, root: Path) -> dict:
 
     # Both directions of allowlist drift, reported separately because they call
     # for different fixes: a manifest row with no file is a stale row, a source
-    # file with no manifest row is an unvetted file that will ship next build.
+    # file with no manifest row is unvetted source.
+    #
+    # Whether "unvetted" is a FAILURE depends on what the tree IS. A staging
+    # tree is the exact input of the build, so there every source WAV must be
+    # allowlisted. A developer tree also holds the operator's private library;
+    # those bytes are local-only, the artifact loop above already proved they do
+    # not ship, and failing on them produced 485 harmless findings that buried
+    # the real ones (T-1520). They are counted and named, never silently dropped.
+    staging_tree = (Path(root) / STAGING_MARKER).is_file()
+    unlisted = sorted(set(expected) - allowed)
     for rel in sorted(allowed - set(expected)):
         findings.append({"kind": "ALLOWLIST_NAMES_A_FILE_WITHOUT_SOURCE", "entry": rel})
-    for rel in sorted(set(expected) - allowed):
-        findings.append({"kind": "SOURCE_SOUND_NOT_ALLOWLISTED", "entry": rel})
-    for rel in sorted(set(expected) - set(seen)):
+    for rel in unlisted:
+        # Only audio that the build provably never packages may be treated as
+        # local state. An unlisted ordinary WAV is unvetted release source even
+        # in a developer tree (T-1521 final audit).
+        kind = ("LOCAL_SOUND_NOT_REDISTRIBUTABLE"
+                if not staging_tree and is_private_sound(rel)
+                else "SOURCE_SOUND_NOT_ALLOWLISTED")
+        findings.append({"kind": kind, "entry": rel})
+    for rel in sorted(allowed - set(seen)):
         findings.append({"kind": "SOURCE_SOUND_NOT_IN_PAYLOAD", "entry": rel})
+
+    private_in_payload = [
+        name for name, _data in audio if is_private_sound(normalise_entry_name(name))]
+    for name in private_in_payload:
+        findings.append({"kind": "PRIVATE_SOUND_IN_PAYLOAD", "entry": name})
 
     return {
         "mode": "artifact",
         "payload_entries": len(entries),
         "audio_entries": len(audio),
         "source_sounds": len(expected),
+        "unlisted_source_sounds": len(unlisted),
+        "redistributable_source_sounds": len(set(expected) & allowed),
+        "private_sounds_in_payload": len(private_in_payload),
+        "staging_tree": staging_tree,
         "allowlist_entries": len(allowed),
         "findings": findings,
-        "ok": not findings,
+        "ok": not [item for item in findings
+                   if item["kind"] not in INFORMATIONAL_FINDINGS],
     }
 
 
@@ -275,7 +321,10 @@ def main(argv: list[str] | None = None) -> int:
                 report["mode"] = "acceptance"
                 extra = require_acceptance_evidence(report["artifact_sha256"])
                 report["findings"].extend(extra)
-                report["ok"] = not report["findings"]
+                report["ok"] = not [
+                    finding for finding in report["findings"]
+                    if finding["kind"] not in INFORMATIONAL_FINDINGS
+                ]
     except UnreadableArtifact as exc:
         report = {"ok": False, "error": str(exc), "findings": [{"kind": "UNREADABLE_ARTIFACT"}]}
         if args.json_out:

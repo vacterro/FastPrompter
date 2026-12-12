@@ -410,17 +410,26 @@ class ClaudeProvider(UsageProvider):
         bridge = self._bridge_reading(account)
         desktop = {} if self._structured_source else self._desktop_reading(account)
 
-        # Fast path: if the statusline bridge or desktop sampler already holds
-        # a fresh reading (< 5 min), skip spawning the 7-second CLI process.
+        # Fast path: if the statusline bridge already holds a FRESH reading
+        # (< 5 min), skip spawning the 7-second CLI process. Claude Desktop's
+        # sampler is ONE signed-in account, so with several Claude homes it may
+        # only fill a gap -- never short-circuit the per-account CLI read, or a
+        # fresh sample for account A becomes account B's percentages.
         need_cli = True
         if bridge.get("windows"):
             captured = bridge.get("captured_at")
             if captured and (now - captured) < 300:
                 need_cli = False
-        elif desktop.get("windows") and desktop.get("fresh"):
-            captured = desktop.get("captured_at")
-            if captured and (now - captured) < 300:
-                need_cli = False
+        if need_cli:
+            try:
+                account_count = int(account.metadata.get("claude_account_count", 1))
+            except (TypeError, ValueError):
+                account_count = 1
+            if (account_count == 1 and desktop.get("windows")
+                    and desktop.get("fresh")):
+                captured = desktop.get("captured_at")
+                if captured and (now - captured) < 300:
+                    need_cli = False
 
         # An explicit refusal in Claude Code's own transcript beats any
         # percentage: the window is spent until it resets. This is the only

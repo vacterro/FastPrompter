@@ -1,0 +1,37 @@
+{
+  "adopted": false,
+  "backend_api": 1,
+  "corpus": {
+    "cards": 4500,
+    "columns": 3,
+    "lines": 9006
+  },
+  "decision": "NOT_ADOPTED",
+  "direct_median_ms": {
+    "direct_native": 8.532,
+    "direct_python": 7.449
+  },
+  "median_ms": {
+    "python": {
+      "public_parse": 7.072
+    },
+    "rust": {
+      "public_parse": 9.65
+    }
+  },
+  "module": "fastprompter.ui.silo_kanban",
+  "native_version": "0.8.73",
+  "output_signatures_match": true,
+  "program": "RUST-001",
+  "public_speedup_rust_vs_python": 0.733,
+  "repeat": 7,
+  "schema_version": 1,
+  "shadow_mismatches": 0,
+  "small_board": {
+    "calls": 20000,
+    "python_ms": 236.037,
+    "rust_ms": 270.505,
+    "speedup": 0.873
+  },
+  "ticket": "T-1556"
+}

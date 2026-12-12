@@ -182,3 +182,99 @@ def test_case_and_windows_separators_are_normalised(tmp_path, name):
     entries = [(name, data)] + clean_entries(root)[1:]
     report = gate.audit_payload(payload(*entries), root)
     assert "AUDIO_NOT_IN_SOURCE_TREE" not in kinds(report), report["findings"]
+
+
+# ==========================================================================
+# T-1520 — a staging tree and a developer tree are different authorities
+# ==========================================================================
+
+def test_a_staging_tree_rejects_an_unlisted_source_sound(tmp_path):
+    """The build input must be exactly the allowlist; unvetted source is fatal."""
+    root = fixture_root(tmp_path)
+    (root / gate.STAGING_MARKER).write_text("{}", encoding="utf-8")
+    (root / "src/fastprompter/sound/private.wav").write_bytes(wav(9))
+    report = gate.audit_payload(payload(*clean_entries(root)), root)
+    assert report["ok"] is False
+    assert "SOURCE_SOUND_NOT_ALLOWLISTED" in kinds(report)
+
+
+def test_a_developer_tree_reports_local_audio_without_rejecting_the_artifact(
+        tmp_path):
+    """The operator's private library is not unvetted release source."""
+    root = fixture_root(tmp_path)
+    private_dir = root / "src/fastprompter/sound/_vault"
+    private_dir.mkdir(parents=True, exist_ok=True)
+    (private_dir / "private_voice.wav").write_bytes(wav(9))
+    report = gate.audit_payload(payload(*clean_entries(root)), root)
+    assert report["ok"] is True, report["findings"]
+    assert "LOCAL_SOUND_NOT_REDISTRIBUTABLE" in kinds(report)
+    assert report["unlisted_source_sounds"] == 1
+    assert report["staging_tree"] is False
+
+
+def test_private_audio_inside_the_payload_is_rejected_even_in_a_dev_tree(tmp_path):
+    """Exclusion is a source-tree fact; the artifact contract stays absolute."""
+    root = fixture_root(tmp_path)
+    vault = root / "src" / "fastprompter" / "sound" / "_vault"
+    vault.mkdir()
+    (vault / "x.wav").write_bytes(wav(9))
+    entries = clean_entries(root) + [("sound/_vault/x.wav", wav(9))]
+    report = gate.audit_payload(payload(*entries), root)
+    assert report["ok"] is False
+    assert "SHIPPED_BUT_NOT_ALLOWLISTED" in kinds(report)
+    assert "PRIVATE_SOUND_IN_PAYLOAD" in kinds(report)
+    assert report["private_sounds_in_payload"] == 1
+
+
+def test_an_unlisted_payload_entry_is_rejected_even_in_a_dev_tree(tmp_path):
+    root = fixture_root(tmp_path)
+    (root / "src/fastprompter/sound/voice.wav").write_bytes(wav(7))
+    entries = clean_entries(root) + [("sound/voice.wav", wav(7))]
+    report = gate.audit_payload(payload(*entries), root)
+    assert report["ok"] is False
+    assert "SHIPPED_BUT_NOT_ALLOWLISTED" in kinds(report)
+
+
+def test_a_stale_manifest_row_stays_fatal_in_a_developer_tree(tmp_path):
+    root = fixture_root(tmp_path)
+    (root / "src/fastprompter/sound/voice.wav").write_bytes(wav(7))
+    (root / "sounds-redistributable.manifest").write_text(
+        "blip_b.wav\nbutton1.wav\nmissing.wav\n", encoding="utf-8")
+    report = gate.audit_payload(payload(*clean_entries(root)), root)
+    assert report["ok"] is False
+    assert "ALLOWLIST_NAMES_A_FILE_WITHOUT_SOURCE" in kinds(report)
+
+
+def test_an_unvetted_source_sound_is_fatal_even_in_a_developer_tree(tmp_path):
+    """Only provably private audio is informational (T-1521 final audit)."""
+    root = fixture_root(tmp_path)
+    (root / "src/fastprompter/sound/evil_unvetted.wav").write_bytes(wav(11))
+    report = gate.audit_payload(payload(*clean_entries(root)), root)
+    assert report["ok"] is False
+    assert "SOURCE_SOUND_NOT_ALLOWLISTED" in kinds(report)
+    assert "LOCAL_SOUND_NOT_REDISTRIBUTABLE" not in kinds(report)
+
+
+def test_acceptance_keeps_only_private_local_sounds_nonfatal(tmp_path, monkeypatch):
+    root = fixture_root(tmp_path)
+    private_dir = root / "src/fastprompter/sound/_vault"
+    private_dir.mkdir(parents=True, exist_ok=True)
+    (private_dir / "private_voice.wav").write_bytes(wav(12))
+    data = payload(*clean_entries(root))
+    artifact = tmp_path / "candidate.bin"
+    artifact.write_bytes(data)
+    exe_hash = gate.sha256_bytes(data)
+    probe = tmp_path / "probe.json"
+    probe.write_text(json.dumps({"ok": True, "exe_sha256": exe_hash}), encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(json.dumps({"exe_sha256": exe_hash}), encoding="utf-8")
+    monkeypatch.setattr(gate, "PROBE_RESULT", probe)
+    monkeypatch.setattr(gate, "RECEIPT", receipt)
+    report_path = tmp_path / "acceptance.json"
+    code = gate.main([
+        "--mode", "acceptance", "--payload-file", str(artifact),
+        "--root", str(root), "--json-out", str(report_path),
+    ])
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert "LOCAL_SOUND_NOT_REDISTRIBUTABLE" in kinds(report)
+    assert code == 0

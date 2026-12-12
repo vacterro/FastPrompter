@@ -6,6 +6,7 @@ avoiding startup overhead and stylesheet re-polishing on unshown widgets.
 
 from __future__ import annotations
 
+import copy
 import os
 
 from PyQt6.QtCore import Qt, QUrl
@@ -38,6 +39,25 @@ from fastprompter.main import (
 from fastprompter.ui.flow_layout import FlowLayout, flow_widget
 
 
+def select_text_file_paste_style(combo, data) -> str:
+    """Show the canonical paste preference and repair malformed data in place.
+
+    The editor already falls back to ``path`` for an unsupported value; the
+    combo must show the SAME choice instead of silently sitting on its first
+    item (content). The stored value is normalized too, so the next save
+    persists the documented fallback.
+    """
+    from fastprompter.core.state import normalize_text_file_paste_style
+    before = data.get("text_file_paste_style")
+    style = normalize_text_file_paste_style(before)
+    if before != style:
+        data["text_file_paste_style"] = style
+    index = combo.findData(style)
+    if index >= 0:
+        combo.setCurrentIndex(index)
+    return style
+
+
 def _tr_label(text, lang):
     """A QLabel that remembers its English source so it can be retranslated.
 
@@ -66,24 +86,90 @@ def _set_tr_tooltip(widget, tooltip, lang):
     widget._en_tooltip = tooltip
 
 
+def _bake_blocked_text(plan, lang):
+    return tr(
+        "Bake blocked: %d sound references cannot ship. "
+        "Apply is disabled until they are resolved; see Details.", lang
+    ) % len(plan.refused)
+
+
+def _bake_preview_rows(preview, lang):
+    """Short, bounded list of what the explicit omission would change."""
+    lines = [tr("Omit unsupported sound overrides:", lang)]
+    for row in preview[:20]:
+        lines.append(f"  {row['label']}: {row['from']} -> "
+                     f"{row['to']} [{row['status']}]")
+    if len(preview) > 20:
+        lines.append(f"  ... +{len(preview) - 20}")
+    unresolved = [row for row in preview if not row["shippable"]]
+    if unresolved:
+        lines.append(tr(
+            "%d repository defaults are also unshippable; those settings "
+            "remain blocked.", lang) % len(unresolved))
+    return "\n".join(lines)
+
+
 def confirm_bake_plan(plan, parent, lang) -> bool:
     """Show the bounded bake preview; True only on explicit Apply (T-1298).
 
-    A refused plan (non-packaged sound reference) disables Apply: there is no
-    silent-substitution path and no write from the preview itself.
+    A refused plan never writes on its own. The dialog offers an explicit,
+    previewed choice to omit unsupported sound overrides and keep the shipped
+    repository value; the reference preview is refreshed and Apply is
+    revalidated after that choice.
     """
     from tools.set_default_from_current import format_bake_preview
 
     box = QMessageBox(parent)
     box.setWindowTitle(tr("Set Defaults from Current", lang))
-    box.setText(tr("Bake the current profile into repository DEFAULT_PROFILE?",
-                   lang))
-    box.setDetailedText(format_bake_preview(plan))
+    text = tr("Bake the current profile into repository DEFAULT_PROFILE?",
+              lang)
     apply_btn = box.addButton(tr("Apply", lang),
                               QMessageBox.ButtonRole.AcceptRole)
     box.addButton(tr("Cancel", lang), QMessageBox.ButtonRole.RejectRole)
-    if not plan.ok:
-        apply_btn.setEnabled(False)
+    omit = None
+    preview = []
+    original_state = copy.deepcopy(plan.__dict__)
+
+    def refresh():
+        if plan.ok:
+            box.setText(text)
+            apply_btn.setEnabled(True)
+        else:
+            blocked = _bake_blocked_text(plan, lang)
+            box.setText(text + "\n\n" + blocked)
+            apply_btn.setEnabled(False)
+            apply_btn.setToolTip(blocked)
+        report = format_bake_preview(plan)
+        if preview:
+            report += "\n\n" + _bake_preview_rows(preview, lang)
+        box.setDetailedText(report)
+
+    if not plan.ok and plan.refused:
+        omit = QCheckBox(tr(
+            "Omit unsupported sound overrides (keep repository defaults)",
+            lang))
+        omit.setToolTip(tr(
+            "Only the listed sound preferences revert to the shipped "
+            "default. No file is copied and no Silo text is changed.", lang))
+        box.setCheckBox(omit)
+
+        def on_omit(state):
+            preview.clear()
+            if omit.isChecked():
+                from fastprompter.core.sound_library import managed_root, packaged_root
+                preview.extend(plan.omit_refused_assets(
+                    builtin_root=packaged_root(), user_root=managed_root()))
+            else:
+                # Restore the complete submitted plan, including derived
+                # fields -- a toggle is a preview choice, never a partial
+                # one-way mutation of the user's bake.
+                plan.__dict__.update(copy.deepcopy(original_state))
+            refresh()
+            del state
+
+        omit.stateChanged.connect(on_omit)
+
+    refresh()
     box.exec()
     return box.clickedButton() is apply_btn
 
@@ -273,6 +359,42 @@ def build_settings_tabs(self):
         lambda checked: (
             self.data.update(
                 {"fancyzones_fast": "True" if checked else "False"})
+            or self.mark_dirty()
+        ),
+    )
+    # T-1466 Duo/Quadro workspace switches.
+    self.cb_workspace = create_footer_cb(
+        "◫ Multi-pane workspace",
+        "Duo/Quadro: show two or four Silos side by side.\n"
+        "Shift+Alt+Q cycles Single → Duo → Duo vertical → Quadro.\n"
+        "Shift+1..4 over a Silo row opens it in that pane.",
+        self.data.get("workspace_enabled", "True") == "True",
+        lambda checked: (
+            self.data.update(
+                {"workspace_enabled": "True" if checked else "False"})
+            or self.mark_dirty()
+            or self._workspace_apply_enabled(checked)
+        ),
+    )
+    self.cb_workspace_expand = create_footer_cb(
+        "⤢ Auto-expand on Shift+N",
+        "Shift+1..4 grows the layout when the target pane does not\n"
+        "exist yet (Single → Duo, Duo → Quadro)",
+        self.data.get("workspace_auto_expand", "True") == "True",
+        lambda checked: (
+            self.data.update(
+                {"workspace_auto_expand": "True" if checked else "False"})
+            or self.mark_dirty()
+        ),
+    )
+    self.cb_workspace_duo_v = create_footer_cb(
+        "↕ Duo vertical by default",
+        "The Duo layout stacks the two panes instead of placing them\n"
+        "side by side",
+        self.data.get("workspace_duo_vertical", "False") == "True",
+        lambda checked: (
+            self.data.update(
+                {"workspace_duo_vertical": "True" if checked else "False"})
             or self.mark_dirty()
         ),
     )
@@ -483,6 +605,28 @@ def build_settings_tabs(self):
             {"image_paste_style": self.cb_img_paste.itemData(i) or "pill"})
             or self.mark_dirty()))
 
+    # How a pasted text FILE lands: read its contents, or insert its path.
+    # The default is the path because the operator asked for link-style
+    # pastes; switching back to contents is one combo click away.
+    self.lbl_text_file_paste = _tr_label("Paste", self._current_lang)
+    self.cb_text_file_paste = QComboBox()
+    self.cb_text_file_paste.addItem(
+        tr("Insert Text", self._current_lang), "content")
+    self.cb_text_file_paste.addItem(
+        tr("Plain path", self._current_lang), "path")
+    self.cb_text_file_paste.setToolTip(
+        tr("Insert Text", self._current_lang) + " / "
+        + tr("Plain path", self._current_lang))
+    _before_style = self.data.get("text_file_paste_style")
+    select_text_file_paste_style(self.cb_text_file_paste, self.data)
+    if self.data.get("text_file_paste_style") != _before_style:
+        self.mark_dirty()
+    self.cb_text_file_paste.currentIndexChanged.connect(
+        lambda i: (self.data.update(
+            {"text_file_paste_style":
+             self.cb_text_file_paste.itemData(i) or "path"})
+            or self.mark_dirty()))
+
     # Silos down the side, or across the top as tabs.
     self.lbl_silo_mode = _tr_label("Silos:", self._current_lang)
     self.cb_silo_mode = QComboBox()
@@ -499,6 +643,70 @@ def build_settings_tabs(self):
     self.cb_silo_mode.currentIndexChanged.connect(
         lambda i: self.apply_silo_tabs_mode(
             (self.cb_silo_mode.itemData(i) or "sidebar") == "tabs"))
+
+    # --- T-1494: Smart Links ------------------------------------------------
+    # One compact section for the whole link system: what is recognised, what
+    # the pointer does, and how Source view opens a link.
+    self.lbl_source_link_click = _tr_label("Source click:", self._current_lang)
+    self.cb_source_link_click = QComboBox()
+    self.cb_source_link_click.addItem(
+        tr("Single-click", self._current_lang), "Single-click")
+    self.cb_source_link_click.addItem(
+        tr("Ctrl+Click", self._current_lang), "Ctrl+Click")
+    self.cb_source_link_click.setToolTip(tr(
+        "Single-click: a click on a link in Source view opens it\n"
+        "Ctrl+Click: only Ctrl+click opens it, so a plain click is free\n"
+        "Alt+click always puts the caret inside a link without opening it",
+        self._current_lang))
+    _idx = self.cb_source_link_click.findData(
+        str(self.data.get("source_link_click", "Single-click")))
+    if _idx >= 0:
+        self.cb_source_link_click.setCurrentIndex(_idx)
+    self.cb_source_link_click.currentIndexChanged.connect(
+        lambda i: (self.data.update(
+            {"source_link_click": self.cb_source_link_click.itemData(i)
+             or "Single-click"})
+            or self.mark_dirty()))
+
+    def _apply_smart_links(key, checked):
+        """Store one Smart Links switch and push it to the Reading surface.
+
+        T-1494: the switches live in the ONE settings authority, so Reading
+        mode has to learn about a change at once -- not at the next render.
+        """
+        self.data.update({key: "True" if checked else "False"})
+        self.mark_dirty()
+        refresh = getattr(self, "refresh_preview_link_settings", None)
+        if callable(refresh):
+            refresh()
+
+    self.cb_smart_links = create_footer_cb(
+        "🔗 Smart Links",
+        "Recognise links anywhere in a note: bare URLs, www hosts,\n"
+        "mailto addresses, Markdown links and local files.\n"
+        "Click one to open it, hover it to copy its destination.",
+        self.data.get("smart_links_enabled", "True") == "True",
+        lambda checked: _apply_smart_links("smart_links_enabled", checked),
+    )
+    self.cb_smart_links_copy = create_footer_cb(
+        "📋 Copy on Hover",
+        "Show a small Copy button next to the link under the pointer.\n"
+        "It copies the destination only, query string and fragment included.",
+        self.data.get("smart_links_copy_hover", "True") == "True",
+        lambda checked: _apply_smart_links("smart_links_copy_hover", checked),
+    )
+    self.cb_smart_links_tooltip = create_footer_cb(
+        "💡 Link Tooltips",
+        "Show the destination of the link under the pointer.",
+        self.data.get("smart_links_tooltip", "True") == "True",
+        lambda checked: _apply_smart_links("smart_links_tooltip", checked),
+    )
+    self.cb_smart_links_feedback = create_footer_cb(
+        "✅ Link Feedback",
+        "Play the short confirmation sound when a link action runs.",
+        self.data.get("smart_links_feedback", "True") == "True",
+        lambda checked: _apply_smart_links("smart_links_feedback", checked),
+    )
 
     self.cb_double_line = create_footer_cb(
         "⇕ Double-Space Lists",
@@ -1209,20 +1417,33 @@ def build_settings_tabs(self):
     sync_row.addWidget(lbl_sync)
 
     self.combo_sync_mode = QComboBox()
-    self.combo_sync_mode.addItems(["Off", "Silo", "Hierarchy"])
+    # item text is honest about scope; itemData stays the persisted token so
+    # every existing profile's stored value keeps resolving unchanged.
+    self.combo_sync_mode.addItem(tr("Off", self._current_lang), "Off")
+    self.combo_sync_mode.addItem(tr("Current Silo", self._current_lang), "Silo")
+    self.combo_sync_mode.addItem(
+        tr("Current project (this category)", self._current_lang), "Hierarchy")
+    self.combo_sync_mode.addItem(
+        tr("All projects", self._current_lang), "All")
     self.combo_sync_mode.setToolTip(tr(
         "Off: no mirror.\n"
-        "Silo: keep a copy of the current silo on disk.\n"
-        "Hierarchy: mirror every silo, children in subfolders.\n"
+        "Current Silo: keep a copy of the active silo on disk.\n"
+        "Current project: mirror every silo of the ACTIVE project, children\n"
+        "  in subfolders. Other projects are not included.\n"
+        "All projects: mirror every silo of every visible project, one\n"
+        "  folder per project; children nest inside the current project only.\n"
         "One-way (app to disk) — files are never read back or deleted.",
         self._current_lang))
     mode_now = self.data.get("sync_mode", "Off")
-    if mode_now not in ("Off", "Silo", "Hierarchy"):
-        mode_now = "Off"
-    self.combo_sync_mode.setCurrentText(mode_now)
-    self.combo_sync_mode.currentTextChanged.connect(
-        lambda m: (self.data.update({"sync_mode": m}), self.mark_dirty(),
-                   self.sync_to_disk(force=True)))
+    _mode_idx = self.combo_sync_mode.findData(mode_now)
+    if _mode_idx < 0:
+        _mode_idx = 0          # unknown/legacy value: Off, and say so next save
+    self.combo_sync_mode.setCurrentIndex(_mode_idx)
+    self.combo_sync_mode.currentIndexChanged.connect(
+        lambda _i: (self.data.update(
+                        {"sync_mode": self.combo_sync_mode.currentData()}),
+                    self.mark_dirty(),
+                    self.sync_to_disk(force=True)))
     sync_row.addWidget(self.combo_sync_mode)
 
     self.btn_sync_path = _tr_button("Folder…", self._current_lang)
@@ -1547,6 +1768,10 @@ def build_settings_tabs(self):
             self.cb_window_presets, self.btn_manage_presets,
             self.cb_fast_zones, fast_row,
         ]),
+        _settings_group("Workspace", [
+            self.cb_workspace, self.cb_workspace_expand,
+            self.cb_workspace_duo_v,
+        ]),
         _settings_group("Silo look", [
             self.cb_silo_color_box, self.cb_trash_vision,
             self.cb_new_silo_paste_clipboard,
@@ -1574,6 +1799,7 @@ def build_settings_tabs(self):
         ]),
         _settings_group("Line metadata", [
             self.lbl_img_paste, self.cb_img_paste,
+            self.lbl_text_file_paste, self.cb_text_file_paste,
             self.cb_token_count, token_row,
         ]),
         _settings_group("Line heat", [
@@ -1590,6 +1816,11 @@ def build_settings_tabs(self):
         _settings_group("Typos", [
             self.cb_typo_check, self.btn_typo_colour,
             self.btn_typo_clear,
+        ]),
+        _settings_group("Smart Links", [
+            self.cb_smart_links, self.cb_smart_links_copy,
+            self.cb_smart_links_tooltip, self.cb_smart_links_feedback,
+            self.lbl_source_link_click, self.cb_source_link_click,
         ]),
     ]), tr("Editor", self._current_lang))
 

@@ -50,6 +50,11 @@ RESULT_PATH = PROJECT_ROOT / "build" / "probe_release_result.json"
 WM_CLOSE = 0x0010
 MARKER_KEY = "release_probe_marker"
 MARKER_PREFIX = "FP-RELEASE-PROBE-"
+#: The app's strict-mode probe exercises every adopted native family and
+#: stores this exact receipt. A Python-only or partially bundled build cannot
+#: produce it (T-1555 Wave B).
+NATIVE_PROBE_EXPECTED = (
+    "release,probe|tsv=ok|md=ok|links=ok|qt=ok")
 
 
 class ProbeFailure(RuntimeError):
@@ -152,13 +157,43 @@ def _force_kill(pid: int) -> None:
 
 
 class Probe:
-    def __init__(self, exe: Path, keep_temp: bool):
+    def __init__(self, exe: Path, keep_temp: bool, sandbox: bool = False,
+                 native: bool = False):
         self.exe = exe
         self.keep_temp = keep_temp
         self.checks: list[dict] = []
         self.marker = MARKER_PREFIX + uuid.uuid4().hex[:16]
-        self.temp_dir = Path(tempfile.mkdtemp(prefix="fastprompter-probe-"))
-        self.exe_copy = self.temp_dir / "FastPrompter.exe"
+        self.sandbox = sandbox
+        self.native = native
+        if sandbox:
+            sys.path.insert(0, str(PROJECT_ROOT / "src"))
+            from fastprompter.utils.storage_context import (
+                create_sandbox,
+                install,
+                subprocess_env,
+            )
+            # The EXE's own directory is a production root for the app.  If the
+            # sandbox root were that same directory (or below it), the app's
+            # own fail-closed validator would refuse the sandbox and fall back
+            # to the production mutex.  Keep them as siblings.
+            self.work_dir = Path(tempfile.mkdtemp(prefix="fastprompter-probe-"))
+            self.exe_copy = self.work_dir / "app" / "FastPrompter.exe"
+            self.exe_copy.parent.mkdir(parents=True)
+            context = create_sandbox(
+                "release-probe", parent_root=str(self.work_dir / "sandboxes"))
+            install(context)
+            self.env = subprocess_env(sandbox=context)
+            self.temp_dir = Path(context.root)
+            self.data_dir = Path(context.data_dir)
+        else:
+            self.env = None
+            self.work_dir = Path(tempfile.mkdtemp(prefix="fastprompter-probe-"))
+            self.temp_dir = self.work_dir
+            self.data_dir = self.temp_dir / "data"
+            self.exe_copy = self.temp_dir / "FastPrompter.exe"
+        if self.native:
+            self.env = dict(self.env or os.environ)
+            self.env["FASTPROMPTER_RUST_BACKEND"] = "strict_rust"
         self.processes: list[subprocess.Popen] = []
 
     def check(self, name: str, ok: bool, detail: str = "") -> None:
@@ -169,7 +204,8 @@ class Probe:
     def launch(self, extra_args: list[str] | None = None, wait: float = 8.0) -> subprocess.Popen:
         proc = subprocess.Popen(
             [str(self.exe_copy), *(extra_args or [])],
-            cwd=str(self.temp_dir),
+            cwd=str(self.exe_copy.parent),
+            env=self.env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -220,15 +256,18 @@ class Probe:
         proc.wait()
         raise ProbeFailure(f"{check_name}: graceful close timed out (forced kill was cleanup only)")
 
-    def read_marker(self, db_path: Path) -> str:
+    def read_setting(self, db_path: Path, key: str) -> str:
         connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
             row = connection.execute(
-                "SELECT value FROM settings WHERE key = ?", (MARKER_KEY,)
+                "SELECT value FROM settings WHERE key = ?", (key,)
             ).fetchone()
         finally:
             connection.close()
         return row[0] if row else ""
+
+    def read_marker(self, db_path: Path) -> str:
+        return self.read_setting(db_path, MARKER_KEY)
 
     def cleanup(self, remove_temp: bool = True) -> None:
         for proc in self.processes:
@@ -236,7 +275,7 @@ class Probe:
                 _force_kill(proc.pid)
         if self.keep_temp or not remove_temp:
             return
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
+        shutil.rmtree(self.work_dir, ignore_errors=True)
 
     def run(self) -> dict:
         sys.path.insert(0, str(PROJECT_ROOT / "src"))
@@ -251,13 +290,27 @@ class Probe:
 
         shutil.copy2(self.exe, self.exe_copy)
 
-        first = self.launch([f"--release-probe-write={self.marker}"])
+        db_path = self.data_dir / "local_data_v15.db"
+        first = self.launch(
+            [f"--release-probe-write={self.marker}"]
+            + (["--release-probe-native"] if self.native else []))
         self.check("starts and stays alive", True)
+        # Readiness is the app's own database, not a probe-side lock grab: a
+        # repeated acquire/release here would make the app see a live owner
+        # and legitimately hand off instead of becoming primary.
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline and not db_path.is_file():
+            if first.poll() is not None:
+                raise ProbeFailure(
+                    f"app exited before creating its database: "
+                    f"{first.returncode}")
+            time.sleep(0.25)
         self.check("app owns the writer mutex", not _try_acquire_lock()[0])
 
         second = subprocess.Popen(
             [str(self.exe_copy)],
-            cwd=str(self.temp_dir),
+            cwd=str(self.exe_copy.parent),
+            env=self.env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -268,7 +321,6 @@ class Probe:
             raise ProbeFailure("second instance did not hand off and exit")
         self.check("second instance hands off and exits", rc == 0, f"exit code {rc}")
 
-        db_path = self.temp_dir / "data" / "local_data_v15.db"
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not db_path.is_file():
             time.sleep(0.5)
@@ -280,6 +332,13 @@ class Probe:
             f"v{version} != v{CURRENT_SCHEMA_VERSION}",
         )
 
+        # The marker is written by the app's own 2s single-shot timer. A fast
+        # close used to race that timer (the DB existed but the row was still
+        # empty). Wait for the COMMIT, not a fixed delay, before closing.
+        marker_deadline = time.monotonic() + 25
+        while time.monotonic() < marker_deadline and not self.read_marker(db_path):
+            time.sleep(0.25)
+
         self.close_or_fail(first, "graceful shutdown releases the process")
         time.sleep(1.0)
         self.check("mutex released after graceful close", _try_acquire_lock()[0])
@@ -290,8 +349,16 @@ class Probe:
             marker_now == self.marker,
             f"stored marker {marker_now!r}",
         )
+        if self.native:
+            native_now = self.read_setting(db_path, "release_probe_native")
+            self.check(
+                "all adopted native families executed under strict mode",
+                native_now == NATIVE_PROBE_EXPECTED,
+                f"stored native probe {native_now!r}",
+            )
 
         relaunched = self.launch()
+        time.sleep(10)
         self.check("relaunch acquires the mutex", not _try_acquire_lock()[0])
         self.close_or_fail(relaunched, "second graceful shutdown")
         time.sleep(1.0)
@@ -300,8 +367,16 @@ class Probe:
             "persisted marker survives restart",
             self.read_marker(db_path) == self.marker,
         )
+        if self.native:
+            self.check(
+                "packaged native receipt survives restart",
+                self.read_setting(db_path, "release_probe_native")
+                == NATIVE_PROBE_EXPECTED,
+            )
         return {
             "ok": True,
+            "sandboxed": bool(self.sandbox),
+            "native": bool(self.native),
             "exe": str(self.exe),
             "exe_sha256": _sha256(self.exe),
             "marker": self.marker,
@@ -322,14 +397,26 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", nargs="?", default=DEFAULT_EXE)
     parser.add_argument("--keep-temp", action="store_true", help="keep the probe dir for forensics")
+    parser.add_argument(
+        "--sandbox", action="store_true",
+        help="run the EXE in FastPrompter's own isolated storage namespace, "
+             "so a live production instance does not hold its mutex")
+    parser.add_argument(
+        "--native", action="store_true",
+        help="require the packaged native backend: runs with "
+             "FASTPROMPTER_RUST_BACKEND=strict_rust and checks the app's own "
+             "hashtags probe row; requires --sandbox")
     args = parser.parse_args(argv)
+    if args.native and not args.sandbox:
+        parser.error("--native requires --sandbox")
 
     exe = Path(args.exe)
     if not exe.is_file():
         print(f"FAIL [exe exists] {exe} not found; build it with tools/build.py first")
         return 1
 
-    probe = Probe(exe.resolve(), args.keep_temp)
+    probe = Probe(exe.resolve(), args.keep_temp, sandbox=args.sandbox,
+                  native=args.native)
     try:
         result = probe.run()
     except ProbeFailure as exc:

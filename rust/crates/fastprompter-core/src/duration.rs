@@ -44,11 +44,68 @@ pub const MAX_SECONDS: i64 = 365 * 24 * 3600;
 
 /// `(names, seconds)` longest-first, canon `_UNITS` order.
 const UNITS: &[(&[&str], f64)] = &[
-    (&["weeks", "week", "wk", "w", "\u{043d}\u{0435}\u{0434}\u{0435}\u{043b}"], 7.0 * 24.0 * 3600.0),
-    (&["days", "day", "d", "\u{0434}\u{043d}\u{0435}\u{0439}", "\u{0434}\u{043d}\u{044f}", "\u{0434}\u{0435}\u{043d}\u{044c}", "\u{0434}"], 24.0 * 3600.0),
-    (&["hours", "hour", "hrs", "hr", "h", "\u{0447}\u{0430}\u{0441}\u{043e}\u{0432}", "\u{0447}\u{0430}\u{0441}\u{0430}", "\u{0447}\u{0430}\u{0441}", "\u{0447}"], 3600.0),
-    (&["minutes", "minute", "mins", "min", "m", "\u{043c}\u{0438}\u{043d}\u{0443}\u{0442}", "\u{043c}\u{0438}\u{043d}", "\u{043c}"], 60.0),
-    (&["seconds", "second", "secs", "sec", "s", "\u{0441}\u{0435}\u{043a}\u{0443}\u{043d}\u{0434}", "\u{0441}\u{0435}\u{043a}", "\u{0441}"], 1.0),
+    (
+        &[
+            "weeks",
+            "week",
+            "wk",
+            "w",
+            "\u{043d}\u{0435}\u{0434}\u{0435}\u{043b}",
+        ],
+        7.0 * 24.0 * 3600.0,
+    ),
+    (
+        &[
+            "days",
+            "day",
+            "d",
+            "\u{0434}\u{043d}\u{0435}\u{0439}",
+            "\u{0434}\u{043d}\u{044f}",
+            "\u{0434}\u{0435}\u{043d}\u{044c}",
+            "\u{0434}",
+        ],
+        24.0 * 3600.0,
+    ),
+    (
+        &[
+            "hours",
+            "hour",
+            "hrs",
+            "hr",
+            "h",
+            "\u{0447}\u{0430}\u{0441}\u{043e}\u{0432}",
+            "\u{0447}\u{0430}\u{0441}\u{0430}",
+            "\u{0447}\u{0430}\u{0441}",
+            "\u{0447}",
+        ],
+        3600.0,
+    ),
+    (
+        &[
+            "minutes",
+            "minute",
+            "mins",
+            "min",
+            "m",
+            "\u{043c}\u{0438}\u{043d}\u{0443}\u{0442}",
+            "\u{043c}\u{0438}\u{043d}",
+            "\u{043c}",
+        ],
+        60.0,
+    ),
+    (
+        &[
+            "seconds",
+            "second",
+            "secs",
+            "sec",
+            "s",
+            "\u{0441}\u{0435}\u{043a}\u{0443}\u{043d}\u{0434}",
+            "\u{0441}\u{0435}\u{043a}",
+            "\u{0441}",
+        ],
+        1.0,
+    ),
 ];
 
 pub fn is_py_space_pub(c: char) -> bool {
@@ -60,7 +117,7 @@ fn is_py_space(c: char) -> bool {
 }
 
 fn py_lower(s: &str) -> String {
-    uc::lower(&py_strip(s))
+    uc::lower(py_strip(s))
 }
 
 fn py_strip(s: &str) -> &str {
@@ -94,15 +151,18 @@ fn digit_value(c: char) -> Option<u32> {
     // its block — but a codepoint in a gap between blocks within a
     // merged range must not match. The ranges below keep each block
     // separate except that merged one; handle it by table lookup.
-    if DECIMAL_DIGIT_RANGES.binary_search_by(|&(lo, hi)| {
-        if cp < lo {
-            std::cmp::Ordering::Greater
-        } else if cp > hi {
-            std::cmp::Ordering::Less
-        } else {
-            std::cmp::Ordering::Equal
-        }
-    }).is_ok() {
+    if DECIMAL_DIGIT_RANGES
+        .binary_search_by(|&(lo, hi)| {
+            if cp < lo {
+                std::cmp::Ordering::Greater
+            } else if cp > hi {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+    {
         // Find the block lo <= cp with (cp - lo) < 10 by scanning the
         // (short) table for the containing range start aligned to 10.
         for &(lo, hi) in DECIMAL_DIGIT_RANGES {
@@ -216,15 +276,18 @@ fn match_unit(word: &str) -> Option<f64> {
 /// Parse an Nd-digit decimal (`123`, `1.5`, `1,5`) to f64 the way
 /// `float(s.replace(",", "."))` does for canon-shaped strings.
 fn parse_number(digits: &str) -> f64 {
-    let normalized: String = digits.chars().map(|c| {
-        if c == ',' {
-            '.'
-        } else if let Some(v) = digit_value(c) {
-            char::from_digit(v, 10).unwrap()
-        } else {
-            c
-        }
-    }).collect();
+    let normalized: String = digits
+        .chars()
+        .map(|c| {
+            if c == ',' {
+                '.'
+            } else if let Some(v) = digit_value(c) {
+                char::from_digit(v, 10).unwrap()
+            } else {
+                c
+            }
+        })
+        .collect();
     normalized.parse::<f64>().unwrap_or(f64::NAN)
 }
 
@@ -278,7 +341,9 @@ pub fn parse_duration_secs(text: &str) -> Option<i64> {
         let mut num_end = j;
         if j < chars.len()
             && (chars[j].1 == '.' || chars[j].1 == ',')
-            && chars.get(j + 1).is_some_and(|&(_, c)| digit_value(c).is_some())
+            && chars
+                .get(j + 1)
+                .is_some_and(|&(_, c)| digit_value(c).is_some())
         {
             let mut k = j + 1;
             while k < chars.len() && digit_value(chars[k].1).is_some() {
@@ -331,10 +396,7 @@ pub fn parse_duration_secs(text: &str) -> Option<i64> {
     let trailing_clean: String = trailing
         .trim_matches(|c| matches!(c, ' ' | ',' | ';' | '+' | '&' | '\t'))
         .to_string();
-    if !trailing_clean.is_empty()
-        && trailing_clean != "and"
-        && trailing_clean != "\u{0438}"
-    {
+    if !trailing_clean.is_empty() && trailing_clean != "and" && trailing_clean != "\u{0438}" {
         return None;
     }
     if !matched {
@@ -470,10 +532,7 @@ fn days_in_month(y: i64, m: i64) -> i64 {
 
 /// Proleptic-Gregorian (y,m,d) validation like `datetime.date`.
 fn valid_date(y: i64, m: i64, d: i64) -> bool {
-    (1..=9999).contains(&y)
-        && (1..=12).contains(&m)
-        && d >= 1
-        && d <= days_in_month(y, m)
+    (1..=9999).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m)
 }
 
 /// Add days to a (y,m,d) triple (proleptic Gregorian), or None when
@@ -515,8 +574,15 @@ fn add_days(y: i64, m: i64, d: i64, add: i64) -> Option<(i64, i64, i64)> {
     }
 }
 
-const TOMORROW: &[&str] = &["tomorrow", "tmr", "\u{0437}\u{0430}\u{0432}\u{0442}\u{0440}\u{0430}"];
-const TODAY: &[&str] = &["today", "\u{0441}\u{0435}\u{0433}\u{043e}\u{0434}\u{043d}\u{044f}"];
+const TOMORROW: &[&str] = &[
+    "tomorrow",
+    "tmr",
+    "\u{0437}\u{0430}\u{0432}\u{0442}\u{0440}\u{0430}",
+];
+const TODAY: &[&str] = &[
+    "today",
+    "\u{0441}\u{0435}\u{0433}\u{043e}\u{0434}\u{043d}\u{044f}",
+];
 
 /// `parse_when` on the lowered string with `now` as
 /// (year, month, day, hour, minute, second). Returns
@@ -581,9 +647,8 @@ pub fn parse_when_parts(
     }
     // bare time already passed (second precision on `now`) -> tomorrow
     if day_offset == 0 {
-        let passed = hour < nh
-            || (hour == nh && minute < nmi)
-            || (hour == nh && minute == nmi && ns > 0);
+        let passed =
+            hour < nh || (hour == nh && minute < nmi) || (hour == nh && minute == nmi && ns > 0);
         if passed {
             let r = add_days(y, mo, d, 1)?;
             y = r.0;
@@ -700,7 +765,10 @@ mod tests {
 
     #[test]
     fn headline_durations() {
-        assert_eq!(parse_duration_secs("4 days 11 hours"), Some(4 * 86400 + 11 * 3600));
+        assert_eq!(
+            parse_duration_secs("4 days 11 hours"),
+            Some(4 * 86400 + 11 * 3600)
+        );
         assert_eq!(parse_duration_secs("1h30"), Some(3600 + 30 * 60));
         assert_eq!(parse_duration_secs("45"), Some(45 * 60));
         assert_eq!(parse_duration_secs("soon"), None);
@@ -711,7 +779,10 @@ mod tests {
     #[test]
     fn clock_and_iso() {
         let now = (2026, 7, 21, 10, 0, 0);
-        assert_eq!(parse_when_parts("18:30", now), Some((2026, 7, 21, 18, 30, 0)));
+        assert_eq!(
+            parse_when_parts("18:30", now),
+            Some((2026, 7, 21, 18, 30, 0))
+        );
         assert_eq!(parse_when_parts("09:00", now), Some((2026, 7, 22, 9, 0, 0)));
         assert_eq!(
             parse_when_parts("2026-08-10 11:00", now),

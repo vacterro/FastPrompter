@@ -130,12 +130,12 @@ fn drive_len(path: &str) -> usize {
         // UNC: consume server up to next sep, then share up to next sep.
         let rest_start = second_idx + second.len_utf8();
         let rest = &path[rest_start..];
-        let Some(srv_end) = rest.find(|c| c == '/' || c == '\\') else {
+        let Some(srv_end) = rest.find(['/', '\\']) else {
             return path.len();
         };
         let share_start = rest_start + srv_end + 1;
         let share = &path[share_start..];
-        return match share.find(|c| c == '/' || c == '\\') {
+        return match share.find(['/', '\\']) {
             Some(end) => share_start + end,
             None => path.len(),
         };
@@ -149,7 +149,7 @@ fn drive_len(path: &str) -> usize {
 /// ntpath `basename`: splitdrive tail, then after the last separator.
 fn basename(path: &str) -> &str {
     let tail = &path[drive_len(path)..];
-    match tail.rfind(|c| c == '/' || c == '\\') {
+    match tail.rfind(['/', '\\']) {
         Some(idx) => &tail[idx + 1..],
         None => tail,
     }
@@ -185,9 +185,7 @@ pub fn label_for(filename: &str) -> String {
     }
     if i > 0 {
         let mut j = i;
-        while j < chars.len()
-            && matches!(chars[j], '_' | '-' | '.' | ' ')
-        {
+        while j < chars.len() && matches!(chars[j], '_' | '-' | '.' | ' ') {
             j += 1;
         }
         if j > i {
@@ -195,7 +193,10 @@ pub fn label_for(filename: &str) -> String {
         }
     }
 
-    let replaced: String = stem.chars().map(|c| if c == '_' { ' ' } else { c }).collect();
+    let replaced: String = stem
+        .chars()
+        .map(|c| if c == '_' { ' ' } else { c })
+        .collect();
     let label: String = replaced.trim_matches(is_py_space).to_string();
     if label.is_empty() {
         base.to_string()

@@ -64,6 +64,8 @@ TOOLTIP_CASES = [
 
 @requires_native
 def test_value_matches_canon(backend):
+    # XI §4: shortcut_display is python-intentional routing (0.929x) —
+    # strict runs the canon; native parity is proven at the direct export.
     for data, key in VALUE_CASES:
         owner = SimpleNamespace(data=dict(data))
         assert SD.shortcut_display(owner, key) == \
@@ -75,6 +77,8 @@ def test_value_matches_canon(backend):
 
 @requires_native
 def test_tooltip_matches_canon_including_exceptions(backend):
+    # XI §4: tooltip is python-intentional (0.729x) — strict runs the
+    # canon; direct-export parity lives in test_native_routing_t1598.
     for desc, shortcut in TOOLTIP_CASES:
         mine = _outcome(lambda: SD.tooltip_with_shortcut(desc, shortcut))
         canon = _outcome(
@@ -84,6 +88,7 @@ def test_tooltip_matches_canon_including_exceptions(backend):
 
 @requires_native
 def test_format_fuzz_matches_canon(backend):
+    # XI §4: python-intentional routing answers the canon in strict too.
     rng = random.Random(1588)
     alphabet = list("ab {}:<>^!01") + [
         "{}", "{0}", "{{", "}}", "{:>4}", "{0:<4}",
@@ -97,9 +102,6 @@ def test_format_fuzz_matches_canon(backend):
 
 
 def test_surrogate_is_unsupported_not_native(backend):
-    if backend == "strict_rust":
-        with pytest.raises(native_backend.NativeInputUnsupported):
-            SD.tooltip_with_shortcut("x\ud800y", "Ctrl+N")
-    else:
-        assert SD.tooltip_with_shortcut("x\ud800y", "Ctrl+N") == \
-            SD._py_tooltip_with_shortcut("x\ud800y", "Ctrl+N")
+    # XI §4: python-intentional — strict runs the canon (no refusal).
+    assert SD.tooltip_with_shortcut("x\ud800y", "Ctrl+N") == \
+        SD._py_tooltip_with_shortcut("x\ud800y", "Ctrl+N")

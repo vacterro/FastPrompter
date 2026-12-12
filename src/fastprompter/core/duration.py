@@ -286,16 +286,14 @@ def format_remaining(seconds: float, short: bool = False,
     long timer reads "4d 11h 05m" rather than "4d" — it overrides ``short``,
     which exists to shrink the label in a dense header.
     """
-    import math
-    finite = type(seconds) in (int, float) and not isinstance(seconds, bool) \
-        and math.isfinite(float(seconds))
-    return native_backend.dispatch(
+    # Adoption Policy 2.0 (T-1598): measured public speedup 0.668x
+    # (rust/migration/reports/duration_bench.json) — the crossing costs
+    # more than the divmod chain it replaces. Python-intentional; the
+    # Rust kernel remains covered by direct-export parity.
+    return native_backend.dispatch_to_python(
         "duration.format_remaining",
         lambda: _py_format_remaining(seconds, short, minutes),
-        lambda native: native.duration_format_remaining(
-            float(seconds), bool(short), bool(minutes)),
-        unsupported_reason=None
-        if finite else "duration.seconds")
+        "adoption.python_intentional:format_remaining_0.668x")
 
 
 # Ready-made choices for the dropdown, so nobody has to type at all.

@@ -10,7 +10,36 @@ import time
 from fastprompter.core.default_profile import DEFAULT_PROFILE
 from fastprompter.core.logging import logger
 from fastprompter.utils.path_safety import unique_temp_path
-from fastprompter.utils.paths import get_db_path
+from fastprompter.utils.paths import get_db_path, sqlite_read_uri
+
+#: One canonical choice for how a pasted text-file path lands. The editor,
+#: the settings combo, the settings loader/migration and the default-baking
+#: tool all resolve through ``normalize_text_file_paste_style`` so a malformed
+#: persisted value cannot mean "content" in one surface and "path" in another.
+TEXT_FILE_PASTE_STYLES = ("content", "path")
+TEXT_FILE_PASTE_DEFAULT = "path"
+
+
+def normalize_text_file_paste_style(value) -> str:
+    """The supported paste style, or the documented ``path`` fallback."""
+    return value if isinstance(value, str) and \
+        value in TEXT_FILE_PASTE_STYLES else TEXT_FILE_PASTE_DEFAULT
+
+
+def coerce_int_setting(value, default: int = 0) -> int:
+    """A persisted numeric setting as int, or its default for a non-number.
+
+    Settings are written with ``str()`` and profile JSON can arrive without the
+    SQL load-time coercion, so a caller that compares or indexes the raw value
+    must not assume it is already an int (T-1558: a string ``last_tab_idx``
+    crashed window initialisation with ``'<' not supported between int and
+    str``).
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
 
 # Settings whose value is a list or a dict and must therefore be written as
 # JSON. Everything else goes through str(), and a dict written that way comes
@@ -104,6 +133,17 @@ _JSON_SETTINGS = (
     # T-1466: user-defined default table layout template. A dict, must
     # round-trip as JSON or the saved layout reloads as one str() blob.
     "table_default_layout",
+    # T-1466 Duo/Quadro workspace layout: mode, pane assignments (stable
+    # silo ids), split ratios. A dict, so it must round-trip as JSON or the
+    # restored workspace silently reverts to Single mode.
+    "workspace_layout_v1",
+    # Profile-scoped unresolved workspace conflicts. The text and stable Silo
+    # identity must survive restart even when every view document is released.
+    "workspace_pending_conflicts",
+    # File Container chest: {folder_key: {filename: slot_index}}. Sparse, stable
+    # per-folder slot positions. Without JSON/codec, str(dict) round-trips as a
+    # string and file_container._chest_saved_slots() crashes on .get() (P1).
+    "silo_chest_order",
 )
 
 # Never stored in the settings table: they have tables of their own.
@@ -389,6 +429,18 @@ _STRUCTURED_CODECS = {
     # manual_cols, manual_rows, word_wrap}. Global/profile scope — controls
     # NEW tables only; per-silo presentation is in silo_view_state_all.
     "table_default_layout": (dict, {}, True),
+    # File Container chest: {folder_key: {filename: slot_index}}. Sparse, stable
+    # slot positions per silo folder. legacy_ast=True so pre-fix rows written as
+    # Python str(dict) (single quotes) recover via ast.literal_eval; a clean save
+    # rewrites canonical JSON. Malformed/wrong-type rows fall to {} safely.
+    "silo_chest_order": (dict, {}, True),
+    # T-1466 Duo/Quadro workspace layout (ui/silo_workspace.py). Versioned
+    # dict validated by normalize_layout(); malformed rows fall back to
+    # Single mode per the migration contract, never raise.
+    "workspace_layout_v1": (dict, {}, True),
+    # Unresolved shared-view conflicts: silo_id -> base/local/remote text and
+    # revision evidence. Malformed rows fail closed to an empty registry.
+    "workspace_pending_conflicts": (dict, {}, False),
 }
 
 
@@ -1339,10 +1391,6 @@ def _backup_retire_worker(key, token):
                     _BACKUP_GENERATION.pop(key, None)
 
 
-def _backup_workers_locked(key):
-    return _BACKUP_WORKERS.get(key, set())
-
-
 def _backup_request_backup(db_path, profile_id):
     """T01 / T02 / T03: ONE non-blocking atomic registration for a GUI
     backup request.
@@ -1604,6 +1652,7 @@ def _schedule_periodic_backup(db_path, profile_id, on_published=None):
                         try:
                             tmp = _prepare_backup_candidate(src, dest)
                         except Exception:
+                            _log.exception("backup candidate preparation failed (%s)", dest)
                             tmp = None
                         if tmp is not None:
                             published = _backup_publish_candidate_authorized(
@@ -1745,12 +1794,6 @@ class FatalRestoreError(RestoreError):
     def __init__(self, *args, repaired=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.repaired = bool(repaired)
-
-
-def _remove_checked(path):
-    """Remove ``path`` or raise; used where a leftover sidecar must refuse a
-    swap rather than be silently swallowed (CORE-001)."""
-    os.remove(path)
 
 
 def _restore_live_from_safety(destination, safety, owned_quarantines=()):
@@ -1940,8 +1983,29 @@ def _same_file(a, b):
                 == os.path.normcase(os.path.abspath(b)))
 
 
+def _aliases(a, b):
+    """True when two pathnames denote the same physical file.
+
+    ``_same_file`` answers for two EXISTING files. The safety-snapshot case
+    needs the same judgement for a path that is about to be created, so a
+    missing side falls back to a resolved, case-normalized comparison of the
+    real parent plus the basename -- which is what catches the alternate
+    spellings (``./live.db.prerestore.bak``) the restore dialog can hand in.
+    """
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        pass
+    try:
+        return (os.path.normcase(os.path.realpath(a))
+                == os.path.normcase(os.path.realpath(b)))
+    except OSError:
+        return (os.path.normcase(os.path.abspath(a))
+                == os.path.normcase(os.path.abspath(b)))
+
+
 def _open_read_only(path):
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+    return sqlite3.connect(sqlite_read_uri(path), uri=True, timeout=2.0)
 
 
 def _assert_snapshot_readable(path, max_user_version=CURRENT_SCHEMA_VERSION):
@@ -2057,8 +2121,22 @@ def restore_database(source, destination):
     version, _ = validate_database(source)
 
     # pre-restore safety snapshot of the CURRENT (valid) live database — the
-    # SQLite backup API so a not-yet-checkpointed WAL is included
-    safety = destination + ".prerestore.bak"
+    # SQLite backup API so a not-yet-checkpointed WAL is included.
+    #
+    # W2-001 (audit/18): the safety pathname is DETERMINISTIC
+    # (``<destination>.prerestore.bak``) and the UI offers ``*.bak`` files as
+    # restore sources, so the user can select exactly the file this snapshot
+    # is about to be written to. Publishing the snapshot there overwrote the
+    # selected source BEFORE the candidate read it: the restore then reported
+    # success while restoring the live data, and the older restore point was
+    # gone. The selected source must be immutable for the whole operation, so
+    # an aliasing request allocates a distinct, invocation-owned safety path
+    # instead.
+    preferred_safety = destination + ".prerestore.bak"
+    if _aliases(preferred_safety, source):
+        safety = unique_temp_path(preferred_safety, "safety")
+    else:
+        safety = preferred_safety
     try:
         src = _open_read_only(destination)
         try:
@@ -2580,6 +2658,30 @@ class FastPrompterState:
                     if os.path.getsize(self.db_path) > 24576:
                         self._start_safety_snapshot_async(backup_dest)
                 elif v is not None and 0 <= v < CURRENT_SCHEMA_VERSION:
+                    # Handoff §8: a migration is a high-risk operation and must
+                    # be preceded by a PROTECTED checkpoint. The `.bak` below is
+                    # single-slot — the next migration overwrites it — so it
+                    # cannot be the only copy behind a schema change. A versioned
+                    # generation is published first when it can be; the `.bak`
+                    # remains the mandatory refusal gate, so startup never
+                    # becomes dependent on the new path being writable.
+                    try:
+                        from fastprompter.utils.db_backup import checkpoint
+                        checkpoint(self.db_path, "migration")
+                    except Exception as exc:              # noqa: BLE001
+                        # SRC-199 Wave E: a schema migration rewrites the
+                        # store. The single-slot .bak is overwritten by the
+                        # next migration, so it is not an adequate recovery
+                        # point for a destructive operation. Refuse the
+                        # migration while the legacy database is intact.
+                        logger.error(
+                            "pre-migration checkpoint could not be published "
+                            "(%s); refusing the destructive schema migration",
+                            exc, exc_info=True)
+                        raise RuntimeError(
+                            "pre-migration checkpoint failed; the schema "
+                            "migration is refused and the database is "
+                            "unchanged") from exc
                     src = sqlite3.connect(self.db_path)
                     try:
                         # validated as a faithful readable COPY, not as a
@@ -2638,6 +2740,14 @@ class FastPrompterState:
                 elif key in ('last_tab_idx', 'active_temp_slot', 'font_size'):
                     try: self.data[key] = int(raw) if raw else 0
                     except (ValueError, TypeError): self.data[key] = 0
+                elif key == "text_file_paste_style":
+                    # A malformed/unsupported persisted value resolves to the
+                    # documented path fallback here and the canonical row is
+                    # rewritten, so editor, combo and bake cannot disagree.
+                    style = normalize_text_file_paste_style(raw)
+                    self.data[key] = style
+                    if raw != style:
+                        _structured_rewrite.append((key, style))
                 elif key in ('ui_scale', 'window_locked', 'sidebar_right'):
                     self.data[key] = raw
                 elif key == 'hide_font':
@@ -2830,7 +2940,9 @@ class FastPrompterState:
             visible = [c for c in self.data.get("cats_order", []) if c not in hidden]
             if not visible:
                 visible = self.data.get("cats_order", [])
-            active_cat = visible[min(self.data.get("last_tab_idx", 0), len(visible)-1)] if visible else "Code"
+            active_cat = visible[min(coerce_int_setting(
+                self.data.get("last_tab_idx", 0)), len(visible) - 1)] \
+                if visible else "Code"
             if active_cat not in self.data["temp_presets_all"]:
                 self.data["temp_presets_all"][active_cat] = (
                     [] if exact_extent else [""]*10)
@@ -3418,6 +3530,20 @@ class FastPrompterState:
             # nothing that changed.
             run_portable_backup(self.data, profile_id=self.profile_id,
                                 content_gen=self._exported_content_gen)
+        if ok:
+            # The versioned DB generation is concept B and is independent of the
+            # Markdown export above. It honours the operator's own interval and
+            # runs on a background thread: a 70 MB online backup takes about a
+            # second and must never stall the commit or the window.
+            try:
+                from fastprompter.utils.db_backup import (
+                    maybe_publish_scheduled,
+                )
+                maybe_publish_scheduled(self.db_path)
+            except Exception:
+                from fastprompter.core.logging import logger
+                logger.warning("scheduled database backup could not be started",
+                               exc_info=True)
         return bool(ok)
 
     def _dispatch_periodic_backup(self):
@@ -3450,6 +3576,79 @@ class FastPrompterState:
         import time as _time
         pid = self.profile_id if profile_id is None else profile_id
         self._last_backup_time_by_profile[pid] = _time.time()
+
+    def _flag_semantic_mass_change(self, current_temp, current_arc,
+                                   scan_temp, scan_arc):
+        """Detect and report semantic mass destruction before it is committed.
+
+        Compares non-empty content against the last COMMITTED snapshot, so a
+        whole-list replacement (every damaged slot becoming an empty row) is
+        visible, which a key-based delta cannot see. On a suspicious drop the
+        newest backup generation is marked protected -- it predates this
+        change, so it becomes a guaranteed recovery point -- and a structured
+        warning is logged. The save is never blocked: the operator may be doing
+        a legitimate bulk cleanup, and refusing legitimate edits to protect
+        against corruption would be its own kind of data loss.
+        """
+        try:
+            from fastprompter.utils.db_backup import (
+                assess_content_collapse,
+                assess_mass_change,
+                protect_newest_generation,
+                record_anomaly,
+            )
+
+            reports = []
+            if scan_temp and self._last_saved_temp is not None:
+                old_nonempty = {(c, i) for (c, i, txt) in self._last_saved_temp
+                                if (txt or "").strip()}
+                new_nonempty = {(c, i) for (c, i, txt) in current_temp
+                                if (txt or "").strip()}
+                verdict = assess_mass_change(len(old_nonempty - new_nonempty),
+                                             len(new_nonempty))
+                if verdict["suspicious"]:
+                    verdict["plane"] = "normal silos"
+                    reports.append(verdict)
+                collapse = assess_content_collapse(
+                    {(c, i): txt for (c, i, txt) in self._last_saved_temp},
+                    {(c, i): txt for (c, i, txt) in current_temp})
+                if collapse["suspicious"]:
+                    collapse["plane"] = "normal silos (replacement)"
+                    reports.append(collapse)
+            if scan_arc and self._last_saved_arc is not None:
+                old_nonempty = {(c, i) for (c, i, txt) in self._last_saved_arc
+                                if (txt or "").strip()}
+                new_nonempty = {(c, i) for (c, i, txt) in current_arc
+                                if (txt or "").strip()}
+                verdict = assess_mass_change(len(old_nonempty - new_nonempty),
+                                             len(new_nonempty))
+                if verdict["suspicious"]:
+                    verdict["plane"] = "archive silos"
+                    reports.append(verdict)
+                collapse = assess_content_collapse(
+                    {(c, i): txt for (c, i, txt) in self._last_saved_arc},
+                    {(c, i): txt for (c, i, txt) in current_arc})
+                if collapse["suspicious"]:
+                    collapse["plane"] = "archive silos (replacement)"
+                    reports.append(collapse)
+            if not reports:
+                return
+            protected = protect_newest_generation()
+            for report in reports:
+                record_anomaly("suspicious mass note loss", {
+                    **{k: v for k, v in report.items()
+                       if k in ("plane", "removed", "remaining", "share",
+                                "changed", "distinct_new_contents",
+                                "thresholds")},
+                    "protected_generation": (protected or {}).get("path"),
+                })
+            self._last_semantic_anomaly = {
+                "reports": reports,
+                "protected": protected,
+            }
+        except Exception:
+            # Detection must never break a save. The guard is advisory.
+            logger.warning("semantic anomaly check failed", exc_info=True)
 
     def _save_data_to_db_locked(self, current_text, ui_settings=None, force=False, sync=False, durable=False):
         if not self.conn:
@@ -3616,6 +3815,21 @@ class FastPrompterState:
 
         changed = bool(settings_to_save or to_insert_presets or to_delete_presets
                        or to_update_temp or temp_to_delete or arc_to_update or arc_to_delete)
+        # Handoff §7: a structurally perfect database can still have lost its
+        # content. The November incident was a whole-list REPLACEMENT, so the
+        # damaged slots became EMPTY ROWS -- an UPDATE, not a DELETE -- and a
+        # key-based delta cannot see it. Compare non-empty content instead, and
+        # when a single commit wipes most of a project, protect the newest
+        # backup generation (it predates this change) and warn loudly. The edit
+        # is still committed: this is detection, not a veto on bulk editing.
+        if changed:
+            # Only the planes actually scanned have a delta to compare; a
+            # snippet-only save never built current_temp, and passing it would
+            # raise UnboundLocalError and break the save.
+            self._flag_semantic_mass_change(
+                current_temp if scan_temp else set(),
+                current_arc if scan_arc else set(),
+                scan_temp, scan_arc)
         # T-1227: queued history transitions and an unsaved identity
         # backfill force the transaction even when the silo/settings deltas
         # are empty — the recovery predecessor must not wait for the next

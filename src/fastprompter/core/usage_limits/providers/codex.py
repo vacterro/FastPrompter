@@ -130,8 +130,13 @@ class CodexProvider(UsageProvider):
         ok = result.get("ok", False)
         if not ok:
             st = result.get("status") or ERROR
-            code = "identity_mismatch" if st == "IDENTITY_MISMATCH" else (
-                "auth_required" if st == "AUTH_REQUIRED" else "probe_failed"
+            # The probe may already know WHY (``cli_not_installed``); that code
+            # is what the header and the troubleshooter key on, so it wins over
+            # the generic fallback below.
+            code = str(result.get("error_code") or "") or (
+                "identity_mismatch" if st == "IDENTITY_MISMATCH" else (
+                    "auth_required" if st == "AUTH_REQUIRED" else "probe_failed"
+                )
             )
             return UsageSnapshot(
                 account=account, status=st,

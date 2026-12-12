@@ -82,8 +82,31 @@ def card_done(text: str) -> bool:
     return bool(m and m.group(4) and m.group(4).lower() == "x")
 
 
+def _board_from_native(columns) -> Board:
+    """Rebuild the public Board from the reference port's tuples (tests only)."""
+    board = Board()
+    for heading, name, end, cards in columns:
+        column = Column(heading, name, end)
+        for first, last, text, done in cards:
+            column.cards.append(Card(first, last, text, done))
+        board.columns.append(column)
+    return board
+
+
 def parse(lines: list[str]) -> Board:
-    """Read the board out of the text. Columns without cards still count."""
+    """Read the board out of the text. Columns without cards still count.
+
+    Python is the public backend. The Rust port remains a reference-only
+    parity control: after the Python parser was reduced to ONE regex match per
+    card line (T-1559), the native public path measured 0.733x, so dispatching
+    to it would make the public call slower. The port is kept and tested
+    directly against this canonical parser.
+    """
+    return _py_parse(lines)
+
+
+def _py_parse(lines: list[str]) -> Board:
+    """Canonical Python parser (parity reference and rollback)."""
     board = Board()
     for i, line in enumerate(lines):
         m = COLUMN_RE.match(line)
@@ -97,8 +120,11 @@ def parse(lines: list[str]) -> Board:
         card = None
         for i in range(col.heading + 1, col.end + 1):
             line = lines[i]
-            if is_card_line(line):
-                card = Card(i, i, card_text(line), card_done(line))
+            match = CARD_RE.match(line)
+            if match is not None and not match.group(1):
+                card = Card(
+                    i, i, match.group(5).strip(),
+                    bool(match.group(4) and match.group(4).lower() == "x"))
                 col.cards.append(card)
             elif card is not None and (line.strip() == "" or line.startswith((" ", "\t"))):
                 # a blank line or an indented line belongs to the card above,

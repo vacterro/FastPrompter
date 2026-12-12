@@ -114,6 +114,19 @@ class TestProprietaryAssetSafety:
                    for o in options), (
             f"_vault/{pack}/ would be bundled into the release")
 
+    def test_the_whole_vault_namespace_is_excluded_from_the_build(self):
+        """T-1519: the per-pack list is closed; a pack added later slipped in.
+
+        `_vault/cs_style/` appeared in the vault while the exclusion list named
+        only vox/fvox/gman/amx_ultimate, so a local build bundled third-party
+        Counter-Strike UI sounds. The catch-all excludes any future pack by
+        default; the per-pack assertions above keep the named contract.
+        """
+        options = _nuitka_options()
+        assert "--noinclude-data-files=sound/_vault/*" in options, (
+            "the _vault catch-all exclusion was removed; a new private pack "
+            "would be bundled into the release again")
+
     def test_no_imported_pack_lives_outside_the_vault(self):
         """Imported game audio must stay in _vault/ or the user data dir."""
         for pack in PROPRIETARY_VAULT_PACKS:
@@ -158,7 +171,28 @@ class TestRepositoryAudioAllowlist:
         return verify_sound_allowlist
 
     def test_the_checkout_passes_the_guard(self):
-        assert self._guard()(ROOT) == 0
+        """The checkout's RELEASE payload passes; the personal copy is pruned.
+
+        A developer checkout is also a personal installation: it legitimately
+        carries the operator's managed-library mirror and ``_vault`` packs
+        (T-1437 / T-1505). ``tools/stage_release.py`` copies the release
+        payload and prunes only the COPIES, so the gate still answers the
+        question a build asks -- and the source inventory is proven unchanged
+        in ``tests/test_sound_release_staging_t1505.py``.
+        """
+        sys.path.insert(0, str(ROOT / "tools"))
+        import tempfile
+
+        from stage_release import stage_release_tree
+
+        with tempfile.TemporaryDirectory(prefix="fp_stage_gate_") as tmp:
+            report = stage_release_tree(ROOT, pathlib.Path(tmp) / "release")
+        assert report["verify"] == "PASS"
+        assert report["source_unchanged"] is True
+        assert report["kept_audio_files"] == len(
+            [line for line in (ROOT / "sounds-redistributable.manifest")
+             .read_text(encoding="utf-8").splitlines()
+             if line.strip() and not line.lstrip().startswith("#")])
 
     def test_an_unlisted_wav_in_the_sound_folder_fails(self, tmp_path):
         import shutil

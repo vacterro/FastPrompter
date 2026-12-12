@@ -347,3 +347,64 @@ class TestFontSizePersistence:
 
         assert window.data["font_size"] == 8
         window.font_spin.setValue.assert_called_once_with(8)
+
+
+class TestInvalidColourTypesUseTheDocumentedFallback:
+    """T-1575: a corrupt custom_colors value must not stop theme generation."""
+
+    def test_non_string_input_is_mid_grey(self):
+        from fastprompter.theme.themes import hex_to_rgb
+
+        for bad in (5, ["#fff"], {"a": 1}, 3.5, b"#fff"):
+            assert hex_to_rgb(bad) == (128, 128, 128), repr(bad)
+
+    def test_blend_hex_survives_a_non_string_palette_value(self):
+        from fastprompter.theme.themes import blend_hex
+
+        for bad in (5, ["#fff"], {"a": 1}):
+            colour = blend_hex(bad, "#000000", 0.5)
+            assert colour.startswith("#") and len(colour) == 7, repr(bad)
+
+    def test_generate_custom_theme_survives_a_corrupt_nested_value(self):
+        theme = generate_custom_theme({
+            "bg_main": "#101010", "text_main": 5,
+            "border_light": "#333333", "border_dark": "#000000",
+        })
+        assert "stylesheet" in theme and "QWidget" in theme["stylesheet"]
+
+    def test_valid_hex_parsing_is_unchanged(self):
+        from fastprompter.theme.themes import hex_to_rgb
+
+        assert hex_to_rgb("#fff") == (255, 255, 255)
+        assert hex_to_rgb("#102030") == (16, 32, 48)
+        assert hex_to_rgb("") == (128, 128, 128)
+        assert hex_to_rgb(None) == (128, 128, 128)
+
+
+class TestRawColoursNeverCarryANonString:
+    """T-1576: paint consumers call QColor(raw_value); a non-str raises
+    TypeError inside a paintEvent slot. The generation boundary sanitizes."""
+
+    def test_present_invalid_values_become_their_defaults(self):
+        theme = generate_custom_theme({
+            "accent": None, "bg_main": ["#101010"], "text_main": 5,
+            "extra_key": {"a": 1},
+        })
+        raw = theme["raw_colors"]
+        assert all(isinstance(v, str) for v in raw.values()), raw
+        assert raw["accent"] == "#bfa65e"
+        assert raw["bg_main"] == "#1a1a1a"
+        assert raw["text_main"] == "#c0c0c0"
+        assert raw["extra_key"] == "#808080"
+
+    def test_every_raw_value_is_accepted_by_QColor(self):
+        from PyQt6.QtGui import QColor
+
+        theme = generate_custom_theme({"accent": None, "bg_main": ["x"]})
+        for value in theme["raw_colors"].values():
+            QColor(value)  # must not raise
+
+    def test_valid_string_values_are_unchanged(self):
+        theme = generate_custom_theme({"accent": "#ff00aa", "bg_main": "#000"})
+        assert theme["raw_colors"]["accent"] == "#ff00aa"
+        assert theme["raw_colors"]["bg_main"] == "#000"

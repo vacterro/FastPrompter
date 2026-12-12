@@ -1,0 +1,37 @@
+{
+  "adopted": true,
+  "backend_api": 1,
+  "corpus": {
+    "body_rows": 3001,
+    "columns": 5,
+    "lines": 3005
+  },
+  "decision": "ADOPTED",
+  "direct_median_ms": {
+    "direct_native": 9.923,
+    "direct_python": 72.251
+  },
+  "median_ms": {
+    "python": {
+      "public_parse": 70.51
+    },
+    "rust": {
+      "public_parse": 7.655
+    }
+  },
+  "module": "fastprompter.ui.silo_table",
+  "native_version": "0.8.73",
+  "output_signatures_match": true,
+  "program": "RUST-001",
+  "public_speedup_rust_vs_python": 9.211,
+  "repeat": 7,
+  "schema_version": 1,
+  "shadow_mismatches": 0,
+  "small_table": {
+    "calls": 20000,
+    "python_ms": 743.413,
+    "rust_ms": 187.753,
+    "speedup": 3.96
+  },
+  "ticket": "T-1557"
+}

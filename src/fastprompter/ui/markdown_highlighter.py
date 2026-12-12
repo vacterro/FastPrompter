@@ -3,6 +3,8 @@ import re
 from PyQt6 import sip
 from PyQt6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextFormat
 
+from fastprompter.core import markdown_hints as hints
+from fastprompter.core.link_tokens import tokenize_block
 from fastprompter.theme.themes import blend_hex
 
 # Block-state bit layout (block.userState is shared with the editor's
@@ -83,11 +85,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
     # (pattern, left marker width, right marker width)
     _CONCEAL_RULES = (
-        (re.compile(r'\*\*[^*\n]+\*\*'), 2, 2),
-        (re.compile(r'(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)'), 1, 1),
-        (re.compile(r'__[^_\n]+__'), 2, 2),
-        (re.compile(r'~~[^~\n]+~~'), 2, 2),
-        (re.compile(r'(?<!`)`(?!`)[^`\n]+`(?!`)'), 1, 1),
+        (hints.STAR, re.compile(r'\*\*[^*\n]+\*\*'), 2, 2),
+        (hints.STAR, re.compile(r'(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)'), 1, 1),
+        (hints.UNDERSCORE, re.compile(r'__[^_\n]+__'), 2, 2),
+        (hints.STRIKE, re.compile(r'~~[^~\n]+~~'), 2, 2),
+        (hints.CODE, re.compile(r'(?<!`)`(?!`)[^`\n]+`(?!`)'), 1, 1),
     )
 
     def set_conceal(self, enable):
@@ -166,6 +168,12 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
     def _setup_rules(self):
         self._highlighting_rules.clear()
+        self._inline_markers = {}
+
+        def inline(marker, pattern, fmt):
+            self._inline_markers[pattern] = marker
+            self._highlighting_rules.append((pattern, fmt))
+
         accent = self._theme_color("accent", "#D9B340")
         text_main = self._theme_color("text_main", "#c0c0c0")
         bg_text = self._theme_color("bg_text", "#2c2c2c")
@@ -175,17 +183,17 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # Bold: **text**
         bold_format = QTextCharFormat()
         bold_format.setFontWeight(QFont.Weight.Bold)
-        self._highlighting_rules.append((re.compile(r'\*\*.*?\*\*'), bold_format))
+        inline(hints.STAR, re.compile(r'\*\*.*?\*\*'), bold_format)
 
         # Underline: __text__ (checked before single-underscore italic)
         underline_format = QTextCharFormat()
         underline_format.setFontUnderline(True)
-        self._highlighting_rules.append((re.compile(r'__[^_\n]+__'), underline_format))
+        inline(hints.UNDERSCORE, re.compile(r'__[^_\n]+__'), underline_format)
 
         # Strikethrough: ~~text~~
         strike_format = QTextCharFormat()
         strike_format.setFontStrikeOut(True)
-        self._highlighting_rules.append((re.compile(r'~~[^~\n]+~~'), strike_format))
+        inline(hints.STRIKE, re.compile(r'~~[^~\n]+~~'), strike_format)
 
         # Italic: *text* or _text_ (single markers only)
         italic_format = QTextCharFormat()
@@ -195,7 +203,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # matched INSIDE **bold**: it started on the second star and let
         # `.*?` run to `bold*`, so the italic rule (applied later) replaced
         # the bold weight and bold rendered as italic.
-        self._highlighting_rules.append((re.compile(r'(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)'), italic_format))
+        inline(hints.STAR, re.compile(r'(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)'), italic_format)
         # `_` is NOT emphasis inside a word — CommonMark says so precisely
         # because identifiers exist: `chest_open: … chest_closed` italicised
         # everything between the two underscores, and so did every
@@ -203,8 +211,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # their intraword behaviour (`in*ter*nal` is still italic) — that is
         # the same carve-out the spec makes.
         # Fixed: exclude alphanumeric before/after, not underscore itself
-        self._highlighting_rules.append(
-            (re.compile(r'(?<![a-zA-Z0-9])_(?!_)[^_\n]+(?<!_)_(?![a-zA-Z0-9])'), italic_format))
+        inline(hints.UNDERSCORE,
+               re.compile(r'(?<![a-zA-Z0-9])_(?!_)[^_\n]+(?<!_)_(?![a-zA-Z0-9])'), italic_format)
 
         # Header 1: # Text
         h1_format = QTextCharFormat()
@@ -235,14 +243,14 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         tag_format = QTextCharFormat()
         tag_format.setForeground(QColor(blend_hex(accent, text_main, 0.25)))
         tag_format.setFontUnderline(True)
-        self._highlighting_rules.append((TAG_RE, tag_format))
+        inline(hints.TAG, TAG_RE, tag_format)
 
         # Inline Code: `text`
         code_format = QTextCharFormat()
         code_format.setFontFamily(code_family)
         code_format.setBackground(QColor("#1a1a1a"))
         code_format.setForeground(QColor("#e06c75"))
-        self._highlighting_rules.append((re.compile(r'`[^`]+`'), code_format))
+        inline(hints.CODE, re.compile(r'`[^`]+`'), code_format)
 
         # Blockquote: > text — also bare '>' quote-continuation rows
         quote_format = QTextCharFormat()
@@ -250,22 +258,18 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         quote_format.setFontItalic(True)
         self._highlighting_rules.append((re.compile(r'^>(\s+.*)?$'), quote_format))
 
-        # Links: [text](url) — clickable via anchor href
-        link_format = QTextCharFormat()
-        link_format.setForeground(QColor("#61afef"))
-        link_format.setFontUnderline(True)
-        link_format.setAnchor(True)
-        self._link_pattern = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
-        self._highlighting_rules.append((self._link_pattern, link_format))
-
-        # Bare http(s) URLs — clickable without markdown syntax. The lookbehind
-        # skips the URL inside [text](url), which the rule above owns.
-        url_format = QTextCharFormat()
-        url_format.setForeground(QColor("#61afef"))
-        url_format.setFontUnderline(True)
-        url_format.setAnchor(True)
-        self._url_pattern = re.compile(r'(?<![\w(])https?://[^\s<>"\')\]]+')
-        self._highlighting_rules.append((self._url_pattern, url_format))
+        # T-1494: link recognition has ONE authority -- the shared,
+        # Qt-free tokenizer in core/link_tokens.py.  The highlighter used
+        # to keep its own link/URL regexes, and they disagreed with the
+        # Source editor about what a link is (ftp://, bare www hosts and
+        # mailto: addresses were invisible here).  The tokenizer now
+        # drives the anchors, so Live Preview, Source and Reading agree.
+        # The anchor href is set per token, so a destination with an
+        # unsupported scheme keeps the link LOOK but never becomes a
+        # click target.
+        self._anchor_format = QTextCharFormat()
+        self._anchor_format.setForeground(QColor("#61afef"))
+        self._anchor_format.setFontUnderline(True)
 
         # Markdown Images: ![alt](url) — visually collapse to a tiny invisible dot
         # 1. The '!' keeps normal height (preventing vertical overlap) and gets 150px letter spacing
@@ -274,13 +278,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         img_format_first.setForeground(QColor(0, 0, 0, 0))
         img_format_first.setFontLetterSpacingType(QFont.SpacingType.AbsoluteSpacing)
         img_format_first.setFontLetterSpacing(150.0)
-        self._highlighting_rules.append((re.compile(r'!(?=\[.*?\]\(.*?\))'), img_format_first))
+        inline(hints.IMAGE, re.compile(r'!(?=\[.*?\]\(.*?\))'), img_format_first)
 
         # 2. The rest of the string gets 1pt font to minimize extra width.
         img_format_rest = QTextCharFormat()
         img_format_rest.setForeground(QColor(0, 0, 0, 0))
         img_format_rest.setFontPointSize(1)
-        self._highlighting_rules.append((re.compile(r'(?<=!)\[.*?\]\((.*?)\)'), img_format_rest))
+        inline(hints.IMAGE, re.compile(r'(?<=!)\[.*?\]\((.*?)\)'), img_format_rest)
 
         # Horizontal Rule: ---
         hr_format = QTextCharFormat()
@@ -330,6 +334,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         strat = QFont.StyleStrategy.NoAntialias | QFont.StyleStrategy.NoSubpixelAntialias
         for _, fmt in self._highlighting_rules:
             fmt.setFontStyleStrategy(strat)
+        self._anchor_format.setFontStyleStrategy(strat)
         self._code_block_format.setFontStyleStrategy(strat)
         self._code_fence_format.setFontStyleStrategy(strat)
         for _, fmt in self._code_sub_rules:
@@ -355,8 +360,6 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             r'(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)',
             r'(?<![a-zA-Z0-9])_(?!_)[^_\n]+(?<!_)_(?![a-zA-Z0-9])',
             r'`[^`\n]+`',
-            r'\[([^\]]+)\]\(([^)]+)\)',
-            r'(?<![\w(])https?://[^\s<>"\')\]]+',
             r'^\s*\[\s\]\s', r'^\s*\[[xX]\]\s',
             # T-1337: image concealment is STRUCTURAL, not decorative. The
             # editor paints an image pill over the ![](target) markup, so the
@@ -412,6 +415,12 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             return
         self.setCurrentBlockState(mark_bits)
 
+        mask = 0 if self._huge and self._degraded else hints.inline_mask(text)
+        # A plain paragraph still needs its state reset above. The only
+        # remaining structures without inline markers are quotes, lists and HRs.
+        if not mask and not self._huge and not (
+                stripped.startswith((">", "-", "+", "•")) or stripped[:1].isdecimal()):
+            return
         if self._huge:
             rules = self._essential_rules
         elif self._degraded:
@@ -419,29 +428,40 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         else:
             rules = self._highlighting_rules
         for pattern, format in rules:
+            marker = self._inline_markers.get(pattern)
+            if marker and not mask & marker:
+                continue
             for match in pattern.finditer(text):
                 start, length = match.start(), match.end() - match.start()
-                if format.isAnchor():
-                    url_match = self._link_pattern.match(match.group())
-                    if url_match:
-                        link_fmt = QTextCharFormat(format)
-                        link_fmt.setAnchorHref(url_match.group(2))
-                        self._apply(start, length, link_fmt)
-                    else:
-                        url_match = self._url_pattern.match(match.group())
-                        if url_match:
-                            link_fmt = QTextCharFormat(format)
-                            link_fmt.setAnchorHref(url_match.group(0))
-                            self._apply(start, length, link_fmt)
-                        else:
-                            self._apply(start, length, format)
-                else:
-                    self._apply(start, length, format)
+                self._apply(start, length, format)
+
+        if not self._huge and mask & hints.LINK:
+            self._apply_anchors(text)
 
         if not self._degraded:
-            self._conceal_markers(text)
+            self._conceal_markers(text, mask)
 
-    def _conceal_markers(self, text):
+    def _apply_anchors(self, text):
+        """T-1494: anchor every link the SHARED tokenizer recognises.
+
+        The tokenizer -- not a private regex -- decides what a link is, so
+        Live Preview recognises exactly the same tokens as the Source
+        editor and Reading mode (bare URLs, www hosts, mailto addresses,
+        Markdown links and images, BBCode).  A destination with an
+        unsupported scheme (``javascript:``, ``data:``, ...) keeps the
+        link look but never becomes a click target: the href is only set
+        for a destination the central router would accept.
+        """
+        for token in tokenize_block(text):
+            if token.is_image or not token.destination:
+                continue
+            fmt = QTextCharFormat(self._anchor_format)
+            if token.is_supported:
+                fmt.setAnchor(True)
+                fmt.setAnchorHref(token.normalized)
+            self._apply(token.span[0], token.span[1] - token.span[0], fmt)
+
+    def _conceal_markers(self, text, mask):
         """Hide the emphasis markers themselves (Obsidian-style preview).
 
         The caret's own block is left alone so the markup stays visible
@@ -452,7 +472,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             return
         if self.currentBlock().blockNumber() == self.reveal_block:
             return
-        for pattern, left, right in self._CONCEAL_RULES:
+        for marker, pattern, left, right in self._CONCEAL_RULES:
+            if not mask & marker:
+                continue
             for m in pattern.finditer(text):
                 if m.end() - m.start() <= left + right:
                     continue                 # nothing between the markers

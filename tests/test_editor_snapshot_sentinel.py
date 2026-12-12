@@ -51,7 +51,11 @@ def _window(**over):
         # to exist, because this double is standing in for the whole window.
         refresh_header_stamp=MagicMock(),
         _active_doc=MagicMock(return_value=MagicMock()),
+        # T-1488: navigation paginates via this helper; the fake window only
+        # needs it to exist so the real _switch_to_slot can run.
+        _silo_display_page=MagicMock(return_value=0),
         _document_owner_matches=MagicMock(return_value=True),
+        _workspace_primary_write_allowed=MagicMock(return_value=True),
         _refuse_unowned_flush=MagicMock(),
         get_current_category=MagicMock(return_value="Code"),
         capture_silo_state=MagicMock(),

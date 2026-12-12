@@ -64,8 +64,8 @@ fn is_word_char(ch: char) -> bool {
 // ---------------------------------------------------------------------------
 
 const BBCODE_KNOWN: &[&str] = &[
-    "b", "i", "u", "s", "url", "img", "table", "tr", "td", "th", "list", "quote",
-    "code", "color", "size", "center", "hr", "h1", "h2", "h3", "h4", "*",
+    "b", "i", "u", "s", "url", "img", "table", "tr", "td", "th", "list", "quote", "code", "color",
+    "size", "center", "hr", "h1", "h2", "h3", "h4", "*",
 ];
 
 const BBCODE_BLOCK_NAMES: &[&str] = &["table", "list", "quote", "code", "center"];
@@ -184,8 +184,7 @@ pub fn detect_syntax(text: &str) -> &'static str {
 // ---------------------------------------------------------------------------
 
 const BLOCK_TAGS: &[&str] = &[
-    "h1", "h2", "h3", "h4", "table", "tr", "td", "th", "list", "quote", "code",
-    "center", "hr",
+    "h1", "h2", "h3", "h4", "table", "tr", "td", "th", "list", "quote", "code", "center", "hr",
 ];
 const INLINE_TAGS: &[&str] = &["b", "i", "u", "s", "url", "img", "color", "size"];
 
@@ -319,7 +318,7 @@ fn find_code_close(chars: &[char], from: usize) -> Option<usize> {
     None
 }
 
-fn append_text(stack: &mut Vec<Node>, text: String) {
+fn append_text(stack: &mut [Node], text: String) {
     if let Some(top) = stack.last_mut() {
         top.children.push(Node::text_node(text));
     }
@@ -347,8 +346,7 @@ fn parse_bbcode(source: &str) -> Node {
         let name = token.name.as_str();
 
         if name == "*" {
-            while stack.len() > 1
-                && stack.last().and_then(|node| node.tag.as_deref()) == Some("*")
+            while stack.len() > 1 && stack.last().and_then(|node| node.tag.as_deref()) == Some("*")
             {
                 let node = stack.pop().unwrap();
                 stack.last_mut().unwrap().children.push(node);
@@ -474,10 +472,7 @@ fn md_pair(text: &str, delim: char, tag: &str) -> String {
     let mut out = String::new();
     let mut index = 0usize;
     while index < chars.len() {
-        if chars[index] == delim
-            && index + 1 < chars.len()
-            && chars[index + 1] == delim
-        {
+        if chars[index] == delim && index + 1 < chars.len() && chars[index + 1] == delim {
             // earliest close with at least one content char: close >= index+3
             let mut close = index + 3;
             let mut found = None;
@@ -512,9 +507,7 @@ fn md_italic(text: &str) -> String {
     let mut out = String::new();
     let mut index = 0usize;
     while index < len {
-        if chars[index] == '*'
-            && (index == 0 || chars[index - 1] != '*')
-        {
+        if chars[index] == '*' && (index == 0 || chars[index - 1] != '*') {
             let mut close = index + 1;
             while close < len && chars[close] != '*' && chars[close] != '\n' {
                 close += 1;
@@ -553,8 +546,7 @@ pub fn inline_markdown(text: &str) -> String {
 
 fn safe_color(color: &str) -> bool {
     if let Some(hex) = color.strip_prefix('#') {
-        (3..=8).contains(&hex.chars().count())
-            && hex.chars().all(|ch| ch.is_ascii_hexdigit())
+        (3..=8).contains(&hex.chars().count()) && hex.chars().all(|ch| ch.is_ascii_hexdigit())
     } else {
         (3..=20).contains(&color.chars().count())
             && color.chars().all(|ch| ch.is_ascii_alphabetic())
@@ -684,7 +676,10 @@ fn emit(node: &Node) -> String {
         "color" => {
             let color = py_trim(&node.attr);
             if safe_color(color) {
-                format!("<span style=\"color:{color}\">{}</span>", emit_children(node))
+                format!(
+                    "<span style=\"color:{color}\">{}</span>",
+                    emit_children(node)
+                )
             } else {
                 emit_children(node)
             }
@@ -742,9 +737,7 @@ fn blocks(root: &Node) -> String {
     for child in &root.children {
         match child.tag.as_deref() {
             None => run.push(inline_markdown(&child.text_content())),
-            Some(tag)
-                if BLOCK_TAGS.contains(&tag) || tag == "*" || tag == "img" =>
-            {
+            Some(tag) if BLOCK_TAGS.contains(&tag) || tag == "*" || tag == "img" => {
                 if !run.is_empty() {
                     let text = run.concat();
                     if !py_trim(&text).is_empty() {
@@ -829,10 +822,7 @@ mod tests {
             "<pre><code>[b]not bold[/b] [table][/table]</code></pre>"
         );
         // unclosed [code] keeps the rest literal, including the opener
-        assert_eq!(
-            bbcode_html("[code]abc"),
-            "<p>[code]abc</p>"
-        );
+        assert_eq!(bbcode_html("[code]abc"), "<p>[code]abc</p>");
     }
 
     #[test]
@@ -864,10 +854,7 @@ mod tests {
             bbcode_html("[color=red]x[/color]"),
             "<p><span style=\"color:red\">x</span></p>"
         );
-        assert_eq!(
-            bbcode_html("[color=red;evil]x[/color]"),
-            "<p>x</p>"
-        );
+        assert_eq!(bbcode_html("[color=red;evil]x[/color]"), "<p>x</p>");
         assert_eq!(
             bbcode_html("[size=99]x[/size]"),
             "<p><span style=\"font-size:48px\">x</span></p>"
@@ -884,10 +871,7 @@ mod tests {
 
     #[test]
     fn table_and_headings_emit() {
-        assert_eq!(
-            bbcode_html("[h1]Title[/h1]"),
-            "<h1>Title</h1>"
-        );
+        assert_eq!(bbcode_html("[h1]Title[/h1]"), "<h1>Title</h1>");
         assert_eq!(
             bbcode_html("[table][tr][td][b]7[/b][/td][/tr][/table]"),
             "<table><tr><td class=\"c\"><b>7</b></td></tr></table>"
@@ -903,10 +887,7 @@ mod tests {
         // italic lookahead: a doubled star does not close an italic span
         assert_eq!(inline_markdown("a *b** c"), "a *b** c");
         // escaped text: markup-looking input stays text
-        assert_eq!(
-            bbcode_html("a < b & \"q\""),
-            "<p>a &lt; b &amp; \"q\"</p>"
-        );
+        assert_eq!(bbcode_html("a < b & \"q\""), "<p>a &lt; b &amp; \"q\"</p>");
     }
 
     #[test]

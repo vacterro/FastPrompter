@@ -24,6 +24,21 @@ def _load_pyw():
     return mod
 
 
+def _healthy_venv(monkeypatch):
+    """T-1513: the synthetic venv in these tests has no real interpreter, so
+    its pointer health is supplied. The guard itself is covered by
+    tests/test_venv_health_t1513.py."""
+    from fastprompter.core import venv_health
+
+    monkeypatch.setattr(
+        venv_health, "diagnose",
+        lambda venv_dir: {
+            "venv_dir": venv_dir, "present": True, "home": "",
+            "home_exists": True, "interpreter": "", "trampoline": False,
+            "prefix": venv_dir, "prefix_ok": True, "problems": [],
+        })
+
+
 def _no_pyqt6_import(monkeypatch):
     """Make only the PyQt6 import fail (everything else passes through)."""
     real_import = builtins.__import__
@@ -68,6 +83,7 @@ def test_launcher_calls_execv_when_pyqt6_missing_and_venv_exists(
     replaces the process, we make our stub raise SystemExit."""
     import pytest
     _no_pyqt6_import(monkeypatch)
+    _healthy_venv(monkeypatch)
     mod = _load_pyw()
     fake_root = str(tmp_path / "project")
     venv_py = os.path.join(fake_root, ".venv", "Scripts", "python.exe")
@@ -94,6 +110,54 @@ def test_launcher_calls_execv_when_pyqt6_missing_and_venv_exists(
     assert ".venv" in calls[0][0]
 
 
+def test_the_gate_names_tzdata_when_the_zone_payload_is_missing(monkeypatch):
+    """Windows ships no system tz database, so an interpreter without the
+    ``tzdata`` package imports zoneinfo but cannot name a zone -- and every
+    named-zone reset time would be dropped silently.  The certification gate
+    must name that capability as missing."""
+    import zoneinfo
+
+    def _no_zone(*args, **kwargs):
+        raise zoneinfo.ZoneInfoNotFoundError("no tzdata")
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", _no_zone)
+    mod = _load_pyw()
+    missing = mod._missing_startup_requirements()
+    assert "tzdata" in missing, missing
+
+
+def test_the_gate_stays_quiet_when_the_zone_payload_is_present(monkeypatch):
+    """The resolvable path must not invent a missing capability."""
+    import zoneinfo
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", lambda *args, **kwargs: object())
+    mod = _load_pyw()
+    assert "tzdata" not in mod._missing_startup_requirements()
+
+
+def test_the_refusal_names_tzdata_when_the_venv_is_missing(monkeypatch, tmp_path):
+    """The refusal the user finally reads has to name what is missing, so a
+    missing tzdata payload cannot hide behind a generic interpreter message."""
+    import zoneinfo
+
+    import pytest
+
+    def _no_zone(*args, **kwargs):
+        raise zoneinfo.ZoneInfoNotFoundError("no tzdata")
+
+    _no_pyqt6_import(monkeypatch)
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", _no_zone)
+    mod = _load_pyw()
+    fake_root = str(tmp_path / "project")
+    monkeypatch.setattr(mod, "__file__",
+                        os.path.join(fake_root, "FastPrompter.pyw"))
+    monkeypatch.setattr(sys, "executable",
+                        os.path.join(str(tmp_path), "system", "python.exe"))
+    with pytest.raises(RuntimeError) as exc_info:
+        mod._ensure_venv_python()
+    assert "tzdata" in str(exc_info.value)
+
+
 def test_launcher_calls_execv_when_pyqt6_present_but_markdown_missing(
         monkeypatch, tmp_path):
     """When PyQt6 is available but markdown is missing, the launcher must
@@ -107,6 +171,7 @@ def test_launcher_calls_execv_when_pyqt6_present_but_markdown_missing(
         return real_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", _guarded)
+    _healthy_venv(monkeypatch)
     mod = _load_pyw()
     fake_root = str(tmp_path / "project")
     venv_py = os.path.join(fake_root, ".venv", "Scripts", "python.exe")

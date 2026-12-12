@@ -1,0 +1,16 @@
+[package]
+name = "fastprompter-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "PyO3 bindings for the FastPrompter incremental Rust migration"
+
+[lib]
+name = "fastprompter_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+fastprompter-core.workspace = true
+pyo3.workspace = true

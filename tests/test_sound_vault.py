@@ -64,14 +64,31 @@ class TestDiscovery:
         _wav(tmp_path / "only.wav")
         assert discover_vault_files(str(tmp_path), force=True) == []
 
-    def test_the_shipped_library_ships_no_vault(self):
+    def test_the_shipped_library_ships_no_vault(self, tmp_path):
         # The bulk raw material that used to live in _vault/ (GoldSrc vox/fvox
         # fragments and the cs_style pack) was unlicensed third-party audio and
         # is no longer shipped.  The namespace mechanism stays supported for a
         # user's own private pack; the shipped library must simply be clean.
-        packaged = get_resource_path("sound")
-        everyday = discover_sound_files(packaged, force=True)
-        vault = discover_vault_files(packaged, force=True)
+        #
+        # The developer checkout is a personal installation and legitimately
+        # carries the operator's _vault packs (T-1437/T-1505).  The release
+        # tree is the one this test grades: build it from the manifest alone,
+        # which is exactly what tools/stage_release.py leaves behind.
+        import shutil
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        manifest = root / "sounds-redistributable.manifest"
+        shipped = tmp_path / "shipped"
+        names = [line.strip().replace("\\", "/")
+                 for line in manifest.read_text(encoding="utf-8").splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+        for name in names:
+            target = shipped / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(get_resource_path("sound", name), target)
+        everyday = discover_sound_files(str(shipped), force=True)
+        vault = discover_vault_files(str(shipped), force=True)
         assert vault == []
         assert not [ref for ref in everyday if ref.startswith("_")]
 

@@ -1,0 +1,123 @@
+{
+  "adversarial": {
+    "angle_one_terminator": {
+      "chars": 16001,
+      "direct_native_median_ms": 0.029,
+      "direct_python_median_ms": 4.631,
+      "outputs_match": true,
+      "refs": 0
+    },
+    "balanced_parens": {
+      "chars": 32005,
+      "direct_native_median_ms": 1.253,
+      "direct_python_median_ms": 10.2,
+      "outputs_match": true,
+      "refs": 1
+    },
+    "escaped_brackets": {
+      "chars": 16000,
+      "direct_native_median_ms": 0.023,
+      "direct_python_median_ms": 1.344,
+      "outputs_match": true,
+      "refs": 0
+    },
+    "malformed_links": {
+      "chars": 16000,
+      "direct_native_median_ms": 0.058,
+      "direct_python_median_ms": 5.223,
+      "outputs_match": true,
+      "refs": 0
+    },
+    "nested_open_then_link": {
+      "chars": 16006,
+      "direct_native_median_ms": 0.053,
+      "direct_python_median_ms": 3.329,
+      "outputs_match": true,
+      "refs": 1
+    },
+    "non_bmp": {
+      "chars": 8007,
+      "direct_native_median_ms": 0.03,
+      "direct_python_median_ms": 1.896,
+      "outputs_match": true,
+      "refs": 1
+    },
+    "unbalanced_parens": {
+      "chars": 16004,
+      "direct_native_median_ms": 0.062,
+      "direct_python_median_ms": 3.914,
+      "outputs_match": true,
+      "refs": 0
+    },
+    "unclosed_titles": {
+      "chars": 14000,
+      "direct_native_median_ms": 0.051,
+      "direct_python_median_ms": 4.262,
+      "outputs_match": true,
+      "refs": 0
+    },
+    "unmatched_brackets": {
+      "chars": 16000,
+      "direct_native_median_ms": 0.031,
+      "direct_python_median_ms": 1.243,
+      "outputs_match": true,
+      "refs": 0
+    }
+  },
+  "backend_api": 1,
+  "corpus": {
+    "bytes": 520948,
+    "chars": 520948,
+    "refs": 7858
+  },
+  "direct_median_ms": {
+    "direct_native": 6.862,
+    "direct_python": 161.216
+  },
+  "linear_prefix_scan": {
+    "angle_median_ms": {
+      "native_16000": 0.06,
+      "native_32000": 0.059,
+      "native_8000": 0.017,
+      "python_16000": 5.455,
+      "python_32000": 8.562,
+      "python_8000": 2.369
+    },
+    "angle_native_double_ratio": 0.983,
+    "angle_python_double_ratio": 1.57,
+    "bounded": true,
+    "median_ms": {
+      "native_16000": 0.02,
+      "native_32000": 0.045,
+      "native_8000": 0.01,
+      "python_16000": 0.989,
+      "python_32000": 1.607,
+      "python_8000": 0.366
+    },
+    "native_double_ratio": 2.25,
+    "python_double_ratio": 1.625,
+    "sizes": [
+      8000,
+      16000,
+      32000
+    ]
+  },
+  "median_ms": {
+    "python": {
+      "public_find_markdown_refs": 229.422
+    },
+    "rust": {
+      "public_find_markdown_refs": 37.127
+    }
+  },
+  "module": "fastprompter.core.markdown_refs",
+  "native_version": "0.8.73",
+  "output_signatures_match": true,
+  "previous_ticket": "T-1547",
+  "program": "RUST-001",
+  "public_speedup_rust_vs_python": 6.179,
+  "repeat": 7,
+  "schema_version": 1,
+  "shadow_mismatches": 0,
+  "ticket": "T-1553"
+}

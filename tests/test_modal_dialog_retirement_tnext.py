@@ -397,6 +397,7 @@ def test_ownership_timer_dialog(host, action):
 # ======================================================================
 
 
+@pytest.mark.stress
 def test_repetition_ai_limits_50_cycles(host):
     """Group B: 50 cycles of open_limit_settings_dialog demonstrate ZERO retained growth."""
     before_count = len(host.children())
@@ -412,6 +413,7 @@ def test_repetition_ai_limits_50_cycles(host):
     assert after_count == before_count
 
 
+@pytest.mark.stress
 def test_repetition_lightweight_dialogs_20_cycles(host):
     """Group B: 20 cycles each of representative dialog routes demonstrate 0 growth."""
     before_count = len(host.children())
@@ -877,6 +879,7 @@ def test_functional_hashtag_navigation(host):
 # ======================================================================
 
 
+@pytest.mark.stress
 def test_real_qt_repetition_ai_limits_50_cycles(host):
     """Wave 5: 50 real Qt modal loops of open_limit_settings_dialog demonstrate 0 leak."""
     before_count = len(host.children())
@@ -892,6 +895,7 @@ def test_real_qt_repetition_ai_limits_50_cycles(host):
     assert getattr(host, "_focus_lock_count", 0) == 0
 
 
+@pytest.mark.stress
 def test_real_qt_repetition_context_menus_20_cycles(host, monkeypatch):
     """Wave 5: 20 real Qt popup cycles for each context menu route demonstrate 0 leak."""
     initial_menus = [c for c in host.children() if isinstance(c, QMenu)]
@@ -919,6 +923,7 @@ def test_real_qt_repetition_context_menus_20_cycles(host, monkeypatch):
     assert getattr(host, "_focus_lock_count", 0) == 0
 
 
+@pytest.mark.stress
 def test_real_qt_repetition_lightweight_dialogs_20_cycles(host):
     """Wave 5: 20 real Qt modal loops for representative dialogs demonstrate 0 leak."""
     before_count = len(host.children())

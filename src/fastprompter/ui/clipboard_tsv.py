@@ -24,24 +24,30 @@ the pre-T-1457 split did, so an ordinary paste is never refused and never
 silently altered.  A well-formed quoted field is always decoded, and this
 module's encoder always emits well-formed output, so a copy/paste round-trip
 is exact.
+
+The module also has an optional Rust backend selected by
+``fastprompter.core.native_backend``; ``python`` remains the default and the
+byte-for-byte authority.
 """
 
 from __future__ import annotations
+
+from fastprompter.core import native_backend
 
 QUOTE = '"'
 DELIMITER = "\t"
 
 
-def encode_cell(cell) -> str:
-    """One cell as a TSV field: quoted only when quoting is required."""
+# --- Python implementation (the canonical behavior) -----------------------
+
+def _py_encode_cell(cell) -> str:
     text = "" if cell is None else str(cell)
     if any(ch in text for ch in (QUOTE, DELIMITER, "\n", "\r")):
         return QUOTE + text.replace(QUOTE, QUOTE * 2) + QUOTE
     return text
 
 
-def encode_grid(rows) -> str:
-    """A rectangular grid as a TSV payload, one row per line."""
+def _py_encode_grid(rows) -> str:
     if not rows:
         return ""
     encoded_rows = []
@@ -49,7 +55,7 @@ def encode_grid(rows) -> str:
         if len(row) == 1 and (row[0] == "" or row[0] is None):
             encoded_rows.append(QUOTE * 2)
         else:
-            encoded_rows.append(DELIMITER.join(encode_cell(c) for c in row))
+            encoded_rows.append(DELIMITER.join(_py_encode_cell(c) for c in row))
     return "\n".join(encoded_rows)
 
 
@@ -91,8 +97,6 @@ def _parse(payload: str, collect: bool):
     n_rows = 1
     n_cols = 1
     trailing_empty = 0
-    # Per-row state, kept identically in both modes: how many delimiters this
-    # row has seen, and whether ANY character (or quoted body) landed in it.
     fields_in_row = 0
     row_any_char = False
     field_empty = True
@@ -108,10 +112,6 @@ def _parse(payload: str, collect: bool):
             row.clear()
             field.clear()
         field_empty = True
-        # A row is "empty" only when it is exactly one zero-length field.  The
-        # pre-T-1457 split-then-pop behaviour dropped every trailing blank
-        # line, and a payload whose last line is blank must still read as one
-        # row fewer.
         trailing_empty = trailing_empty + 1 if not row_any_char \
             and fields_in_row == 0 else 0
         fields_in_row = 0
@@ -120,8 +120,6 @@ def _parse(payload: str, collect: bool):
 
     while i < n:
         ch = payload[i]
-        # A quote starts a quoted field only at the very start of a field;
-        # anywhere else it is ordinary cell text.
         if ch == QUOTE and field_empty:
             end = _quoted_end(payload, i)
             if end is not None:
@@ -129,8 +127,6 @@ def _parse(payload: str, collect: bool):
                     field.append(payload[i + 1:end].replace(QUOTE * 2, QUOTE))
                 row_any_char = True
                 field_empty = False
-                # The scanner steps over the whole field body; the terminator
-                # that follows is handled by the main loop next iteration.
                 i = end + 1
                 continue
         if ch == DELIMITER:
@@ -153,7 +149,6 @@ def _parse(payload: str, collect: bool):
         field_empty = False
         i += 1
 
-    # Final row: the same evaluation, without counting a new row for it.
     n_cols = max(n_cols, fields_in_row + 1)
     if collect:
         row.append("".join(field))
@@ -172,10 +167,83 @@ def _parse(payload: str, collect: bool):
     return grid, final_rows, final_cols
 
 
-def scan_shape(payload: str) -> tuple[int, int]:
-    """``(rows, columns)`` of a payload, without materialising any cell."""
+def _py_scan_shape(payload: str) -> tuple[int, int]:
     _, rows, cols = _parse(payload, collect=False)
     return rows, cols
+
+
+def _py_decode_grid(payload: str) -> list[list[str]]:
+    grid, _, _ = _parse(payload, collect=True)
+    return grid
+
+
+def _py_has_multiline_cell(grid) -> bool:
+    for row in grid:
+        for cell in row:
+            if "\n" in cell or "\r" in cell:
+                return True
+    return False
+
+
+# --- native eligibility gates --------------------------------------------
+
+def _cell_ok(value):
+    return value is None or isinstance(value, str)
+
+
+def _rows_ok(rows):
+    if not isinstance(rows, (list, tuple)):
+        return False
+    for row in rows:
+        if not isinstance(row, (list, tuple)):
+            return False
+        if not all(_cell_ok(cell) for cell in row):
+            return False
+    return True
+
+
+def _grid_ok(grid):
+    if not isinstance(grid, (list, tuple)):
+        return False
+    for row in grid:
+        if not isinstance(row, (list, tuple)):
+            return False
+        if not all(isinstance(cell, str) for cell in row):
+            return False
+    return True
+
+
+# --- public API -----------------------------------------------------------
+
+def encode_cell(cell) -> str:
+    """One cell as a TSV field: quoted only when quoting is required."""
+    return native_backend.dispatch(
+        "clipboard_tsv.encode_cell",
+        lambda: _py_encode_cell(cell),
+        lambda native: native.encode_cell(cell),
+        unsupported_reason=None if _cell_ok(cell)
+        else "cell is not str/None")
+
+
+def encode_grid(rows) -> str:
+    """A rectangular grid as a TSV payload, one row per line."""
+    values = [[cell for cell in row] for row in rows] if _rows_ok(rows) else None
+    return native_backend.dispatch(
+        "clipboard_tsv.encode_grid",
+        lambda: _py_encode_grid(rows),
+        lambda native: native.encode_grid(values),
+        unsupported_reason=None if values is not None
+        else "rows is not a list/tuple of list/tuple of str/None")
+
+
+def scan_shape(payload: str) -> tuple[int, int]:
+    """``(rows, columns)`` of a payload, without materialising any cell."""
+    return native_backend.dispatch(
+        "clipboard_tsv.scan_shape",
+        lambda: _py_scan_shape(payload),
+        lambda native: tuple(native.scan_shape(payload)),
+        unsupported_reason=None if isinstance(payload, str)
+        else "payload is not str")
 
 
 def decode_grid(payload: str) -> list[list[str]]:
@@ -184,8 +252,12 @@ def decode_grid(payload: str) -> list[list[str]]:
     Raises nothing: a payload this module's encoder produced always decodes
     back to the grid it was encoded from.
     """
-    grid, _, _ = _parse(payload, collect=True)
-    return grid
+    return native_backend.dispatch(
+        "clipboard_tsv.decode_grid",
+        lambda: _py_decode_grid(payload),
+        lambda native: native.decode_grid(payload),
+        unsupported_reason=None if isinstance(payload, str)
+        else "payload is not str")
 
 
 def has_multiline_cell(grid) -> bool:
@@ -195,8 +267,24 @@ def has_multiline_cell(grid) -> bool:
     containing a line break cannot be written back losslessly: the caller
     must refuse the payload instead of silently corrupting the document.
     """
-    for row in grid:
-        for cell in row:
-            if "\n" in cell or "\r" in cell:
-                return True
-    return False
+    # Adoption Policy 2.0 (T-1598): the 1000x10 bench grid measured
+    # 0.428x because [list(row) for row in grid] rebuilds the whole
+    # grid before crossing. Size-gated: small grids stay in-process;
+    # large grids dispatch with the (already-paid) copy. Threshold
+    # 256 rows: below it the copy+crossing dominates any scan saving.
+    rows = None
+    try:
+        rows = len(grid)  # type: ignore[arg-type]
+    except TypeError:
+        rows = None
+    if rows is not None and rows < 256:
+        return native_backend.dispatch_to_python(
+            "clipboard_tsv.has_multiline_cell",
+            lambda: _py_has_multiline_cell(grid),
+            "adoption.python_intentional:has_multiline_small_0.428x")
+    return native_backend.dispatch(
+        "clipboard_tsv.has_multiline_cell",
+        lambda: _py_has_multiline_cell(grid),
+        lambda native: native.has_multiline_cell([list(row) for row in grid]),
+        unsupported_reason=None if _grid_ok(grid)
+        else "grid is not a list/tuple of list/tuple of str")

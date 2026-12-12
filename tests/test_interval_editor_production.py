@@ -12,7 +12,8 @@ import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QTime  # noqa: E402
+import pytest  # noqa: E402
+from PyQt6.QtCore import QEvent, QTime  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
@@ -24,6 +25,29 @@ from fastprompter.ui.timer_dialog import (  # noqa: E402
 )
 
 _APP = QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _retire_interval_dialogs():
+    """Each test's top-level widgets belong to that test.
+
+    Most cases here build one dialog and never close it; without this the
+    module holds ~270 top-level windows and ~8,400 live widgets by its last
+    case, which every later stylesheet/font restore then has to repolish.
+    Combo popups are separate top-levels, so every new top-level is retired,
+    never only the dialog class. The snapshot makes this module-local: a
+    widget that existed before the test is never touched.
+    """
+    before = set(QApplication.topLevelWidgets())
+    yield
+    for widget in QApplication.topLevelWidgets():
+        if widget in before:
+            continue
+        try:
+            widget.deleteLater()
+            QApplication.sendPostedEvents(widget, QEvent.Type.DeferredDelete)
+        except RuntimeError:
+            continue
 
 
 def _bind_production(fake):
@@ -230,6 +254,159 @@ def test_dirty_state_cancel_keeps_form():
     d._interval_on_current_changed(second, item)
     assert d._interval_cur == d._interval_item_rule_id(item)
     assert d.interval_in_name.text() == "Dirty"
+
+
+def test_dirty_state_save_then_switch_lands_on_the_clicked_row():
+    """T-1563: choosing Save rebuilds the list, so the target row's item object
+    is destroyed before the switch completes.
+
+    RED (pre-fix): `_interval_on_current_changed` called `_interval_load(cur)`
+    with that dead QTreeWidgetItem and `item.data()` raised
+    "wrapped C/C++ object of type QTreeWidgetItem has been deleted" from inside
+    the real `currentItemChanged` slot.  GREEN: the target is resolved by its
+    stable rule id after the rebuild, the switch lands on the clicked row and
+    the saved edit persists.
+    """
+    d = _dlg()
+    d.show()
+    QApplication.processEvents()
+    try:
+        first = d.interval_list.topLevelItem(0)
+        d.interval_list.setCurrentItem(first)
+        QApplication.processEvents()
+        saved_id = d._interval_cur
+        d.interval_in_name.setText("EditedName")
+        d._interval_prompt_handler = lambda: "save"
+        target_id = d._interval_item_rule_id(d.interval_list.topLevelItem(1))
+        assert target_id and target_id != saved_id
+
+        # The operator's real gesture: a click on the other row, which emits
+        # currentItemChanged and used to abort the process.
+        second = d.interval_list.topLevelItem(1)
+        d._interval_on_current_changed(second, first)
+        QApplication.processEvents()
+
+        assert d._interval_cur == target_id
+        assert d.main_win.interval_rule_get(saved_id)["name"] == "EditedName"
+        assert d.interval_in_name.text() != "EditedName"
+    finally:
+        d.close()
+
+
+def test_cancel_on_two_signal_click_keeps_the_dirty_form():
+    """T-1564: a real click emits `currentItemChanged` and then `itemClicked`.
+
+    RED (pre-fix): the first signal asked, the refusal reverted the selection,
+    and `itemClicked` then loaded the clicked row unconditionally -- Cancel
+    silently behaved like Discard.  GREEN: the click signal no longer owns a
+    switch, so a refused prompt leaves both the selection and the staged text
+    alone.
+    """
+    d = _dlg()
+    first = d.interval_list.topLevelItem(0)
+    d.interval_list.setCurrentItem(first)
+    QApplication.processEvents()
+    loaded_id = d._interval_cur
+    d.interval_in_name.setText("StagedButRefused")
+    d._interval_prompt_handler = lambda: "cancel"
+
+    second = d.interval_list.topLevelItem(1)
+    d.interval_list.setCurrentItem(second)   # what a click emits first
+    QApplication.processEvents()
+
+    assert d._interval_cur == loaded_id
+    assert d.interval_in_name.text() == "StagedButRefused"
+
+
+def test_a_clean_click_still_switches_rows():
+    d = _dlg()
+    first = d.interval_list.topLevelItem(0)
+    second = d.interval_list.topLevelItem(1)
+    target = d._interval_item_rule_id(second)
+    assert target and target != d._interval_item_rule_id(first)
+    d._interval_load(first)
+    d.interval_list.setCurrentItem(second)
+    QApplication.processEvents()
+    assert d._interval_cur == target
+
+
+def test_clicking_the_already_selected_row_keeps_the_staged_form():
+    """T-1565: a click on the row that is already current emits only
+    `itemClicked` (no selection change), and the old connection reloaded the
+    stored rule from it, silently reverting every staged field."""
+    from PyQt6.QtCore import Qt as _Qt
+    from PyQt6.QtTest import QTest
+
+    d = _dlg()
+    d.show()
+    QApplication.processEvents()
+    try:
+        first = d.interval_list.topLevelItem(0)
+        d.interval_list.setCurrentItem(first)
+        QApplication.processEvents()
+        loaded_id = d._interval_cur
+        d.interval_in_name.setText("StagedSameRow")
+
+        rect = d.interval_list.visualItemRect(first)
+        QTest.mouseClick(
+            d.interval_list.viewport(), _Qt.MouseButton.LeftButton,
+            _Qt.KeyboardModifier.NoModifier, rect.center())
+        QApplication.processEvents()
+
+        assert d._interval_cur == loaded_id
+        assert d.interval_in_name.text() == "StagedSameRow"
+    finally:
+        # The form is deliberately dirty at this point; a visible close would
+        # raise the modal prompt and hang the suite.
+        d._interval_prompt_handler = lambda: "discard"
+        d.close()
+
+
+def test_quick_enable_toggle_preserves_staged_edits():
+    """T-1566: the quick toggle promises it changes ONLY the enabled flag.
+
+    RED (pre-fix): the toggle ended with a full `_interval_reload`, which
+    refilled every widget from the stored rule and reset the loaded baseline --
+    staged name/minutes were reverted and the dirty indicator silently cleared.
+    GREEN: the row still repaints Yes -> No, but the staged form and the dirty
+    indicator survive.
+    """
+    from PyQt6.QtCore import Qt as _Qt
+    from PyQt6.QtTest import QTest
+
+    d = _dlg()
+    d.show()
+    QApplication.processEvents()
+    try:
+        d.interval_list.setCurrentItem(d.interval_list.topLevelItem(0))
+        QApplication.processEvents()
+        rid = d._interval_cur
+        enabled_before = d.main_win.interval_rule_get(rid)["enabled"]
+        d.interval_in_name.setText("STAGED NAME")
+        d.interval_in_minutes.setValue(37)
+        assert d._interval_is_dirty()
+
+        QTest.mouseClick(d.interval_quick_toggle, _Qt.MouseButton.LeftButton)
+        QApplication.processEvents()
+
+        rule = d.main_win.interval_rule_get(rid)
+        assert rule["enabled"] is (not enabled_before)
+        assert d.interval_in_enabled.isChecked() is (not enabled_before)
+        # The list is rebuilt by design, so the repainted row is re-resolved
+        # by its stable rule id; its first column is the enabled marker.
+        row = next(
+            d.interval_list.topLevelItem(i)
+            for i in range(d.interval_list.topLevelItemCount())
+            if d._interval_item_rule_id(d.interval_list.topLevelItem(i)) == rid
+        )
+        assert row.text(0) == ("No" if enabled_before else "Yes")
+        # Every other staged field survives, and so does the dirty warning.
+        assert d.interval_in_name.text() == "STAGED NAME"
+        assert d.interval_in_minutes.value() == 37
+        assert d._interval_is_dirty()
+    finally:
+        d._interval_prompt_handler = lambda: "discard"
+        d.close()
 
 
 def test_reset_all_replaces_and_backup_restores():
@@ -520,6 +697,55 @@ def test_snapshot_strips_runtime_history():
         assert "last_fired_minute" not in rule
 
 
+def test_an_unfinished_preset_batch_is_reported_to_the_user(tmp_path, monkeypatch):
+    """SRC-138/R05: a mixture of two generations must not be presented as the
+    user's library without a word.
+
+    The store knows it could not finish an interrupted batch; the dialog is
+    where that knowledge has to become a message, because it is the only place
+    the user ever meets the preset library.
+    """
+    from fastprompter.core.interval_preset_store import IntervalPresetStore
+
+    m = _ProdMain()
+    store = IntervalPresetStore(directory=str(tmp_path / "presets"))
+    m._interval_preset_store = store
+    d = TimerDialog(m)
+
+    reported = []
+    monkeypatch.setattr(d, "_interval_preset_report_error",
+                        lambda message: reported.append(message))
+
+    # The store now carries an unresolved transaction.
+    store._recovery_problem = "an interrupted preset batch could not be finished"
+    d._interval_preset_store()
+    assert reported, (
+        "the dialog handed the store over without mentioning that the library "
+        "may be a mixture of two generations")
+    assert "could not be finished" in reported[0]
+
+    # Reported once, not on every menu open.
+    d._interval_preset_store()
+    assert len(reported) == 1
+    d.close()
+
+
+def test_a_healthy_preset_store_says_nothing(tmp_path, monkeypatch):
+    """The warning is only useful if it is rare: a clean library must be silent."""
+    from fastprompter.core.interval_preset_store import IntervalPresetStore
+
+    m = _ProdMain()
+    m._interval_preset_store = IntervalPresetStore(
+        directory=str(tmp_path / "presets"))
+    d = TimerDialog(m)
+    reported = []
+    monkeypatch.setattr(d, "_interval_preset_report_error",
+                        lambda message: reported.append(message))
+    d._interval_preset_store()
+    assert reported == []
+    d.close()
+
+
 def test_save_current_persists_a_user_preset(tmp_path, monkeypatch):
     m = _ProdMain()
     from fastprompter.core.interval_preset_store import IntervalPresetStore
@@ -532,6 +758,49 @@ def test_save_current_persists_a_user_preset(tmp_path, monkeypatch):
     assert stored["name"] == "Saved Preset"
 
     d.close()
+
+
+def test_preset_save_and_manage_keep_the_staged_reminder_form(tmp_path, monkeypatch):
+    """T-1567 audit: preset-library operations must not touch the live form.
+
+    RED (pre-fix): saving or renaming a preset ended with a full
+    `_interval_reload`, which refilled every widget and cleared the dirty
+    baseline, silently reverting staged reminder edits unrelated to the
+    preset library.
+    """
+    from PyQt6.QtWidgets import QInputDialog
+
+    from fastprompter.core.interval_preset_store import IntervalPresetStore
+
+    d = _dlg()
+    store = IntervalPresetStore(directory=str(tmp_path / "presets"))
+    d.main_win._interval_preset_store = store
+    try:
+        d.interval_list.setCurrentItem(d.interval_list.topLevelItem(0))
+        QApplication.processEvents()
+        store.create_preset("Preset A", [_rule(name="Stored Rule")],
+                            kind="single_rule")
+
+        d.interval_in_name.setText("STAGED NAME")
+        d.interval_in_minutes.setValue(37)
+        assert d._interval_is_dirty()
+
+        d._interval_preset_save_named("Preset B")
+        assert d.interval_in_name.text() == "STAGED NAME"
+        assert d.interval_in_minutes.value() == 37
+        assert d._interval_is_dirty()
+
+        d._interval_preset_pick = lambda title: store.load()[0]
+        monkeypatch.setattr(QInputDialog, "getText",
+                            staticmethod(lambda *a, **k: ("Preset A2", True)))
+        d._interval_preset_manage("rename")
+        assert d.interval_in_name.text() == "STAGED NAME"
+        assert d.interval_in_minutes.value() == 37
+        assert d._interval_is_dirty()
+        assert any(p["name"] == "Preset A2" for p in store.load())
+    finally:
+        d._interval_prompt_handler = lambda: "discard"
+        d.close()
 
 
 def test_apply_user_preset_adds_its_rules(tmp_path):

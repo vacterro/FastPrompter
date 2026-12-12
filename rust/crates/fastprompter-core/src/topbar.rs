@@ -28,13 +28,14 @@
 //!   `!= VERSION` checks (they equal 1). The wrapper keeps the gate:
 //!   a config whose version is not equal-to-1 never reaches Rust.
 //! - Breakpoint `int()` conversion: bool -> 1/0, float truncates,
-//!   numeric strings parse («wrong» heals). OverflowError (inf) is
-//!   NOT caught by the canon's `(KeyError, TypeError, ValueError)`
-//!   — it propagates; the wrapper reproduces by staying on the canon
-//!   for non-finite breakpoint values (classified `Overflow` below).
-//! - Priority `int()` heals on `(TypeError, ValueError)` only:
-//!   bool -> 1/0, float inf -> OverflowError propagates (canon
-//!   raises), NaN -> ValueError (heals). Clamped to [0, 1000].
+//!   numeric strings parse («wrong» heals). Overflow (inf) heals to
+//!   the default breakpoints (T-1594 defect repair): the wrapper
+//!   pre-classifies it and arrives with unset values (see
+//!   `heal_breakpoints`); the `overflow` flag is retained for the
+//!   binding sentinel only.
+//! - Priority `int()` heals on `(TypeError, ValueError, OverflowError)`:
+//!   bool -> 1/0, float inf/-inf -> Heal (default kept), NaN ->
+//!   ValueError (heals). Clamped to [0, 1000] on the Value arm.
 //! - Width `float()`: numeric strings parse («700», «7e2», «inf»);
 //!   failures and NaN -> 0.0 via the canon's except/width math
 //!   (`nan >= min` is False everywhere -> falls through to ultra).
@@ -54,52 +55,282 @@ pub const RANGE_IDS: [&str; 4] = ["wide", "medium", "narrow", "ultra"];
 // Python table; the policy slice needs only token/priority/
 // configurable/compact. Keep those four in canon order.
 pub const ITEMS: &[ItemRow] = &[
-    ItemRow { token: "btn_sidebar_toggle", priority: 1000, configurable: false, compact: false },
-    ItemRow { token: "btn_settings_toggle", priority: 1000, configurable: false, compact: false },
-    ItemRow { token: "btn_pin_top", priority: 55, configurable: true, compact: false },
-    ItemRow { token: "btn_line_nums", priority: 45, configurable: true, compact: false },
-    ItemRow { token: "cat_combo", priority: 100, configurable: true, compact: false },
-    ItemRow { token: "cat_numbox", priority: 100, configurable: true, compact: false },
-    ItemRow { token: "btn_new", priority: 120, configurable: true, compact: false },
-    ItemRow { token: "btn_save", priority: 115, configurable: true, compact: false },
-    ItemRow { token: "btn_home", priority: 35, configurable: true, compact: false },
-    ItemRow { token: "btn_end", priority: 35, configurable: true, compact: false },
-    ItemRow { token: "btn_trash", priority: 42, configurable: true, compact: false },
-    ItemRow { token: "btn_toggle_search", priority: 48, configurable: true, compact: false },
-    ItemRow { token: "btn_toggle_snippets", priority: 46, configurable: true, compact: false },
-    ItemRow { token: "btn_arc_snip", priority: 38, configurable: true, compact: false },
-    ItemRow { token: "btn_toggle_archive", priority: 38, configurable: true, compact: false },
-    ItemRow { token: "btn_project_folder", priority: 52, configurable: true, compact: false },
-    ItemRow { token: "btn_code_run", priority: 54, configurable: true, compact: false },
-    ItemRow { token: "btn_project_run", priority: 52, configurable: true, compact: false },
-    ItemRow { token: "btn_files", priority: 50, configurable: true, compact: false },
-    ItemRow { token: "btn_vision", priority: 40, configurable: true, compact: false },
-    ItemRow { token: "btn_bold", priority: 30, configurable: true, compact: false },
-    ItemRow { token: "btn_italic", priority: 30, configurable: true, compact: false },
-    ItemRow { token: "btn_under", priority: 24, configurable: true, compact: false },
-    ItemRow { token: "btn_strike", priority: 22, configurable: true, compact: false },
-    ItemRow { token: "btn_header", priority: 34, configurable: true, compact: false },
-    ItemRow { token: "btn_quote", priority: 28, configurable: true, compact: false },
-    ItemRow { token: "btn_align_left", priority: 18, configurable: true, compact: false },
-    ItemRow { token: "btn_align_center", priority: 18, configurable: true, compact: false },
-    ItemRow { token: "btn_align_right", priority: 18, configurable: true, compact: false },
-    ItemRow { token: "btn_clear_fmt", priority: 16, configurable: true, compact: false },
-    ItemRow { token: "btn_add_line", priority: 26, configurable: true, compact: false },
-    ItemRow { token: "btn_bullet_toggle", priority: 28, configurable: true, compact: false },
-    ItemRow { token: "btn_copy", priority: 32, configurable: true, compact: false },
-    ItemRow { token: "btn_clear", priority: 25, configurable: true, compact: false },
-    ItemRow { token: "analog_clock", priority: 96, configurable: true, compact: false },
-    ItemRow { token: "lbl_date", priority: 98, configurable: true, compact: true },
-    ItemRow { token: "lbl_timer", priority: 90, configurable: true, compact: false },
-    ItemRow { token: "limit_gauges", priority: 94, configurable: true, compact: false },
-    ItemRow { token: "lbl_limit_timer", priority: 95, configurable: true, compact: false },
-    ItemRow { token: "_counter_sep", priority: 10, configurable: false, compact: false },
-    ItemRow { token: "lbl_line_count", priority: 97, configurable: true, compact: false },
-    ItemRow { token: "lbl_token_count", priority: 72, configurable: true, compact: false },
-    ItemRow { token: "btn_settings_toggle_right", priority: 60, configurable: true, compact: false },
-    ItemRow { token: "btn_help", priority: 44, configurable: true, compact: false },
-    ItemRow { token: "btn_toolbar_reset", priority: 1000, configurable: false, compact: false },
-    ItemRow { token: "btn_overflow", priority: 999, configurable: false, compact: false },
+    ItemRow {
+        token: "btn_sidebar_toggle",
+        priority: 1000,
+        configurable: false,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_settings_toggle",
+        priority: 1000,
+        configurable: false,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_pin_top",
+        priority: 55,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_line_nums",
+        priority: 45,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "cat_combo",
+        priority: 100,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "cat_numbox",
+        priority: 100,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_new",
+        priority: 120,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_save",
+        priority: 115,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_home",
+        priority: 35,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_end",
+        priority: 35,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_trash",
+        priority: 42,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_toggle_search",
+        priority: 48,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_toggle_snippets",
+        priority: 46,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_arc_snip",
+        priority: 38,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_toggle_archive",
+        priority: 38,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_project_folder",
+        priority: 52,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_code_run",
+        priority: 54,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_project_run",
+        priority: 52,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_files",
+        priority: 50,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_vision",
+        priority: 40,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_bold",
+        priority: 30,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_italic",
+        priority: 30,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_under",
+        priority: 24,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_strike",
+        priority: 22,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_header",
+        priority: 34,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_quote",
+        priority: 28,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_align_left",
+        priority: 18,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_align_center",
+        priority: 18,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_align_right",
+        priority: 18,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_clear_fmt",
+        priority: 16,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_add_line",
+        priority: 26,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_bullet_toggle",
+        priority: 28,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_copy",
+        priority: 32,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_clear",
+        priority: 25,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "analog_clock",
+        priority: 96,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "lbl_date",
+        priority: 98,
+        configurable: true,
+        compact: true,
+    },
+    ItemRow {
+        token: "lbl_timer",
+        priority: 90,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "limit_gauges",
+        priority: 94,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "lbl_limit_timer",
+        priority: 95,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "_counter_sep",
+        priority: 10,
+        configurable: false,
+        compact: false,
+    },
+    ItemRow {
+        token: "lbl_line_count",
+        priority: 97,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "lbl_token_count",
+        priority: 72,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_settings_toggle_right",
+        priority: 60,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_help",
+        priority: 44,
+        configurable: true,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_toolbar_reset",
+        priority: 1000,
+        configurable: false,
+        compact: false,
+    },
+    ItemRow {
+        token: "btn_overflow",
+        priority: 999,
+        configurable: false,
+        compact: false,
+    },
 ];
 
 pub fn default_rule(item: &ItemRow, range_id: &str) -> &'static str {
@@ -171,16 +402,15 @@ pub fn default_row(item: &ItemRow) -> HealedRow {
 /// The default shapes: `(narrow_min, medium_min, wide_min)` and the
 /// 46 healed rows in table order.
 pub fn defaults() -> ((i64, i64, i64), Vec<HealedRow>) {
-    (
-        (600, 900, 1280),
-        ITEMS.iter().map(default_row).collect(),
-    )
+    ((600, 900, 1280), ITEMS.iter().map(default_row).collect())
 }
 
 /// `_valid_breakpoints` scalar core: given classified conversions of
 /// the three mins (`Ok(v)` / `Heal` / `Overflow`), return healed
 /// `(narrow, medium, wide)` or the defaults. `Overflow` (inf entry)
-/// propagates as `Err(())` — the canon raises OverflowError there.
+/// heals to the defaults (T-1594): the wrapper arrives with unset
+/// values and `overflow=false`, so `BpResult::Overflow` is retained
+/// only as the binding's back-compat sentinel.
 pub enum BpResult {
     Healed((i64, i64, i64)),
     Overflow,
@@ -263,7 +493,12 @@ impl HealedRow {
     fn wide_medium_narrow_ultra_mut(&mut self) -> [&mut String; 4] {
         // SAFETY of ordering: explicit fields, no unsafe transmute —
         // written as a small helper closure alternative below.
-        [&mut self.wide, &mut self.medium, &mut self.narrow, &mut self.ultra]
+        [
+            &mut self.wide,
+            &mut self.medium,
+            &mut self.narrow,
+            &mut self.ultra,
+        ]
     }
 }
 
@@ -279,8 +514,7 @@ pub fn range_for_width(bp: (i64, i64, i64), width: f64) -> &'static str {
         ("wide", wide, None),
     ];
     for (id, min, max) in entries {
-        let in_range = width >= min as f64
-            && max.is_none_or(|mx| width <= mx as f64);
+        let in_range = width >= min as f64 && max.is_none_or(|mx| width <= mx as f64);
         if in_range {
             return match id {
                 "ultra" => "ultra",
@@ -348,5 +582,44 @@ mod tests {
         assert_eq!(range_for_width(bp, 1280.0), "wide");
         assert_eq!(range_for_width(bp, f64::NAN), "ultra");
         assert_eq!(range_for_width(bp, f64::INFINITY), "wide");
+    }
+
+    #[test]
+    fn overflow_breakpoints_heal_to_defaults_t1594() {
+        // Wrapper pre-heals: overflow arrives unset + flag false.
+        let BpResult::Healed(bp) = heal_breakpoints(None, None, None, false) else {
+            panic!("unset breakpoints must heal to defaults");
+        };
+        assert_eq!(bp, (600, 900, 1280));
+        // Back-compat sentinel retained.
+        assert!(matches!(
+            heal_breakpoints(Some(600), Some(900), Some(1280), true),
+            BpResult::Overflow
+        ));
+        // Out-of-shape values heal too.
+        let BpResult::Healed(bp) = heal_breakpoints(Some(100), Some(900), Some(1280), false) else {
+            panic!("out-of-shape breakpoints must heal to defaults");
+        };
+        assert_eq!(bp, (600, 900, 1280));
+    }
+
+    #[test]
+    fn overflow_priority_heals_to_default_t1594() {
+        let item = ITEMS.iter().find(|i| i.token == "btn_copy").unwrap();
+        let inc = IncomingRow {
+            rules: [Some("hide".to_string()), None, None, None],
+            priority: PriorityHeal::Overflow,
+            detail: None,
+        };
+        let row = heal_row(item, Some(&inc));
+        assert_eq!(row.priority, 32); // default kept
+        assert_eq!(row.wide, "hide"); // valid sibling survives
+                                      // Value arm still clamps.
+        let inc = IncomingRow {
+            rules: [None, None, None, None],
+            priority: PriorityHeal::Value(5000),
+            detail: None,
+        };
+        assert_eq!(heal_row(item, Some(&inc)).priority, 1000);
     }
 }

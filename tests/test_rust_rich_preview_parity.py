@@ -98,12 +98,20 @@ def _restore_mode():
 def test_detect_shadow_and_strict_match_python(text):
     _mode("python")
     expected = rp.detect_syntax(text)
+    native_backend.reset_diagnostics()
     _mode("shadow")
     assert rp.detect_syntax(text) == expected
+    # T-1598: python-intentional (0.543x measured) — shadow records the
+    # intentional receipt, strict refuses, and the native kernel is
+    # asserted equal at the direct export below.
+    counts = native_backend.receipts().get(
+        "rich_preview.detect_syntax", {})
+    assert counts.get("python_intentional", 0) >= 1
+    assert native_backend.load_native().rich_preview_detect_syntax(
+        text) == expected
     _mode("strict_rust")
+    # XI §4: detect is python-intentional — strict runs the canon.
     assert rp.detect_syntax(text) == expected
-    receipts = native_backend.receipts()
-    assert receipts.get("rich_preview.detect_syntax", {}).get("native", 0) >= 1
 
 
 @requires_native
@@ -118,8 +126,18 @@ def test_render_shadow_and_strict_match_python(text):
     assert shadow.syntax == expected.syntax
     assert shadow.media == expected.media
     assert shadow.warnings == expected.warnings
+    # T-1598/XI §4: AUTO render resolves syntax via the python-intentional
+    # detect_syntax, so strict_rust AUTO renders run the canon detect and
+    # the native render stages; rendering a detected "Plain" text still
+    # needs an explicit syntax (no detection-only render stage exists).
     _mode("strict_rust")
-    strict = rp.render(text)
+    auto = rp.render(text)
+    assert auto.html == expected.html
+    assert auto.plain_body == expected.plain_body
+    assert auto.syntax == expected.syntax
+    if expected.syntax not in rp.SYNTAXES:
+        return
+    strict = rp.render(text, syntax=expected.syntax)
     assert strict.html == expected.html
     assert strict.plain_body == expected.plain_body
     assert strict.syntax == expected.syntax
@@ -133,7 +151,12 @@ def test_vrv_fixture_strict_equals_python():
     _mode("python")
     expected = rp.render(text)
     _mode("strict_rust")
-    strict = rp.render(text)
+    # XI §4: AUTO routes detect python-intentionally and renders every
+    # stage besides; explicit BBCode executes the batched native stage.
+    auto = rp.render(text)
+    assert auto.html == expected.html
+    assert auto.syntax == expected.syntax == rp.SYNTAX_BBCODE
+    strict = rp.render(text, syntax=rp.SYNTAX_BBCODE)
     assert strict.html == expected.html
     assert strict.plain_body == expected.plain_body
     assert strict.syntax == expected.syntax == rp.SYNTAX_BBCODE
@@ -147,7 +170,11 @@ def test_markdown_path_unchanged_in_strict_mode():
     _mode("python")
     expected = rp.render(text)
     _mode("strict_rust")
-    strict = rp.render(text)
+    # XI §4: AUTO detect is python-intentional; the render matches.
+    auto = rp.render(text)
+    assert auto.html == expected.html
+    assert auto.syntax == expected.syntax == rp.SYNTAX_MARKDOWN
+    strict = rp.render(text, syntax=rp.SYNTAX_MARKDOWN)
     assert strict.html == expected.html
     assert strict.syntax == rp.SYNTAX_MARKDOWN
 
@@ -156,7 +183,7 @@ def test_markdown_path_unchanged_in_strict_mode():
 def test_native_receipts_record_rich_preview_execution():
     _mode("strict_rust")
     native_backend.reset_diagnostics()
-    rp.render("[b]hi[/b] https://x.test/")
+    rp.render("[b]hi[/b] https://x.test/", syntax=rp.SYNTAX_BBCODE)
     counts = native_backend.receipts()
     total = sum(v.get("native", 0) for v in counts.values()
                 if v)

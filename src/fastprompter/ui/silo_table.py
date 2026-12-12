@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from fastprompter.core import native_backend
+
 ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT = "left", "center", "right"
 
 
@@ -237,6 +239,45 @@ class Table:
         return [list(r) + [""] * (width - len(r)) for r in self.rows]
 
 
+def _native_parse_reason(lines, index: int, mask) -> str | None:
+    """Native eligibility for one parse call, classified explicitly.
+
+    The native parser can carry a list/tuple of UTF-8 strings, an i64 line
+    index and an optional exact bool mask of the same length. Everything else
+    keeps its historical Python outcome and is never counted as native
+    coverage (T-1557).
+    """
+    if type(lines) is not list and type(lines) is not tuple:
+        return "silo_table.lines"
+    for line in lines:
+        if type(line) is not str:
+            return "silo_table.line"
+        try:
+            line.encode("utf-8")
+        except UnicodeEncodeError:
+            return "silo_table.lone_surrogate"
+    if type(index) is not int:
+        return "silo_table.index_type"
+    if not -(2 ** 63) <= index <= 2 ** 63 - 1:
+        return "silo_table.index_range"
+    if mask is not None:
+        if type(mask) is not list and type(mask) is not tuple:
+            return "silo_table.mask"
+        if len(mask) != len(lines):
+            return "silo_table.mask_length"
+        for value in mask:
+            if type(value) is not bool:
+                return "silo_table.mask_value"
+    return None
+
+
+def _table_from_native(result) -> Table | None:
+    if result is None:
+        return None
+    first, last, rows, aligns, has_header = result
+    return Table(first, last, rows, aligns, has_header)
+
+
 def parse(lines: list[str], index: int, mask: list[bool] | None = None) -> Table | None:
     """The table containing line `index`, or None if that line is not in one.
 
@@ -247,7 +288,22 @@ def parse(lines: list[str], index: int, mask: list[bool] | None = None) -> Table
     must be OUTSIDE a code fence (fenced pipes are the user's sample text),
     and it must contain a separator row (a pipe run with no `|---|` is prose
     that happens to hold pipes, and rewriting it would be data loss).
+
+    The Python parser is canonical; the optional native parser returns the
+    same rows, aligns, header flag and block span in one batch (T-1557).
     """
+    return native_backend.dispatch(
+        "silo_table.parse",
+        lambda: _py_parse(lines, index, mask),
+        lambda native: _table_from_native(native.silo_table_parse(
+            list(lines), index, list(mask) if mask is not None else None)),
+        unsupported_probe=lambda: _native_parse_reason(lines, index, mask),
+    )
+
+
+def _py_parse(lines: list[str], index: int,
+              mask: list[bool] | None = None) -> Table | None:
+    """Canonical Python parser (parity reference and rollback)."""
     if not (0 <= index < len(lines)) or not is_table_row(lines[index]):
         return None
     if mask is None:

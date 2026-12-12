@@ -6341,11 +6341,7 @@ pub fn lower(text: &str) -> String {
         }
         let mut out = Vec::with_capacity(bytes.len());
         for &b in bytes {
-            out.push(if b.is_ascii_uppercase() {
-                b + 32
-            } else {
-                b
-            });
+            out.push(if b.is_ascii_uppercase() { b + 32 } else { b });
         }
         return String::from_utf8(out).expect("ascii stays ascii");
     }

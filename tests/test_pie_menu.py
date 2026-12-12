@@ -471,3 +471,14 @@ class TestKeyPressEvent:
             mock_super.assert_called_once_with(event)
 
 
+
+
+class TestCorruptUiScaleDoesNotAbortThePieMenu:
+    """T-1581: init_ui used the raw text; 'abc' raised ValueError and
+    '1e999' reached int(14 * inf) inside the constructor."""
+
+    def test_construction_survives_a_corrupt_scale(self):
+        for bad in ("abc", "1e999", "nan", None):
+            mw = make_main_win(ui_scale=bad)
+            widget = QuickListWidget(mw)
+            assert widget.main_win is mw, bad

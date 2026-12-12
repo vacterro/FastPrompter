@@ -13,8 +13,8 @@ import random
 
 import pytest
 
-from fastprompter.core import native_backend
 from fastprompter.core import limits as L
+from fastprompter.core import native_backend
 
 NATIVE = native_backend.load_native()
 requires_native = pytest.mark.skipif(
@@ -106,7 +106,7 @@ def test_hostile_fuzz_matches_canon(backend):
 
 def test_aware_now_and_surrogate_stay_on_canon(backend):
     aware = datetime.datetime(2026, 7, 22, 14, 30,
-                              tzinfo=datetime.timezone.utc)
+                              tzinfo=datetime.UTC)
     if backend == "strict_rust":
         with pytest.raises(native_backend.NativeInputUnsupported):
             L.scan_text("limit reached", aware)

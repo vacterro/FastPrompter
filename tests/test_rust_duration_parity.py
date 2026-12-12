@@ -13,8 +13,8 @@ import random
 
 import pytest
 
-from fastprompter.core import native_backend
 from fastprompter.core import duration as D
+from fastprompter.core import native_backend
 
 NATIVE = native_backend.load_native()
 requires_native = pytest.mark.skipif(
@@ -82,21 +82,19 @@ def test_format_remaining_matches_canon(backend):
         (4 * 86400 + 11 * 3600 + 5 * 60, True, True),
         (2 * 3600 + 5 * 60, True, True), (86399.9, False, False),
     ]
+    # XI §4: format_remaining is python-intentional routing (0.668x) —
+    # strict runs the canon like every other mode; native parity lives
+    # at the direct export. No strict early-return.
     for secs, short, minutes in cases:
         mine = _outcome(lambda: D.format_remaining(secs, short, minutes))
         canon = _outcome(
             lambda: D._py_format_remaining(secs, short, minutes))
         assert mine == canon, (backend, secs, short, minutes)
-    # Non-finite seconds are unsupported input for the native contract:
-    # strict refuses; every other mode reproduces the canon outcome
+    # Non-finite seconds reproduce the canon outcome
     # (NaN -> "now" via max(), inf -> OverflowError via int()).
     for secs in (float("nan"), float("inf")):
-        if backend == "strict_rust":
-            with pytest.raises(native_backend.NativeInputUnsupported):
-                D.format_remaining(secs)
-        else:
-            assert _outcome(lambda: D.format_remaining(secs)) == \
-                _outcome(lambda: D._py_format_remaining(secs)), secs
+        assert _outcome(lambda: D.format_remaining(secs)) == \
+            _outcome(lambda: D._py_format_remaining(secs)), secs
 
 
 @requires_native
@@ -117,7 +115,7 @@ def test_hostile_fuzz_matches_canon(backend):
 
 def test_aware_now_stays_on_canon(backend):
     aware = datetime.datetime(2026, 7, 21, 10, 0,
-                              tzinfo=datetime.timezone.utc)
+                              tzinfo=datetime.UTC)
     if backend == "strict_rust":
         with pytest.raises(native_backend.NativeInputUnsupported):
             D.parse_when("18:30", aware)

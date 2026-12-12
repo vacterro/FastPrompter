@@ -402,3 +402,25 @@ class TestToastClickableDuringModalDialog(unittest.TestCase):
             dlg.close()
 
 
+
+
+class TestLimitSettingsDialogSurvivesCorruptDuration(unittest.TestCase):
+    """T-1579: a corrupt stored duration must fall back, not abort the dialog."""
+
+    def setUp(self):
+        acc = _make_account("a1", "Claude")
+        snapshots = {acc.key: UsageSnapshot(acc, OK, [
+            UsageWindow(FIVE_HOUR, 300, True, 10, 90, time.time() + 900)])}
+        self.win = _FakeMainWin([acc], snapshots)
+        self.win.data["limit_notif_duration_sec"] = "abc"
+        from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
+        self.dialog = LimitSettingsDialog(self.win)
+
+    def tearDown(self):
+        self.dialog.close()
+        self.dialog.deleteLater()
+        self.win.deleteLater()
+        _APP.processEvents()
+
+    def test_opens_with_the_ten_second_default_selected(self):
+        assert self.dialog.cmb_notif_duration.currentData() == 10

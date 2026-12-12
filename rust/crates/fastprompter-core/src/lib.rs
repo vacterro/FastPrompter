@@ -5,6 +5,7 @@
 
 pub mod clipboard_tsv;
 pub mod code_detection;
+pub mod duration;
 pub mod hashtags;
 pub mod identity;
 pub mod interval_schedule;
@@ -15,22 +16,21 @@ pub mod markdown_refs;
 pub mod path_safety;
 pub mod qt_text_coords;
 pub mod rich_preview;
+pub mod shortcut_display;
 pub mod silo_bundle;
 pub mod silo_export;
 pub mod silo_index;
-pub mod silo_presets;
 pub mod silo_kanban;
+pub mod silo_presets;
 pub mod silo_region;
-pub mod duration;
-pub mod shortcut_display;
 pub mod silo_table;
 pub mod text_stats;
 pub mod themes;
 pub mod timers;
-pub mod voice_store;
 pub mod topbar;
 pub mod typecheck;
 pub mod unicode_compat;
+pub mod voice_store;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

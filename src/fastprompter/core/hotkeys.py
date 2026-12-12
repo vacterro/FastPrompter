@@ -31,6 +31,12 @@ _STATIC_VK = {
     'INSERT': 0x2D, 'DELETE': 0x2E, 'HOME': 0x24, 'END': 0x23, 'PAGEUP': 0x21, 'PAGEDOWN': 0x22,
     'UP': 0x26, 'DOWN': 0x28, 'LEFT': 0x25, 'RIGHT': 0x27,
     'PRINTSCREEN': 0x2C, 'SCROLLLOCK': 0x91, 'PAUSE': 0x13, 'CAPSLOCK': 0x14, 'NUMLOCK': 0x90,
+    # Qt's own spellings, which the Settings capture widget stores verbatim
+    # (QKeySequence.toString): 'Return' for the main Enter key, 'Ins', 'Del',
+    # 'PgUp', 'PgDown', 'Print'. Without these aliases the captured binding
+    # resolved to VK 0 and was saved but never registered (T-1573).
+    'RETURN': 0x0D, 'INS': 0x2D, 'DEL': 0x2E,
+    'PGUP': 0x21, 'PGDOWN': 0x22, 'PRINT': 0x2C,
     # Fallback US-layout OEM mapping (used if VkKeyScanW fails)
     '`': 0xC0, '-': 0xBD, '=': 0xBB, '[': 0xDB, ']': 0xDD, '\\': 0xDC,
     ';': 0xBA, "'": 0xDE, ',': 0xBC, '.': 0xBE, '/': 0xBF,
@@ -67,8 +73,15 @@ def _resolve_vk(key_name: str) -> int:
     # resolve the partner: it is the one with a fallback, and it is what the
     # user's finger presses either way.
     key_name = _SHIFTED_TO_BASE.get(key_name, key_name)
-    # Check if this is a layout-dependent single character
-    if len(key_name) == 1 and key_name in _LAYOUT_DEPENDENT:
+    # A single character that is not statically known MUST go through the
+    # layout-aware scanner: national letters (Ö, Õ, Ä, Ü, Cyrillic, ...) are
+    # capturable by the Settings widget (QKeySequence.toString gives the
+    # character) but live on OEM keys whose VK depends on the active layout.
+    # Restricting this path to _LAYOUT_DEPENDENT left every non-ASCII letter
+    # at VK 0 -- saved, displayed, never registered.
+    if len(key_name) == 1 and (key_name in _LAYOUT_DEPENDENT
+                               or (key_name not in _STATIC_VK
+                                   and key_name.isprintable())):
         ch = key_name if key_name.isupper() else key_name.upper()
         try:
             result = _VkKeyScanW(ch)
@@ -84,10 +97,24 @@ def _resolve_vk(key_name: str) -> int:
 
 def parse_hotkey(hotkey_str: str) -> tuple[int, int]:
     if not hotkey_str: return 0, 0
-    parts = hotkey_str.upper().split('+')
+    text = hotkey_str.strip()
+    if not text:
+        return 0, 0
+    # The plus key is ALSO the chord separator, so the Settings capture widget
+    # (QKeySequence(Qt.Key.Key_Plus).toString() == "+") renders it as a
+    # trailing "++" ("Ctrl++", "Ctrl+Shift++"), and a bare capture as "+".
+    # Splitting on '+' alone left the key name empty and returned VK 0, so the
+    # binding was saved, shown, and silently never registered.
+    if text == "+":
+        key_name, modifier_text = "+", ""
+    elif text.endswith("++"):
+        key_name, modifier_text = "+", text[:-2]
+    else:
+        parts = text.split('+')
+        key_name = parts[-1].strip().upper()
+        modifier_text = "+".join(parts[:-1])
     modifiers = 0
-    key_name = parts[-1].strip()
-    for p in parts:
+    for p in modifier_text.upper().split('+'):
         p = p.strip()
         if p == "CTRL": modifiers |= MOD_CONTROL
         elif p == "ALT": modifiers |= MOD_ALT

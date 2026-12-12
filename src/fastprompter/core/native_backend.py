@@ -892,6 +892,28 @@ def _summary(value) -> dict:
             "length": len(value) if hasattr(value, "__len__") else None}
 
 
+def dispatch_to_python(function: str, python_call, reason: str):
+    """Intentional Python routing (Adoption Policy 2.0, T-1598).
+
+    For public paths whose measured speedup does not justify native
+    execution the wrapper routes HERE instead of ``dispatch``: every mode
+    runs the canon and records ``python_intentional`` (never a fallback,
+    never a mismatch — Python was CHOSEN, not failed over to). A
+    deliberately Python-owned operation must never crash the hybrid GUI,
+    including under ``strict_rust``: strictness applies to functions that
+    CLAIM native execution (``dispatch`` probes), not to routing decisions
+    that never claimed it. Direct Rust kernels stay covered by the parity
+    suites through their native exports, and ``native_execution_count``
+    stays honest because these calls never bump ``native``.
+    """
+    selected = mode()
+    if selected == "python":
+        _bump(function, "python")
+    else:
+        _bump(function, "python_intentional")
+    return python_call()
+
+
 def dispatch(function: str, python_call, native_call,
              unsupported_reason: str | None = None,
              unsupported_probe=None):

@@ -19,6 +19,57 @@ from fastprompter.ui.qt_lifetime import weak_qt_callback
 _is_deleted = sip.isdeleted
 
 
+def _intersection_area(a: QRect, b: QRect) -> int:
+    inter = a.intersected(b)
+    if inter.isEmpty():
+        return 0
+    return inter.width() * inter.height()
+
+
+def _screen_for_rect(rect: QRect):
+    """The screen with the largest usable overlap with ``rect``.
+
+    Falls back to the cursor's screen, then the primary screen: a rect that
+    covers no display still has to land somewhere the user can see it.
+    """
+    best, best_area = None, 0
+    for screen in QApplication.screens():
+        area = _intersection_area(screen.availableGeometry(), rect)
+        if area > best_area:
+            best, best_area = screen, area
+    if best is not None:
+        return best
+    return QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+
+
+def _clamp_position(x: int, y: int, w: int, h: int) -> tuple[int, int]:
+    """Clamp a window's top-left so its ``w x h`` frame sits on a real screen.
+
+    Screen coordinates are signed and a secondary monitor may live at a
+    negative x. Only the coordinates actually present are valid targets: a
+    remembered position from a monitor that is no longer attached, or a
+    cursor coordinate left behind by one, is moved onto the nearest screen.
+    """
+    screen = _screen_for_rect(QRect(x, y, w, h))
+    if screen is None:
+        return x, y
+    g = screen.availableGeometry()
+    max_x = max(g.left(), g.right() - w + 1)
+    max_y = max(g.top(), g.bottom() - h + 1)
+    return max(g.left(), min(x, max_x)), max(g.top(), min(y, max_y))
+
+
+def _is_reachably_visible(rect: QRect) -> bool:
+    """True when enough of ``rect`` is on a screen for the user to grab it."""
+    total = max(1, rect.width() * rect.height())
+    for screen in QApplication.screens():
+        area = _intersection_area(screen.availableGeometry(), rect)
+        # a one-pixel sliver is still invisible in practice
+        if area * 4 >= total:
+            return True
+    return False
+
+
 class WindowMixin:
     """Mixin providing window positioning, visibility, and always-on-top management.
 
@@ -139,35 +190,78 @@ class WindowMixin:
         )
         if lock_to_cursor:
             cp = QCursor.pos()
-            screen = QApplication.screenAt(cp) or QApplication.primaryScreen()
-            screen_geom = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
-
-            x = cp.x() - fw // 2
-            y = cp.y() - fh // 2
-
-            x = max(screen_geom.left(), min(x, screen_geom.right() - fw))
-            y = max(screen_geom.top(), min(y, screen_geom.bottom() - fh))
-
+            x, y = _clamp_position(cp.x() - fw // 2, cp.y() - fh // 2, fw, fh)
             self.move(x, y)
         elif geo_str:
             try:
                 saved_x, saved_y, _, _ = map(int, geo_str.split(","))
-                valid_screen = False
-                window_rect = QRect(saved_x, saved_y, fw, fh)
-                for screen in QApplication.screens():
-                    if screen.availableGeometry().intersects(window_rect):
-                        valid_screen = True
-                        break
-                if not valid_screen:
-                    cp = QCursor.pos()
-                    saved_x, saved_y = cp.x() - fw // 2, cp.y() - fh // 2
-                self.move(saved_x, saved_y)
             except Exception:
                 cp = QCursor.pos()
-                self.move(cp.x() - fw // 2, cp.y() - fh // 2)
+                saved_x, saved_y = cp.x() - fw // 2, cp.y() - fh // 2
+            x, y = _clamp_position(saved_x, saved_y, fw, fh)
+            self.move(x, y)
         else:
             cp = QCursor.pos()
-            self.move(cp.x() - fw // 2, cp.y() - fh // 2)
+            x, y = _clamp_position(cp.x() - fw // 2, cp.y() - fh // 2, fw, fh)
+            self.move(x, y)
+
+    def ensure_window_on_screen(self) -> bool:
+        """Re-home the window when the displays changed underneath it.
+
+        Unplugging a monitor or rearranging them in Windows leaves a window
+        at coordinates no current screen covers: the process keeps running
+        and a second launch only hands off to it, so the app looks like it
+        never starts. Returns True when the window had to be moved.
+        """
+        if isinstance(self, sip.simplewrapper) and _is_deleted(self):
+            return False
+        if self.isMinimized():
+            return False
+        fgeo = self.frameGeometry()
+        if _is_reachably_visible(fgeo):
+            return False
+        x, y = _clamp_position(fgeo.x(), fgeo.y(), fgeo.width(), fgeo.height())
+        if (x, y) == (fgeo.x(), fgeo.y()):
+            return False
+        self.move(x, y)
+        if getattr(self, "is_locked", False):
+            self._locked_geometry = self.geometry()
+        return True
+
+    def install_screen_guard(self) -> None:
+        """Watch display topology and bring the window back after changes."""
+        app = QApplication.instance()
+        if app is None or getattr(self, "_screen_guard_installed", False):
+            return
+        self._screen_guard_installed = True
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.setInterval(300)
+        timer.timeout.connect(weak_qt_callback(
+            self, type(self).ensure_window_on_screen))
+        self._screen_guard_timer = timer
+
+        def kick(*_args):
+            # Qt emits several signals for one rearrangement; coalesce them
+            # so the window is moved once, after the new layout settles.
+            if not _is_deleted(timer):
+                timer.start()
+
+        def watch(screen):
+            try:
+                screen.geometryChanged.connect(kick)
+                screen.availableGeometryChanged.connect(kick)
+            except (RuntimeError, TypeError):
+                pass
+
+        def on_screen_added(screen):
+            watch(screen)
+            kick()
+
+        app.screenAdded.connect(on_screen_added)
+        app.screenRemoved.connect(kick)
+        for screen in app.screens():
+            watch(screen)
 
     def toggle_aot(self, checked: bool) -> None:
         """Toggle always-on-top using Win32 SetWindowPos or window flags."""
@@ -211,6 +305,10 @@ class WindowMixin:
 
         geo = self.geometry()
         fgeo = self.frameGeometry()
+        # A position no screen covers must never become the remembered one:
+        # it would restore into the same invisible spot on every launch.
+        if not _is_reachably_visible(fgeo):
+            return
         x, y, w, h = fgeo.x(), fgeo.y(), geo.width(), geo.height()
 
         if (
@@ -269,37 +367,21 @@ class WindowMixin:
         added a third pane, so on the right that index pointed at the CENTRE
         and the hamburger grew the sidebar instead of hiding it.
         """
-        self.play_sound("sidebar")
-        sizes = self.splitter.sizes()
-        idx = self.splitter.indexOf(self.left_panel)
-        centre = self.splitter.indexOf(self.center_panel)
-        if idx < 0 or centre < 0 or idx >= len(sizes):
+        # T-1469: collapse is an EXPLICIT command with its own persisted
+        # state, not a zero written into the ordinary width setting. The
+        # shared lifecycle keeps the last usable width for reopening.
+        lifecycle = getattr(self, "_set_sidebar_collapsed", None)
+        if lifecycle is None:
             return
-
-        if sizes[idx] == 0:
-            restored = getattr(self, "_saved_sidebar_size", 130)
-            if restored <= 0:
-                restored = 130
-            sizes[idx] = restored
-            sizes[centre] = max(0, sizes[centre] - restored)
-        else:
-            self._saved_sidebar_size = sizes[idx]
-            sizes[centre] += sizes[idx]
-            sizes[idx] = 0
-
-        self.sidebar_visible = sizes[idx] > 0
+        currently_visible = getattr(self, "sidebar_visible", True)
+        self.play_sound("sidebar")
+        # `sidebar_visible` is the EXPANDED state; the lifecycle takes the
+        # requested COLLAPSED state. Passing its inverse made the first click
+        # expand an already-expanded sidebar and the hamburger never hid it.
+        lifecycle(bool(currently_visible))
         btn = getattr(self, "btn_sidebar_toggle", None)
         if btn is not None and btn.isCheckable():
-            btn.setChecked(self.sidebar_visible)
-        self.splitter.setSizes(sizes)
-        # Persist here too. Sizes were only ever written by splitterMoved, so
-        # a sidebar collapsed with the hamburger came back open on the next
-        # start — the layout you left was not the layout you returned to.
-        key = ("splitter_sizes_right" if self._sidebar_right
-               else "splitter_sizes_left")
-        self.data[key] = list(sizes)
-        self.data["saved_sidebar_size"] = str(getattr(self, "_saved_sidebar_size", 130))
-        self.mark_dirty()
+            btn.setChecked(bool(getattr(self, "sidebar_visible", True)))
 
     def cycle_focus_mode(self) -> None:
         """What Ctrl+D does. Three stages:
@@ -337,6 +419,17 @@ class WindowMixin:
             self._pre_focus_sizes = self.splitter.sizes()
             self._pre_focus_search = self.search_frame.isVisible()
             self._pre_focus_sidebar = getattr(self, "sidebar_visible", True)
+            # A pane that is only sized to 0 is clamped back to its minimum by
+            # a non-collapsible splitter, so Zen kept a 180px sidebar on
+            # screen. Hide the side panes, then restore exactly the ones that
+            # were not explicitly hidden before Zen.
+            self._pre_focus_panels = []
+            for panel in (getattr(self, "left_panel", None),
+                          getattr(self, "files_dock", None)):
+                if panel is None or self.splitter.indexOf(panel) < 0:
+                    continue
+                self._pre_focus_panels.append((panel, panel.isHidden()))
+                panel.setVisible(False)
 
             self.header_widget.setVisible(False)
             self.mini_settings_frame.setVisible(False)
@@ -357,6 +450,9 @@ class WindowMixin:
             self.header_widget.setVisible(self._pre_focus_header)
             self.mini_settings_frame.setVisible(self._pre_focus_mini)
             self.search_frame.setVisible(self._pre_focus_search)
+            for panel, was_hidden in getattr(self, "_pre_focus_panels", []):
+                panel.setVisible(not was_hidden)
+            self._pre_focus_panels = []
             self.sidebar_visible = getattr(self, "_pre_focus_sidebar", True)
             self.btn_sidebar_toggle.setChecked(self.sidebar_visible)
             self.splitter.setSizes(self._pre_focus_sizes)
@@ -447,6 +543,9 @@ class WindowMixin:
         self.data["splitter_sizes_right"] = _copy.deepcopy(
             _DP.get("splitter_sizes_right") or [])
         self.data["sidebar_right"] = str(_DP.get("sidebar_right", "False"))
+        self.set_setting("sidebar_collapsed", str(_DP.get("sidebar_collapsed", "False")))
+        self.set_setting("sidebar_last_expanded_width",
+                         _DP.get("sidebar_last_expanded_width", 258))
         self.data["ui_scale"] = _DP.get("ui_scale", 0.5)
         self.data["button_scale"] = _DP.get("button_scale", 1.0)
         self.data["last_geometry"] = ""
@@ -484,10 +583,10 @@ class WindowMixin:
 
         btn = getattr(self, "btn_button_scale", None)
         if btn is not None and not sip.isdeleted(btn):
-            try:
-                pct = int(float(self.data.get("ui_scale", "0.5")) * 100)
-            except (TypeError, ValueError):
-                pct = 100
+            # The property is finite and clamped (T-1578); the raw parse used
+            # to let float('1e999')=inf reach int(inf*100), whose OverflowError
+            # the (TypeError, ValueError) tuple did not catch.
+            pct = int(round(self._ui_scale * 100))
             btn.setText(
                 f"{tr('Scale', getattr(self, '_current_lang', 'EN'))}: {pct}%")
 
@@ -520,17 +619,19 @@ class WindowMixin:
                 self.splitter.insertWidget(0, dock)
             self.splitter.insertWidget(1 if dock is not None else 0, self.center_panel)
             self.splitter.insertWidget(2 if dock is not None else 1, self.left_panel)
-            self.splitter.setCollapsible(self.splitter.indexOf(self.center_panel), False)
-            self.splitter.setCollapsible(self.splitter.indexOf(self.left_panel), True)
         else:
             self.splitter.insertWidget(0, self.left_panel)
             self.splitter.insertWidget(1, self.center_panel)
             if dock is not None:
                 self.splitter.insertWidget(2, dock)
-            self.splitter.setCollapsible(self.splitter.indexOf(self.left_panel), True)
-            self.splitter.setCollapsible(self.splitter.indexOf(self.center_panel), False)
-        if dock is not None:
-            self.splitter.setCollapsible(self.splitter.indexOf(dock), True)
+        # T-1470: collapsibility has ONE policy. The old per-child
+        # `setCollapsible(sidebar, True)` overrode setChildrenCollapsible(False)
+        # and let an ordinary drag hide the silo sidebar. Collapse is an
+        # explicit command (_set_sidebar_collapsed) that HIDES the panel;
+        # an ordinary drag can only shrink it down to the minimum width.
+        for idx in range(self.splitter.count()):
+            self.splitter.setCollapsible(idx, False)
+        self.left_panel.setMinimumWidth(self._sidebar_min_width())
 
         key = "splitter_sizes_right" if is_right else "splitter_sizes_left"
         raw_sizes = self.data.get(key)
@@ -542,18 +643,36 @@ class WindowMixin:
                 logger.debug("unreadable splitter sizes %r, using defaults",
                              raw_sizes, exc_info=True)
                 raw_sizes = [0, 0]
-        
+
         # panes are read back by identity, not by a hardcoded index: the
         # files dock made "sidebar is pane 0 or 1" wrong in both directions
         sidebar_idx = self.splitter.indexOf(self.left_panel)
         center_idx = self.splitter.indexOf(self.center_panel)
         count = self.splitter.count()
 
+        # T-1470: collapse is an explicit persisted boolean, NOT a zero-width
+        # accident. Older builds stored the last width in `_last_sidebar_width`
+        # and wrote the zero into the ordinary size list; migrate that once.
+        last_width = self.data.get("sidebar_last_expanded_width")
+        if last_width in (None, "", 0, "0", False):
+            old = self.data.get("_last_sidebar_width")
+            if old not in (None, "", 0, "0", False):
+                last_width = old
+                self.data["sidebar_last_expanded_width"] = old
+        try:
+            last_width = max(self._sidebar_min_width(), int(last_width))
+        except (TypeError, ValueError):
+            last_width = max(self._sidebar_min_width(), 130)
+        collapsed = str(self.data.get("sidebar_collapsed", "False")).lower() in (
+            "true", "1", "yes")
+
         try:
             sizes = [int(x) for x in raw_sizes] if raw_sizes else []
             if len(sizes) < count:
                 sizes += [0] * (count - len(sizes))
             sizes = sizes[:count]
+            if not collapsed and sizes[sidebar_idx] >= self._sidebar_min_width():
+                self.data["sidebar_last_expanded_width"] = sizes[sidebar_idx]
             if sum(sizes) > 0:
                 # If sidebar somehow captured >80% of space and center is tiny, reset to prevent getting stuck
                 if sizes[sidebar_idx] > self.width() * 0.8 and sizes[center_idx] < 200:
@@ -563,8 +682,19 @@ class WindowMixin:
 
         if sum(sizes) == 0:
             sizes = [0] * count
-            sizes[sidebar_idx] = 130
-            sizes[center_idx] = max(200, self.width() - 130)
+            sizes[sidebar_idx] = last_width
+            sizes[center_idx] = max(200, self.width() - last_width)
+        # A collapsed sidebar is HIDDEN, not squeezed to a width Qt clamps to
+        # the minimum. Hidden panes report zero in splitter.sizes() and their
+        # space belongs to the centre; showing one restores its width.
+        self.left_panel.setVisible(not collapsed)
+        if collapsed:
+            if sizes[sidebar_idx] < self._sidebar_min_width():
+                sizes[sidebar_idx] = last_width
+            sizes[center_idx] += sizes[sidebar_idx]
+            sizes[sidebar_idx] = 0
+        elif sizes[sidebar_idx] < self._sidebar_min_width():
+            sizes[sidebar_idx] = last_width
         self.splitter.setSizes(sizes)
 
         # A saved size list predates the dock (or was saved for the other
@@ -575,8 +705,9 @@ class WindowMixin:
             self._show_files_dock(True)
 
         # a sidebar the user collapsed stays collapsed across a restart, so
-        # the toggle button has to agree with it from the first paint
-        self.sidebar_visible = sizes[sidebar_idx] > 0
+        # the toggle button has to agree with the PERSISTED INTENT, not with
+        # a zero that a drag happened to write
+        self.sidebar_visible = not collapsed
         btn = getattr(self, "btn_sidebar_toggle", None)
         if btn is not None and btn.isCheckable():
             btn.setChecked(self.sidebar_visible)

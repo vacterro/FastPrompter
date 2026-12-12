@@ -1,0 +1,335 @@
+{
+  "base_size": 2000,
+  "factors": [
+    1,
+    2,
+    4
+  ],
+  "module": "fastprompter.core.link_tokens",
+  "native_bound": 4.0,
+  "program": "RUST-001",
+  "schema_version": 1,
+  "shapes": {
+    "alternating_widths": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.631,
+      "python_last_double_ratio": 3.293,
+      "sizes": {
+        "1": {
+          "chars": 2079,
+          "native_ms": 0.0257,
+          "outputs_match": true,
+          "python_ms": 1.3361,
+          "tokens": 0
+        },
+        "2": {
+          "chars": 4094,
+          "native_ms": 0.0529,
+          "outputs_match": true,
+          "python_ms": 3.093,
+          "tokens": 0
+        },
+        "4": {
+          "chars": 8127,
+          "native_ms": 0.0863,
+          "outputs_match": true,
+          "python_ms": 10.1847,
+          "tokens": 0
+        }
+      }
+    },
+    "incomplete_inline_code": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.477,
+      "python_last_double_ratio": 2.077,
+      "sizes": {
+        "1": {
+          "chars": 1974,
+          "native_ms": 0.0319,
+          "outputs_match": true,
+          "python_ms": 0.468,
+          "tokens": 0
+        },
+        "2": {
+          "chars": 3990,
+          "native_ms": 0.0707,
+          "outputs_match": true,
+          "python_ms": 0.8335,
+          "tokens": 0
+        },
+        "4": {
+          "chars": 7980,
+          "native_ms": 0.1044,
+          "outputs_match": true,
+          "python_ms": 1.7311,
+          "tokens": 0
+        }
+      }
+    },
+    "link_free": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.989,
+      "python_last_double_ratio": 2.066,
+      "sizes": {
+        "1": {
+          "chars": 2000,
+          "native_ms": 0.0269,
+          "outputs_match": true,
+          "python_ms": 0.4239,
+          "tokens": 0
+        },
+        "2": {
+          "chars": 4000,
+          "native_ms": 0.053,
+          "outputs_match": true,
+          "python_ms": 0.7699,
+          "tokens": 0
+        },
+        "4": {
+          "chars": 8000,
+          "native_ms": 0.1054,
+          "outputs_match": true,
+          "python_ms": 1.5909,
+          "tokens": 0
+        }
+      }
+    },
+    "long_backticks": {
+      "classification": "inherited_python",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.8,
+      "python_last_double_ratio": 7.679,
+      "sizes": {
+        "1": {
+          "chars": 2000,
+          "native_ms": 0.0253,
+          "outputs_match": true,
+          "python_ms": 167.3341,
+          "tokens": 0
+        },
+        "2": {
+          "chars": 4000,
+          "native_ms": 0.0531,
+          "outputs_match": true,
+          "python_ms": 1306.7563,
+          "tokens": 0
+        },
+        "4": {
+          "chars": 8000,
+          "native_ms": 0.0956,
+          "outputs_match": true,
+          "python_ms": 10034.8478,
+          "tokens": 0
+        }
+      }
+    },
+    "malformed_bbcode": {
+      "classification": "inherited_python",
+      "native_bounded": true,
+      "native_last_double_ratio": 3.195,
+      "python_last_double_ratio": 4.609,
+      "sizes": {
+        "1": {
+          "chars": 50250,
+          "native_ms": 0.7019,
+          "outputs_match": true,
+          "python_ms": 11.0814,
+          "tokens": 0
+        },
+        "2": {
+          "chars": 200500,
+          "native_ms": 3.8827,
+          "outputs_match": true,
+          "python_ms": 38.2522,
+          "tokens": 0
+        },
+        "4": {
+          "chars": 801000,
+          "native_ms": 12.4038,
+          "outputs_match": true,
+          "python_ms": 176.3155,
+          "tokens": 0
+        }
+      }
+    },
+    "mixed_punctuation": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.72,
+      "python_last_double_ratio": 1.99,
+      "sizes": {
+        "1": {
+          "chars": 4015,
+          "native_ms": 0.0631,
+          "outputs_match": true,
+          "python_ms": 0.5771,
+          "tokens": 1
+        },
+        "2": {
+          "chars": 8015,
+          "native_ms": 0.1305,
+          "outputs_match": true,
+          "python_ms": 1.2259,
+          "tokens": 1
+        },
+        "4": {
+          "chars": 16015,
+          "native_ms": 0.2245,
+          "outputs_match": true,
+          "python_ms": 2.4401,
+          "tokens": 1
+        }
+      }
+    },
+    "nested_markdown_bbcode": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 2.009,
+      "python_last_double_ratio": 1.963,
+      "sizes": {
+        "1": {
+          "chars": 1976,
+          "native_ms": 0.2094,
+          "outputs_match": true,
+          "python_ms": 1.1629,
+          "tokens": 76
+        },
+        "2": {
+          "chars": 3952,
+          "native_ms": 0.2241,
+          "outputs_match": true,
+          "python_ms": 2.8067,
+          "tokens": 152
+        },
+        "4": {
+          "chars": 7956,
+          "native_ms": 0.4503,
+          "outputs_match": true,
+          "python_ms": 5.5096,
+          "tokens": 306
+        }
+      }
+    },
+    "non_bmp": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.747,
+      "python_last_double_ratio": 1.927,
+      "sizes": {
+        "1": {
+          "chars": 1900,
+          "native_ms": 0.1647,
+          "outputs_match": true,
+          "python_ms": 0.9883,
+          "tokens": 100
+        },
+        "2": {
+          "chars": 3800,
+          "native_ms": 0.3126,
+          "outputs_match": true,
+          "python_ms": 1.8894,
+          "tokens": 200
+        },
+        "4": {
+          "chars": 7600,
+          "native_ms": 0.5461,
+          "outputs_match": true,
+          "python_ms": 3.641,
+          "tokens": 400
+        }
+      }
+    },
+    "unicode_whitespace": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.957,
+      "python_last_double_ratio": 2.183,
+      "sizes": {
+        "1": {
+          "chars": 1755,
+          "native_ms": 0.1084,
+          "outputs_match": true,
+          "python_ms": 0.9573,
+          "tokens": 117
+        },
+        "2": {
+          "chars": 3525,
+          "native_ms": 0.2232,
+          "outputs_match": true,
+          "python_ms": 1.6849,
+          "tokens": 235
+        },
+        "4": {
+          "chars": 7050,
+          "native_ms": 0.4368,
+          "outputs_match": true,
+          "python_ms": 3.6779,
+          "tokens": 470
+        }
+      }
+    },
+    "unmatched_parens": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.906,
+      "python_last_double_ratio": 1.862,
+      "sizes": {
+        "1": {
+          "chars": 4015,
+          "native_ms": 0.0575,
+          "outputs_match": true,
+          "python_ms": 0.8542,
+          "tokens": 1
+        },
+        "2": {
+          "chars": 8015,
+          "native_ms": 0.1176,
+          "outputs_match": true,
+          "python_ms": 1.7655,
+          "tokens": 1
+        },
+        "4": {
+          "chars": 16015,
+          "native_ms": 0.2241,
+          "outputs_match": true,
+          "python_ms": 3.2882,
+          "tokens": 1
+        }
+      }
+    },
+    "unmatched_square": {
+      "classification": "bounded_both",
+      "native_bounded": true,
+      "native_last_double_ratio": 1.989,
+      "python_last_double_ratio": 2.09,
+      "sizes": {
+        "1": {
+          "chars": 4015,
+          "native_ms": 0.0624,
+          "outputs_match": true,
+          "python_ms": 0.9411,
+          "tokens": 1
+        },
+        "2": {
+          "chars": 8015,
+          "native_ms": 0.1037,
+          "outputs_match": true,
+          "python_ms": 1.6937,
+          "tokens": 1
+        },
+        "4": {
+          "chars": 16015,
+          "native_ms": 0.2063,
+          "outputs_match": true,
+          "python_ms": 3.5392,
+          "tokens": 1
+        }
+      }
+    }
+  },
+  "ticket": "T-1555",
+  "verdict": "PASS"
+}

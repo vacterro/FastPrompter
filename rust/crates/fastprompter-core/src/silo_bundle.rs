@@ -160,7 +160,10 @@ fn posix_start_at(chars: &[char], pos: usize) -> bool {
     for root in POSIX_ROOTS {
         let rl = root.len();
         if rl < rest.len()
-            && rest[..rl].iter().zip(root.bytes()).all(|(c, b)| c.eq_ignore_ascii_case(&(b as char)))
+            && rest[..rl]
+                .iter()
+                .zip(root.bytes())
+                .all(|(c, b)| c.eq_ignore_ascii_case(&(b as char)))
             && rest[rl] == '/'
         {
             return true;
@@ -246,8 +249,7 @@ fn cut_trailing_prose(raw: &str) -> String {
         if idx > 0 {
             let (s, e) = tokens[idx - 1];
             let prev = slice(s, e);
-            let stripped =
-                prev.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+            let stripped = prev.trim_end_matches(['.', ',', ';', ':', '!', '?']);
             if ends_a_filename(stripped) {
                 return chars[..cut_at].iter().collect();
             }
@@ -1119,7 +1121,7 @@ mod tests {
         ] {
             let (out, count) = sanitize_residual_local_paths(text);
             assert_eq!(count > 0, leaks, "{text:?} -> {out:?}");
-                        if leaks {
+            if leaks {
                 assert!(out.contains("[local path omitted"), "{out}");
                 assert!(!out.contains("/home"), "{out}");
             } else {
@@ -1160,11 +1162,17 @@ mod tests {
 
     #[test]
     fn selection_words_fallbacks() {
-        assert_eq!(extract_selection_words("", ""), vec!["selection".to_string()]);
+        assert_eq!(
+            extract_selection_words("", ""),
+            vec!["selection".to_string()]
+        );
         assert_eq!(
             extract_selection_words("!!!", "My Silo Title"),
             vec!["My".to_string(), "Silo".to_string(), "Title".to_string()]
         );
-        assert_eq!(extract_selection_words("123 456", ""), vec!["selection".to_string()]);
+        assert_eq!(
+            extract_selection_words("123 456", ""),
+            vec!["selection".to_string()]
+        );
     }
 }

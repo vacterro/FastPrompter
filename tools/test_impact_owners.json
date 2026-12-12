@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "_comment": [
+    "T-1509 (SRC-184) ownership metadata for tools/test_impact.py.",
+    "Only declarations belong here that the import graph cannot derive.",
+    "Every path is relative to the repository root and must exist on disk;",
+    "tools/test_impact.py drops stale entries with a note (IMPACT07)."
+  ],
+  "hubs": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/window_mixin.py",
+    "src/fastprompter/ui/editor.py",
+    "src/fastprompter/ui/qt_lifetime.py",
+    "src/fastprompter/ui/silo_workspace.py",
+    "src/fastprompter/theme/themes.py"
+  ],
+  "broad_impact": [
+    "tests_smoke/_smoke_support.py",
+    "tests/_qt_platform.py",
+    "tests/_qt_retire.py",
+    "tests/_timer_isolation.py",
+    ".github/workflows/ci.yml"
+  ],
+  "full_impact": [
+    "conftest.py",
+    "tests/conftest.py",
+    "tests_smoke/conftest.py",
+    "pyproject.toml",
+    "pytest.ini",
+    "setup.cfg",
+    "tox.ini",
+    "uv.lock",
+    "requirements.txt",
+    "tools/test_impact_owners.json"
+  ],
+  "regression_owners": {
+    "src/fastprompter/core/state.py": [
+      "tests/test_state.py",
+      "tests/test_persistent_undo_durability_t1307.py",
+      "tests/test_font_size_persistence_regression_t1472.py",
+      "tests/test_primary_shared_view_integrity_t1492.py",
+      "tests/test_chest_persistence.py"
+    ],
+    "src/fastprompter/ui/settings_builder.py": [
+      "tests_smoke/test_settings_layout.py",
+      "tests_smoke/test_settings_compact.py"
+    ],
+    "src/fastprompter/ui/snippet_panel.py": [
+      "tests/test_silo_reorder_page_drop_t1506.py",
+      "tests/test_silo_chest_reorder_t1313.py"
+    ],
+    "src/fastprompter/core/silo_bundle.py": [
+      "tests/test_silo_bundle_core_t1409.py",
+      "tests/test_silo_bundle_admission_t1410.py",
+      "tests/test_silo_bundle_history_t1411.py",
+      "tests/test_silo_bundle_structured_t1412.py",
+      "tests/test_silo_bundle_hardening_t1413.py"
+    ],
+    "src/fastprompter/core/markdown_refs.py": [
+      "tests/test_silo_bundle_core_t1409.py"
+    ],
+    "src/fastprompter/core/silo_index.py": [
+      "tests/test_silo_bundle_structured_t1412.py"
+    ],
+    "src/fastprompter/theme/themes.py": [
+      "tests/test_themes.py",
+      "tests/test_themes_headers.py",
+      "tests/test_theme_catalog.py",
+      "tests/test_t1461_control_rendering.py",
+      "tests_smoke/test_app_smoke.py"
+    ],
+    "src/fastprompter/core/interval_schedule.py": [
+      "tests/test_interval_editor_production.py",
+      "tests/test_interval_preset_store.py",
+      "tests/test_interval_default_chime_t1359.py",
+      "tests/test_t1265_interval_clock.py"
+    ],
+    "src/fastprompter/core/interval_presets.py": [
+      "tests/test_interval_preset_store.py"
+    ],
+    "src/fastprompter/ui/limit_gauges.py": [
+      "tests/test_usage_limits_gauge_layout.py",
+      "tests/test_usage_limits_gauge_quota_t239.py",
+      "tests/test_limit_hover_card.py"
+    ],
+    "src/fastprompter/ui/limit_settings_dialog.py": [
+      "tests/test_limit_ui_tr_keys_t1379.py",
+      "tests/test_usage_limits_sai_accounts.py"
+    ],
+    "src/fastprompter/ui/editor.py": [
+      "tests/test_formatting_unicode_t1269.py",
+      "tests/test_editor_paste_t1269.py",
+      "tests/test_editor_timer_isolation.py",
+      "tests/test_line_mark_toggle.py"
+    ],
+    "src/fastprompter/ui/conflict_review_dialog.py": [
+      "tests/test_conflict_review_dialog_t1499.py"
+    ]
+  },
+  "invariants": [
+    "tests/test_index_module_completeness_t1453.py"
+  ]
+}

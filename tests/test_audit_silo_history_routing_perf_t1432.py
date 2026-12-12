@@ -150,6 +150,19 @@ def _small_workspace(win, texts=("alpha", "bravo"), archive=()):
     except Exception:
         pass
     st._load_silo_identities()
+    # A fresh silo identity must not inherit the PREVIOUS silo's accepted
+    # state or view stamp on the reused primary QTextDocument. T-1487's
+    # primary-write gate rightfully refuses a mismatched stamp; the fixture
+    # must establish the same identity on every side of that gate.
+    coords = (cat, False, 0)
+    key = win._workspace_identity_key(coords)
+    getattr(win, "_workspace_silo_revisions", {}).pop(key, None)
+    getattr(win, "_workspace_accepted_content", {}).pop(key, None)
+    doc = win.text_area.document()
+    doc._fastprompter_view_identity = key
+    doc._fastprompter_view_revision = 0
+    doc._fastprompter_base_text = win.data["temp_presets"][0]
+    doc._fastprompter_flushed_rev = doc.revision()
     return cat
 
 

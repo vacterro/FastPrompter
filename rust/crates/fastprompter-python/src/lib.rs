@@ -58,6 +58,38 @@ type LinkTokenRow = (
 /// `(first, last, text, done)` — one native Kanban card.
 type KanbanCardRow = (usize, usize, String, bool);
 
+/// `(wide, medium, narrow, ultra)` — one topbar rule quadruple.
+type RuleQuad = (String, String, String, String);
+
+/// `(wide, medium, narrow, ultra)` as optional per-range detail.
+type DetailQuad = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// `(rules, priority, detail?)` — one healed topbar row crossing the
+/// PyO3 boundary (`topbar_heal_row` return / `topbar_requested` input).
+type HealedRowTuple = (String, String, String, String, i64, Option<RuleQuad>);
+
+/// `(y, mo, d, h, mi, s)` — one limits timestamp stamp.
+type Stamp6 = (i64, i64, i64, i64, i64, i64);
+
+/// `(code, raw, int_value, float_value)` — one voice-store threshold row.
+type VoiceRow = (i64, Option<String>, Option<i64>, Option<f64>);
+
+/// `(token, rules, priority, detail?)` — one topbar default row.
+type TopbarDefaultRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<RuleQuad>,
+);
+
 /// `(heading, name, end, cards)` — one native Kanban column.
 type KanbanColumnRow = (usize, String, usize, Vec<KanbanCardRow>);
 
@@ -691,11 +723,7 @@ fn path_safety_validate_component(name: &str) -> (Option<String>, String) {
 }
 
 #[pyfunction]
-fn path_safety_fs_component(
-    name: &str,
-    fallback: &str,
-    digest_len: usize,
-) -> (String, bool) {
+fn path_safety_fs_component(name: &str, fallback: &str, digest_len: usize) -> (String, bool) {
     fastprompter_core::path_safety::fs_component(name, fallback, digest_len)
 }
 
@@ -718,15 +746,9 @@ fn silo_presets_label_for(filename: &str) -> String {
 /// the Python wrapper then reproduces the canon exception by running
 /// the Python branch under strict semantics via dispatch fallback.
 #[pyfunction]
-fn shortcut_display_tooltip(
-    description: &str,
-    shortcut: &str,
-    template: &str,
-) -> Option<String> {
+fn shortcut_display_tooltip(description: &str, shortcut: &str, template: &str) -> Option<String> {
     use fastprompter_core::shortcut_display::Tooltip;
-    match fastprompter_core::shortcut_display::tooltip(
-        description, shortcut, template,
-    ) {
+    match fastprompter_core::shortcut_display::tooltip(description, shortcut, template) {
         Tooltip::Plain(s) | Tooltip::Formatted(s) | Tooltip::Appended(s) => Some(s),
         Tooltip::Refused => None,
     }
@@ -743,10 +765,7 @@ fn duration_parse_duration_secs(text: &str) -> Option<i64> {
 }
 
 #[pyfunction]
-fn duration_parse_when_parts(
-    text: &str,
-    now: (i64, i64, i64, i64, i64, i64),
-) -> Option<(i64, i64, i64, i64, i64, i64)> {
+fn duration_parse_when_parts(text: &str, now: Stamp6) -> Option<Stamp6> {
     fastprompter_core::duration::parse_when_parts(text, now)
 }
 
@@ -757,7 +776,7 @@ fn duration_format_remaining(seconds: f64, short: bool, minutes: bool) -> String
 
 #[pyfunction]
 fn voice_store_parse_thresholds(
-    rows: Vec<(i64, Option<String>, Option<i64>, Option<f64>)>,
+    rows: Vec<VoiceRow>,
     scalar_text: Option<String>,
 ) -> Option<Vec<i64>> {
     use fastprompter_core::voice_store::{Elem, ParseOutcome};
@@ -787,10 +806,7 @@ fn voice_store_parse_thresholds(
 }
 
 #[pyfunction]
-fn topbar_defaults() -> (
-    (i64, i64, i64),
-    Vec<(String, String, String, String, String, i64, Option<(String, String, String, String)>)>,
-) {
+fn topbar_defaults() -> ((i64, i64, i64), Vec<TopbarDefaultRow>) {
     let (bp, rows) = fastprompter_core::topbar::defaults();
     (
         bp,
@@ -804,9 +820,9 @@ fn topbar_defaults() -> (
                     r.narrow.clone(),
                     r.ultra.clone(),
                     r.priority,
-                    r.detail.as_ref().map(|d| {
-                        (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())
-                    }),
+                    r.detail
+                        .as_ref()
+                        .map(|d| (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())),
                 )
             })
             .collect(),
@@ -814,18 +830,13 @@ fn topbar_defaults() -> (
 }
 
 #[pyfunction]
-fn topbar_range_for_width(
-    narrow: i64,
-    medium: i64,
-    wide: i64,
-    width: f64,
-) -> String {
-    fastprompter_core::topbar::range_for_width((narrow, medium, wide), width)
-        .to_string()
+fn topbar_range_for_width(narrow: i64, medium: i64, wide: i64, width: f64) -> String {
+    fastprompter_core::topbar::range_for_width((narrow, medium, wide), width).to_string()
 }
 
-/// Healed breakpoints: `(narrow, medium, wide)` or None on Overflow
-/// (canon raises OverflowError from an infinite breakpoint entry).
+/// Healed breakpoints: `(narrow, medium, wide)` or None on Overflow.
+/// Post-T-1594 the wrapper pre-heals overflow to unset values, so None
+/// is only the back-compat sentinel; canon and Rust both heal.
 #[pyfunction]
 fn topbar_heal_breakpoints(
     narrow: Option<i64>,
@@ -833,9 +844,7 @@ fn topbar_heal_breakpoints(
     wide: Option<i64>,
     overflow: bool,
 ) -> Option<(i64, i64, i64)> {
-    match fastprompter_core::topbar::heal_breakpoints(
-        narrow, medium, wide, overflow,
-    ) {
+    match fastprompter_core::topbar::heal_breakpoints(narrow, medium, wide, overflow) {
         fastprompter_core::topbar::BpResult::Healed(bp) => Some(bp),
         fastprompter_core::topbar::BpResult::Overflow => None,
     }
@@ -843,8 +852,9 @@ fn topbar_heal_breakpoints(
 
 /// Per-item heal. Rules are raw `(wide, medium, narrow, ultra)`
 /// strings or None; priority_code: 0=Value(v), 1=Heal, 2=Overflow
-/// (canon raises OverflowError — wrapper re-runs canon). Detail is
-/// raw `(wide, medium, narrow, ultra)` strings or None.
+/// (T-1594: heals, default kept — Rust core returns the default row;
+/// None below is only the back-compat sentinel for an unknown token).
+/// Detail is raw `(wide, medium, narrow, ultra)` strings or None.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn topbar_heal_row(
@@ -855,15 +865,12 @@ fn topbar_heal_row(
     rule_ultra: Option<String>,
     priority_code: i64,
     priority_value: i64,
-    detail: Option<(Option<String>, Option<String>, Option<String>, Option<String>)>,
-) -> Option<(String, String, String, String, i64, Option<(String, String, String, String)>)> {
+    detail: Option<DetailQuad>,
+) -> Option<HealedRowTuple> {
     use fastprompter_core::topbar::{IncomingRow, ItemRow, PriorityHeal};
-    let Some(item) = fastprompter_core::topbar::ITEMS
+    let item = fastprompter_core::topbar::ITEMS
         .iter()
-        .find(|i| i.token == token)
-    else {
-        return None;
-    };
+        .find(|i| i.token == token)?;
     let priority = match priority_code {
         0 => PriorityHeal::Value(priority_value),
         2 => PriorityHeal::Overflow,
@@ -882,17 +889,21 @@ fn topbar_heal_row(
         }
     }
     let row = fastprompter_core::topbar::heal_row(item, Some(&incoming));
-    let _ = ItemRow { token: item.token, priority: item.priority,
-                      configurable: item.configurable, compact: item.compact };
+    let _ = ItemRow {
+        token: item.token,
+        priority: item.priority,
+        configurable: item.configurable,
+        compact: item.compact,
+    };
     Some((
         row.wide,
         row.medium,
         row.narrow,
         row.ultra,
         row.priority,
-        row.detail.as_ref().map(|d| {
-            (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())
-        }),
+        row.detail
+            .as_ref()
+            .map(|d| (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())),
     ))
 }
 
@@ -900,8 +911,7 @@ fn topbar_heal_row(
 #[pyfunction]
 fn topbar_requested(
     range_id: &str,
-    rows: Vec<(String, String, String, String, i64,
-               Option<(String, String, String, String)>)>,
+    rows: Vec<HealedRowTuple>,
     semantic: Vec<(String, bool)>,
 ) -> Vec<(String, String)> {
     let healed: Vec<fastprompter_core::topbar::HealedRow> = rows
@@ -921,15 +931,10 @@ fn topbar_requested(
 }
 
 #[pyfunction]
-fn limits_scan(
-    text: Option<&str>,
-    now: (i64, i64, i64, i64, i64, i64),
-) -> Option<(bool, Option<(i64, i64, i64, i64, i64, i64)>, String, String)> {
+fn limits_scan(text: Option<&str>, now: Stamp6) -> Option<(bool, Option<Stamp6>, String, String)> {
     use fastprompter_core::limits::ScanResult;
     match fastprompter_core::limits::scan(text, now) {
-        ScanResult::Done(out) => {
-            Some((out.reached, out.resets_at, out.matched, out.source))
-        }
+        ScanResult::Done(out) => Some((out.reached, out.resets_at, out.matched, out.source)),
         ScanResult::Overflow => None,
     }
 }

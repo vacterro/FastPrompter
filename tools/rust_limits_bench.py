@@ -18,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from fastprompter.core import native_backend  # noqa: E402
 from fastprompter.core import limits as L  # noqa: E402
+from fastprompter.core import native_backend  # noqa: E402
 
 REPORT = ROOT / "rust" / "migration" / "reports" / "limits_bench.json"
 REPEAT = 7

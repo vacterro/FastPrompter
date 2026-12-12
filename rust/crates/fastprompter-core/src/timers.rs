@@ -233,10 +233,10 @@ pub fn heal_volume(
             }
             let v = match float_value {
                 Some(v) => v,
-                None => match int_value {
-                    Some(iv) => iv as f64,
-                    None => return None,
-                },
+                None => {
+                    let iv = int_value?;
+                    iv as f64
+                }
             };
             if let Some(iv) = int_value {
                 if (0..=10).contains(&iv) && matches!(value, HealValue::Int(_)) {

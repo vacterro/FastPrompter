@@ -36,13 +36,31 @@ class FormattingMixin:
 
     Type hints assume these attributes are provided by the FastPrompter
     QMainWindow instance at runtime:
-        self.text_area, self.sound_manager, self._font_size,
+        self._command_editor(), self.sound_manager, self._font_size,
         self._font_family, self._ui_scale
     """
 
     # Formatting lives IN the text as markdown markers — it survives
     # save/reload (the DB stores plain text) and copy-paste anywhere.
     _MD_MARKERS = {"bold": "**", "italic": "*", "underline": "__", "strike": "~~"}
+
+    def _command_editor(self):
+        """The editor a document-scoped formatting command targets.
+
+        A workspace window resolves the ACTIVE pane at call time; a
+        standalone mixin user falls back to the legacy `text_area`.
+        Legacy-only extras (folding) are optional: the text semantics of
+        every command run on the active pane with safe fallbacks.
+        """
+        resolver = getattr(self, "_workspace_active_editor", None)
+        if resolver is not None:
+            try:
+                editor = resolver()
+                if editor is not None:
+                    return editor
+            except Exception:
+                pass
+        return self.text_area
 
     @staticmethod
     def _md_wrapped(sel, marker):
@@ -93,7 +111,7 @@ class FormattingMixin:
         marker = self._MD_MARKERS.get(fmt_type)
         if marker is None:
             return
-        ta = self.text_area
+        ta = self._command_editor()
         cursor = ta.textCursor()
         if not cursor.hasSelection():
             cursor.select(QTextCursor.SelectionType.WordUnderCursor)
@@ -158,14 +176,14 @@ class FormattingMixin:
 
     def apply_bold_smart(self):
         """Ctrl+B: Bold selected text. If nothing selected, bold/unbold entire current line."""
-        cursor = self.text_area.textCursor()
+        cursor = self._command_editor().textCursor()
         if not cursor.hasSelection():
             # Select whole current line
             cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
             cursor.movePosition(
                 QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor
             )
-            self.text_area.setTextCursor(cursor)
+            self._command_editor().setTextCursor(cursor)
         self.apply_format("bold")
 
     def toggle_quote_conversion(self):
@@ -182,9 +200,13 @@ class FormattingMixin:
         selection inside a multi-block quote run, the WHOLE run is the
         target, never just the visible anchor line.
         """
-        ta = self.text_area
+        ta = self._command_editor()
         cursor = ta.textCursor()
         doc = ta.document()
+        # Secondary panes use a plain QTextEdit (T-1466/T-1468 layout
+        # monopoly card): fold helpers exist only on the legacy editor.
+        # Text semantics stay identical; the visual fold is optional.
+        is_quote_line = getattr(ta, "_is_quote_line", lambda line: line.lstrip().startswith(">"))
 
         # Expand anything collapsed in the affected range FIRST. Unquoting a
         # collapsed quote removes its fold anchor, and the hidden lines would
@@ -197,7 +219,7 @@ class FormattingMixin:
             else:
                 scan_first = scan_last = cursor.block().blockNumber()
             for n in range(max(0, scan_first - 1), scan_last + 1):
-                ta.expand_fold_at(doc.findBlockByNumber(n))
+                getattr(ta, "expand_fold_at", lambda *a, **k: None)(doc.findBlockByNumber(n))
         except Exception:
             pass
 
@@ -223,21 +245,21 @@ class FormattingMixin:
         else:
             block = cursor.block()
             first_n = last_n = block.blockNumber()
-            if ta._is_quote_line(block.text()):
+            if is_quote_line(block.text()):
                 # No selection inside a quote run: the WHOLE run is the
                 # target, so a group can never be left half-unquoted with
                 # an orphaned tail behind its unquoted anchor.
                 b = block.previous()
-                while b.isValid() and ta._is_quote_line(b.text()):
+                while b.isValid() and is_quote_line(b.text()):
                     b = b.previous()
                 first_n = (b.blockNumber() + 1 if b.isValid() else 0)
                 b = block.next()
-                while b.isValid() and ta._is_quote_line(b.text()):
+                while b.isValid() and is_quote_line(b.text()):
                     b = b.next()
                 last_n = (b.blockNumber() - 1 if b.isValid()
                           else doc.blockCount() - 1)
         if first_n < 0:
-            ta.rescue_orphan_folds()
+            getattr(ta, "rescue_orphan_folds", lambda *a, **k: None)()
             ta.setFocus()
             self.mark_dirty()
             return
@@ -275,17 +297,17 @@ class FormattingMixin:
             try:
                 anchor = doc.findBlock(insert_pos)
                 while (anchor.isValid() and anchor.blockNumber() > 0
-                       and ta._is_quote_line(anchor.previous().text())):
+                       and is_quote_line(anchor.previous().text())):
                     anchor = anchor.previous()
-                if ta._is_quote_start(anchor):
-                    rng = ta._fold_range(anchor)
+                if getattr(ta, "_is_quote_start", lambda *a, **k: None)(anchor):
+                    rng = getattr(ta, "_fold_range", lambda *a, **k: None)(anchor)
                     if rng is not None:
-                        ta.toggle_fold(anchor)
+                        getattr(ta, "toggle_fold", lambda *a, **k: None)(anchor)
             except Exception:
                 pass
         # belt and braces: nothing may be left hidden without an anchor
         try:
-            ta.rescue_orphan_folds()
+            getattr(ta, "rescue_orphan_folds", lambda *a, **k: None)()
         except Exception:
             pass
         ta.setFocus()
@@ -293,7 +315,7 @@ class FormattingMixin:
 
     def toggle_bullet_conversion(self):
         """Toggle between bullet (•) and dash (-) list markers on selected text."""
-        cursor = self.text_area.textCursor()
+        cursor = self._command_editor().textCursor()
         # beginEditBlock MUST balance every endEditBlock below — an unbalanced
         # end corrupts the doc edit-block counter and freezes rendering
         cursor.beginEditBlock()
@@ -301,7 +323,7 @@ class FormattingMixin:
             if cursor.hasSelection():
                 text = cursor.selectedText().replace("\u2029", "\n")
             else:
-                text = self.text_area.toPlainText()
+                text = self._command_editor().toPlainText()
                 cursor.select(QTextCursor.SelectionType.Document)
 
             lines = text.splitlines()
@@ -329,7 +351,7 @@ class FormattingMixin:
             cursor.insertText(new_text)
         finally:
             cursor.endEditBlock()
-        self.text_area.setFocus()
+        self._command_editor().setFocus()
         self.mark_dirty()
 
     def divider_counts(self):
@@ -415,8 +437,14 @@ class FormattingMixin:
         return self.data.get(f"{prefix}_{sid}_{key}", str(default)) == "True"
 
     def _scenario_blanks(self, sid, prefix="ctrlw"):
-        gb = int(self.data.get(f"{prefix}_blanks_before", "2"))
-        ga = int(self.data.get(f"{prefix}_blanks_after", "3"))
+        try:
+            gb = int(self.data.get(f"{prefix}_blanks_before", "2"))
+        except (TypeError, ValueError):
+            gb = 2
+        try:
+            ga = int(self.data.get(f"{prefix}_blanks_after", "3"))
+        except (TypeError, ValueError):
+            ga = 3
         sb = self.data.get(f"{prefix}_{sid}_before", "")
         sa = self.data.get(f"{prefix}_{sid}_after", "")
         try:
@@ -434,7 +462,7 @@ class FormattingMixin:
         the reflow that threw the view to the top happens at endEditBlock."""
         from fastprompter.ui.edit_guard import keep_view
 
-        with keep_view(self.text_area):
+        with keep_view(self._command_editor()):
             self._insert_add_line_locked()
 
     def _insert_add_line_locked(self):
@@ -445,25 +473,25 @@ class FormattingMixin:
         from fastprompter.ui.edit_guard import edit_block
 
         bullet_char = self.data.get("ctrlw_bullet_char", "\u2022")
-        cursor = self.text_area.textCursor()
-        with edit_block(cursor, self.text_area):
+        cursor = self._command_editor().textCursor()
+        with edit_block(cursor, self._command_editor()):
             stripped = cursor.block().text().strip()
 
             # ── S6: on divider ──
             if self._is_divider_line(stripped):
                 action = self.data.get("ctrlw_s6_action", "remove")
                 if action == "skip":
-                    self.text_area.setTextCursor(cursor)
-                    self.text_area.setFocus()
+                    self._command_editor().setTextCursor(cursor)
+                    self._command_editor().setFocus()
                     return
                 if action == "bullet":
                     _, after = self._scenario_blanks("s6")
                     c = QTextCursor(cursor)
                     c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
                     c.insertText("\n" * after + bullet_char + " ")
-                    self.text_area.setTextCursor(c)
-                    self.text_area.ensureCursorVisible()
-                    self.text_area.setFocus()
+                    self._command_editor().setTextCursor(c)
+                    self._command_editor().ensureCursorVisible()
+                    self._command_editor().setFocus()
                     self.mark_dirty()
                     return
                 # "remove"
@@ -472,8 +500,8 @@ class FormattingMixin:
                 sel.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
                 sel.removeSelectedText()
                 sel.deleteChar()
-                self.text_area.setTextCursor(sel)
-                self.text_area.setFocus()
+                self._command_editor().setTextCursor(sel)
+                self._command_editor().setFocus()
                 self.mark_dirty()
                 return
 
@@ -496,9 +524,9 @@ class FormattingMixin:
                 cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
                 cursor.insertText(template)
                 if use_bul:
-                    self.text_area.setTextCursor(cursor)
-                    self.text_area.ensureCursorVisible()
-                    self.text_area.setFocus()
+                    self._command_editor().setTextCursor(cursor)
+                    self._command_editor().ensureCursorVisible()
+                    self._command_editor().setFocus()
                     self.mark_dirty()
                     return
                 c = QTextCursor(cursor)
@@ -507,9 +535,9 @@ class FormattingMixin:
                     if not c.movePosition(QTextCursor.MoveOperation.NextBlock):
                         break
                 c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
-                self.text_area.setTextCursor(c)
-                self.text_area.ensureCursorVisible()
-                self.text_area.setFocus()
+                self._command_editor().setTextCursor(c)
+                self._command_editor().ensureCursorVisible()
+                self._command_editor().setFocus()
                 self.mark_dirty()
                 return
             elif sid == "s4":
@@ -532,9 +560,9 @@ class FormattingMixin:
             final = QTextCursor(cursor)
             if rest:
                 final.setPosition(cursor.position() - len(rest))
-            self.text_area.setTextCursor(final)
-            self.text_area.ensureCursorVisible()
-            self.text_area.setFocus()
+            self._command_editor().setTextCursor(final)
+            self._command_editor().ensureCursorVisible()
+            self._command_editor().setFocus()
             self.mark_dirty()
 
     def insert_add_line_up(self):
@@ -547,23 +575,23 @@ class FormattingMixin:
         """
         from fastprompter.ui.edit_guard import keep_view
 
-        with keep_view(self.text_area):
+        with keep_view(self._command_editor()):
             self._insert_add_line_up_locked()
 
     def _insert_add_line_up_locked(self):
         from fastprompter.ui.edit_guard import edit_block
 
         bullet_char = self.data.get("altw_bullet_char", "•")
-        cursor = self.text_area.textCursor()
-        with edit_block(cursor, self.text_area):
+        cursor = self._command_editor().textCursor()
+        with edit_block(cursor, self._command_editor()):
             stripped = cursor.block().text().strip()
 
             # ── on a divider ──
             if self._is_divider_line(stripped):
                 action = self.data.get("altw_s6_action", "remove")
                 if action == "skip":
-                    self.text_area.setTextCursor(cursor)
-                    self.text_area.setFocus()
+                    self._command_editor().setTextCursor(cursor)
+                    self._command_editor().setFocus()
                     return
                 if action == "bullet":
                     # mirrored: the point goes above the rule, not below it
@@ -573,9 +601,9 @@ class FormattingMixin:
                     start = c.position()
                     c.insertText(bullet_char + " " + "\n" * after)
                     c.setPosition(start + len(bullet_char) + 1)
-                    self.text_area.setTextCursor(c)
-                    self.text_area.ensureCursorVisible()
-                    self.text_area.setFocus()
+                    self._command_editor().setTextCursor(c)
+                    self._command_editor().ensureCursorVisible()
+                    self._command_editor().setFocus()
                     self.mark_dirty()
                     return
                 sel = QTextCursor(cursor)
@@ -584,8 +612,8 @@ class FormattingMixin:
                                  QTextCursor.MoveMode.KeepAnchor)
                 sel.removeSelectedText()
                 sel.deleteChar()
-                self.text_area.setTextCursor(sel)
-                self.text_area.setFocus()
+                self._command_editor().setTextCursor(sel)
+                self._command_editor().setFocus()
                 self.mark_dirty()
                 return
 
@@ -604,23 +632,23 @@ class FormattingMixin:
             # land on the new point; with no bullet there is nothing to land
             # on, so stay at the top of what was inserted
             cursor.setPosition(start + (len(bullet_char) + 1 if use_bul else 0))
-            self.text_area.setTextCursor(cursor)
-            self.text_area.ensureCursorVisible()
-            self.text_area.setFocus()
+            self._command_editor().setTextCursor(cursor)
+            self._command_editor().ensureCursorVisible()
+            self._command_editor().setFocus()
             self.mark_dirty()
 
     def insert_old_add_line(self):
         before, after = self.divider_counts()
-        cursor = self.text_area.textCursor()
+        cursor = self._command_editor().textCursor()
         cursor.beginEditBlock()
         block = cursor.block()
         if cursor.positionInBlock() > 0 or block.text().strip():
             cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
         cursor.insertText("\n" * before + "---" + "\n" * after)
         cursor.endEditBlock()
-        self.text_area.setTextCursor(cursor)
-        self.text_area.ensureCursorVisible()
-        self.text_area.setFocus()
+        self._command_editor().setTextCursor(cursor)
+        self._command_editor().ensureCursorVisible()
+        self._command_editor().setFocus()
         self.mark_dirty()
 
     # Reading mode's single render authority (T-1484).  The parser, the
@@ -667,7 +695,7 @@ class FormattingMixin:
     def clear_formatting(self):
         """Reset text formatting to base font with plain style."""
         self.sound_manager.play("clear")
-        cursor = self.text_area.textCursor()
+        cursor = self._command_editor().textCursor()
 
         clean_format = QTextCharFormat()
         clean_format.setFontStyleStrategy(QFont.StyleStrategy.NoAntialias | QFont.StyleStrategy.NoSubpixelAntialias)

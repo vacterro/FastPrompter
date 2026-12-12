@@ -33,6 +33,8 @@ import difflib
 import re
 import unicodedata
 
+from fastprompter.core import native_backend
+
 # Scripts the shipped dictionary covers. Words whose first letter belongs to
 # any other script are never flagged (no dictionary -> no judgement).
 # Extended Latin covers the UI vocabularies of every Latin-script language.
@@ -309,7 +311,27 @@ def find_unknown(text: str, dictionary: Dictionary, limit: int = 2000):
 
     One linear pass through ``iter_tokens`` (non-recursive); ``limit`` caps
     the result so a pathological document cannot flood the painter.
+
+    The Python scan is canonical; the optional native finder replays the
+    whole pass (tokenizer skips included) in one batch crossing from a
+    snapshot of the pool and cached script counts, so a large document
+    no longer re-enters Python per token.
     """
+    return native_backend.dispatch(
+        "typecheck.find_unknown",
+        lambda: _py_find_unknown(text, dictionary, limit),
+        lambda native: native.typecheck_find_unknown(
+            text,
+            list(dictionary.pool),
+            list(dictionary._script_counts.items()),
+            limit,
+        ),
+        unsupported_probe=lambda: _native_typecheck_reason(
+            text, dictionary, limit),
+    )
+
+
+def _py_find_unknown(text: str, dictionary: Dictionary, limit: int = 2000):
     out: list[tuple[str, int, int]] = []
     for word, start, end in iter_tokens(text):
         if dictionary.unknown(word):
@@ -317,3 +339,40 @@ def find_unknown(text: str, dictionary: Dictionary, limit: int = 2000):
             if len(out) >= limit:
                 break
     return out
+
+
+def _native_typecheck_reason(text, dictionary, limit) -> str | None:
+    """Native eligibility for one scan, classified explicitly.
+
+    The native finder carries UTF-8 text, pool words and script-count
+    keys, plus an integer limit. Everything else keeps its historical
+    Python outcome and is never counted as native coverage.
+    """
+    if type(text) is not str:
+        return "typecheck.text"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "typecheck.lone_surrogate"
+    if type(limit) is not int:
+        return "typecheck.limit"
+    pool = getattr(dictionary, "pool", None)
+    if type(pool) is not set and type(pool) is not frozenset:
+        return "typecheck.pool"
+    # Size gate (measured, typecheck_bench.json): the native crossing
+    # rebuilds a hash set over the whole pool per call, so for small
+    # documents over a large dictionary the Python canon is faster
+    # end-to-end. Native only pays off once the document is large
+    # relative to the pool; below the gate the canon stays canonical
+    # and even the pool validation below is skipped.
+    if len(text) < 20000 and len(pool) > 4000:
+        return "typecheck.small_text"
+    # One C-speed validation sweep (not a per-word encode() call, which
+    # cost ~6 ms over the production pool per scan).
+    if set(map(type, pool)) - {str}:
+        return "typecheck.pool_word"
+    try:
+        "\x00".join(pool).encode("utf-8")
+    except UnicodeEncodeError:
+        return "typecheck.pool_lone_surrogate"
+    return None

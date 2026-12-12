@@ -295,7 +295,7 @@ class ThemeMixin:
         try:
             from fastprompter.ui import sound_settings_dialog as _ssd
             _dlg = getattr(_ssd, "_LAST_INSTANCE", None)
-            if _dlg is not None and not _ssd._is_deleted(_dlg):
+            if _dlg is not None and not _ssd._is_deleted(_dlg) and _dlg.isVisible():
                 _dlg.repaint_event_icons()
         except Exception:
             logger.debug("apply_theme: event-icon repaint failed", exc_info=True)
@@ -396,6 +396,13 @@ class ThemeMixin:
             self.preview_area.setFont(font)
         except Exception:
             logger.debug("apply_font: failed to set font on preview_area")
+        # T-1472: secondary panes and every attached QTextDocument keep their
+        # own font; QApplication.setFont does not reach them once a stylesheet
+        # resolved one. Re-assert the ONE persisted font without rebuilding
+        # views or writing the preference.
+        sync = getattr(self, "sync_workspace_fonts", None)
+        if callable(sync):
+            sync(font)
         self._begin_batch_update()
         try:
             self.refresh_snippets_panel()
@@ -725,6 +732,33 @@ class ThemeMixin:
         except Exception:
             return False
 
+    def _preview_smart_links(self) -> tuple[bool, bool]:
+        """The Smart Links switches for Reading mode: (enabled, copy on hover).
+
+        T-1494: Reading honours the SAME settings as Source, so the switch
+        that turns Smart Links off turns them off everywhere.
+        """
+        try:
+            enabled = str(self.data.get("smart_links_enabled", "True")) == "True"
+            copy = str(self.data.get("smart_links_copy_hover", "True")) == "True"
+        except Exception:
+            enabled, copy = True, True
+        return enabled, copy
+
+    def refresh_preview_link_settings(self) -> None:
+        """Push the Smart Links switches into the Reading surface at once.
+
+        ``configure()`` only stores, so this is cheap: no document is
+        re-rendered and no block is rebuilt.
+        """
+        view = getattr(self, "preview_area", None)
+        if view is None or not hasattr(view, "configure"):
+            return
+        smart_links, smart_links_copy = self._preview_smart_links()
+        view.configure(smart_links=smart_links,
+                       smart_links_copy=smart_links_copy,
+                       lang=getattr(self, "_current_lang", "EN"))
+
     def _preview_tokens(self):
         """The active theme as rich-preview colour tokens.
 
@@ -769,8 +803,12 @@ class ThemeMixin:
         # configure() only stores; the single set_rendered_document() below is
         # what rebuilds the blocks, so a settings change does not render twice.
         if hasattr(view, "configure"):
+            smart_links, smart_links_copy = self._preview_smart_links()
             view.configure(tokens=self._preview_tokens(),
-                           external_media=self._preview_external_media)
+                           external_media=self._preview_external_media,
+                           smart_links=smart_links,
+                           smart_links_copy=smart_links_copy,
+                           lang=getattr(self, "_current_lang", "EN"))
         view.set_rendered_document(doc)
 
     # ---- SiloTable / SiloKanban skin ------------------------------------

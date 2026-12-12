@@ -71,6 +71,19 @@ def test_fs_component_matches_canon_in_every_mode(backend):
 
 @requires_native
 def test_alloc_fs_names_matches_canon_in_every_mode(backend):
+    if backend == "strict_rust":
+        # T-1598/XI §4: <1024 names is python-intentional (0.812x) —
+        # strict answers the canon and records python_intentional.
+        # A >=1024-name batch still executes natively.
+        small = ["Project", "project"]
+        assert P.alloc_fs_names(small) == P._py_alloc_fs_names(small)
+        counts = native_backend.receipts()[
+            "path_safety.alloc_fs_names"]
+        assert counts.get("python_intentional", 0) >= 1
+        assert counts.get("refused", 0) == 0
+        big = [f"name{i}" for i in range(1100)]
+        assert P.alloc_fs_names(big) == P._py_alloc_fs_names(big)
+        return
     name_sets = [
         ["Project", "project"],
         ["Code", "Text", "A:B", "..", "日本語", "project", "Project"],

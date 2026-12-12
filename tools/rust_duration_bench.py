@@ -18,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from fastprompter.core import native_backend  # noqa: E402
 from fastprompter.core import duration as D  # noqa: E402
+from fastprompter.core import native_backend  # noqa: E402
 
 REPORT = ROOT / "rust" / "migration" / "reports" / "duration_bench.json"
 REPEAT = 7

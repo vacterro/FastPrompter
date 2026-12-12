@@ -355,6 +355,15 @@ def alloc_fs_names(names, fallback="unnamed", digest_len=8):
     form and the later one never silently overwrites it.
     """
     names = list(names)
+    # Adoption Policy 2.0 (T-1598): 405-name bench measured 0.812x —
+    # per-name validation stays in Python and dominates; the batch
+    # crossing saves nothing at realistic sizes (<1024 names).
+    # Python-intentional below the gate; dispatch above it.
+    if len(names) < 1024:
+        return native_backend.dispatch_to_python(
+            "path_safety.alloc_fs_names",
+            lambda: _py_alloc_fs_names(names, fallback, digest_len),
+            "adoption.python_intentional:alloc_fs_names_small_0.812x")
     supported = _native_text_ok(fallback) and all(
         _native_text_ok(n) for n in names)
     return native_backend.dispatch(

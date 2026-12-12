@@ -387,3 +387,65 @@ def test_mixed_v0_archive_identical_coalesces(make_state, db_path):
             assert rows[0] == (1, "legacy archive")
         finally:
             s.conn.close()
+
+
+class TestPreMigrationCheckpoint:
+    """Handoff §8: a schema change must have a PROTECTED copy behind it.
+
+    The single-slot ``.bak`` is overwritten by the next migration, so it cannot
+    be the only thing standing between a legacy database and a destructive
+    schema rewrite.
+    """
+
+    def test_legacy_migration_publishes_a_protected_generation(
+            self, make_state, db_path):
+        from fastprompter.utils import backup_config, db_backup
+
+        cfg = backup_config.BackupConfig(enabled=False)
+        backup_config.save(cfg)
+        _legacy_fixture(db_path)
+
+        s = make_state()
+        try:
+            assert _user_version(s.conn) == CURRENT_SCHEMA_VERSION
+        finally:
+            s.conn.close()
+
+        gens = db_backup.list_generations(db_backup.root_for(cfg))
+        assert gens, "a legacy migration must leave a recovery generation"
+        checkpoint_gens = [g for g in gens if g["reason"] == "migration"]
+        assert checkpoint_gens, "the generation must say why it exists"
+        assert checkpoint_gens[0]["protected"] is True, (
+            "ordinary retention must never be able to retire the copy that "
+            "guards a schema change")
+        assert db_backup.verify(checkpoint_gens[0]["path"])[0]
+
+    def test_a_failed_checkpoint_refuses_the_destructive_migration(
+            self, make_state, db_path, monkeypatch):
+        """SRC-199 Wave E: the actual migration call site must refuse.
+
+        The single-slot .bak is overwritten by the next migration, so a
+        checkpoint failure must stop the schema rewrite while the legacy
+        database is still byte-identical.
+        """
+        from fastprompter.utils import backup_config, db_backup
+
+        backup_config.save(backup_config.BackupConfig(enabled=False))
+        _legacy_fixture(db_path)
+        before = open(db_path, "rb").read()
+
+        def refuse(*args, **kwargs):
+            raise RuntimeError("no checkpoint for you")
+
+        monkeypatch.setattr(db_backup, "checkpoint", refuse)
+        with pytest.raises(RuntimeError, match="pre-migration checkpoint"):
+            make_state()
+
+        assert open(db_path, "rb").read() == before
+        conn = sqlite3.connect(db_path)
+        try:
+            assert _user_version(conn) == 0, (
+                "the refused migration must not bump the schema version")
+            assert "temp_presets_v2" not in _tables(conn)
+        finally:
+            conn.close()

@@ -268,6 +268,30 @@ def test_reset_countdown_label_tracks_semantics(win):
 
 # ---- 6: timer countdown lifecycle ------------------------------------------
 
+def test_timer_label_updates_only_changed_properties(win, monkeypatch):
+    lbl = win.lbl_timer
+    win._show_timer_label("5m", "focus", "#123456")
+    calls = []
+    for name in ("setText", "setToolTip", "setStyleSheet"):
+        original = getattr(lbl, name)
+
+        def record(value, method=original, key=name):
+            calls.append(key)
+            method(value)
+
+        monkeypatch.setattr(lbl, name, record)
+    for _ in range(60):
+        win._show_timer_label("5m", "focus", "#123456")
+    assert calls == []
+    win._show_timer_label("4m", "focus", "#123456")
+    assert calls == ["setText"]
+    win._show_timer_label("4m", "break", "#654321")
+    assert calls == ["setText", "setToolTip", "setStyleSheet"]
+    lbl.setStyleSheet("")
+    win._show_timer_label("4m", "break", "#654321")
+    assert "#654321" in lbl.styleSheet()
+
+
 def test_timer_activation_countdown_and_dismissal(win):
     w = win
     timer = _probe_timer(minutes=5)

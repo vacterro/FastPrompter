@@ -37,16 +37,12 @@ pub fn inline_mask(text: &str) -> u8 {
             mask |= IMAGE;
         }
     }
-    let has_bare = bytes
-        .iter()
-        .enumerate()
-        .any(|(i, &byte)| {
-            (byte == b':' && (bytes[i + 1..].starts_with(b"//")
+    let has_bare = bytes.iter().enumerate().any(|(i, &byte)| {
+        (byte == b':'
+            && (bytes[i + 1..].starts_with(b"//")
                 || (i > 0 && matches!(bytes[i - 1], b'o' | b'O'))))
-                || (byte == b'.'
-                    && i >= 3
-                    && bytes[i - 3..i].eq_ignore_ascii_case(b"www"))
-        });
+            || (byte == b'.' && i >= 3 && bytes[i - 3..i].eq_ignore_ascii_case(b"www"))
+    });
     if has_bare {
         mask |= BARE;
     }

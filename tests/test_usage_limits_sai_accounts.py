@@ -324,6 +324,28 @@ class TestCentralFailure:
         assert got.windows[0].used_percent == pytest.approx(75.0)
         assert got.windows[0].resets_at_epoch is not None
 
+    def test_a_non_finite_fraction_is_unknown_never_full(self, plane: Plane) -> None:
+        """JSON 1e999 parses to inf; (1 - inf) used to clamp to 100% left.
+
+        A fraction that is not a finite number (and a bool, which isinstance
+        also admits) proves no reading: the window must carry None, never an
+        invented full quota. RED control: before the guard both windows read
+        100.0 remaining / 0.0 used.
+        """
+        plane.usage_stdout = (
+            '{"account_id": "antigravity:windows-user:aaa",'
+            ' "context_state": "ONLINE", "auth_state": "AUTHENTICATED",'
+            ' "usage_status": "authenticated_usage",'
+            ' "windows": [{"pool_index": 0, "window": "5h",'
+            ' "remaining_fraction": 1e999},'
+            ' {"window": "weekly", "remaining_fraction": true}]}')
+        got = sai.probe_shared(self._shared_account(), time.monotonic() + 5)
+        assert got.status == "OK"
+        by_key = {w.key: w for w in got.windows}
+        for key in ("five_hour", "weekly"):
+            assert by_key[key].remaining_percent is None
+            assert by_key[key].used_percent is None
+
     def test_two_plane_pools_stay_two_pools(self, plane: Plane) -> None:
         # The real multi-pool shape (T-1438): colliding keys would give one
         # alert rule two limits, and a spent pool's weekly would gate the

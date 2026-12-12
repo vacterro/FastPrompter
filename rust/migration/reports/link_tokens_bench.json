@@ -1,0 +1,37 @@
+{
+  "adopted": true,
+  "backend_api": 1,
+  "corpus": {
+    "bytes": 416230,
+    "chars": 416230,
+    "tokens": 12000
+  },
+  "decision": "ADOPTED",
+  "direct_median_ms": {
+    "direct_native": 34.648,
+    "direct_python": 288.369
+  },
+  "median_ms": {
+    "python": {
+      "public_tokenize_block": 285.483
+    },
+    "rust": {
+      "public_tokenize_block": 60.189
+    }
+  },
+  "module": "fastprompter.core.link_tokens",
+  "native_version": "0.8.73",
+  "output_signatures_match": true,
+  "program": "RUST-001",
+  "public_speedup_rust_vs_python": 4.743,
+  "repeat": 7,
+  "schema_version": 1,
+  "shadow_mismatches": 0,
+  "small_blocks": {
+    "blocks": 20000,
+    "python_ms": 1022.682,
+    "rust_ms": 271.393,
+    "speedup": 3.768
+  },
+  "ticket": "T-1554"
+}

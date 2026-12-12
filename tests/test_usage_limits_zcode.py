@@ -164,6 +164,23 @@ class TestWindowMapping:
         assert _zcode_http.parse_limits({"limits": "nope"}) == []
         assert _zcode_http.parse_limits({"limits": [None, 7, "x"]}) == []
 
+    def test_non_finite_meter_values_are_dropped_not_read_as_full(self):
+        """JSON ``1e999`` parses to inf; inf/inf used to clamp to 100% left.
+
+        A non-finite meter is not a reading: the row is dropped (the same
+        bucket as an unreadable one), never reshaped into "full quota".
+        """
+        row = {"type": "CREDIT_LIMIT", "unit": 3, "number": 5,
+               "currentValue": 0, "remaining": float("inf"),
+               "nextResetTime": None}
+        assert _zcode_http.parse_limits({"limits": [row]}) == []
+        both = dict(row, currentValue=float("inf"), remaining=float("inf"))
+        assert _zcode_http.parse_limits({"limits": [both]}) == []
+        via_json = json.loads(
+            '{"limits": [{"type": "CREDIT_LIMIT", "unit": 3, "number": 5,'
+            ' "currentValue": 0, "remaining": 1e999}]}')
+        assert _zcode_http.parse_limits(via_json) == []
+
 
 class TestEndpointAllowList:
     def test_a_vendor_host_resolves_to_the_monitor_path(self):

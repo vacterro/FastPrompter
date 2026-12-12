@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
 
 from fastprompter.core.config import extract_bg, extract_border_color, extract_color
 from fastprompter.core.translations import tr
-from fastprompter.theme.themes import THEMES
+from fastprompter.theme.themes import THEMES, blend_hex
 from fastprompter.utils.fonts import no_aa
 
 # One custom MIME type for internal silo/snippet reordering. The old protocol
@@ -628,6 +628,15 @@ class DraggableSiloButton(QWidget):
         self._silo_layout.addWidget(self._indent)
         self._silo_layout.addWidget(self._btn_collapse)
         self._silo_layout.addWidget(self._btn_tick)
+        # T-1469: compact per-pane association chips — a separate visual
+        # layer that never overwrites the user's own Silo colour swatch.
+        self._pane_chips = QWidget()
+        self._pane_chips_layout = QHBoxLayout(self._pane_chips)
+        self._pane_chips_layout.setContentsMargins(0, 0, 0, 0)
+        self._pane_chips_layout.setSpacing(1)
+        self._pane_chips.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._silo_layout.addWidget(self._pane_chips)
+        self._pane_chip_labels = []
         self._silo_layout.addWidget(self._lbl_text)
         self._silo_layout.addStretch()
         self._silo_layout.addWidget(self._btn_pin)
@@ -965,7 +974,95 @@ class DraggableSiloButton(QWidget):
         from PyQt6.QtCore import QSize
         return QSize(10, self._lbl_text.fontMetrics().height() + 10)
 
-    def update_data(self, text_label, global_idx, bg_color, font_family="Verdana", scale=1.0, line_count_str="", is_pushed=False, title_bold=False, is_child=False, fcount=0, has_children=False, is_collapsed=False, has_hash=False, color_hex="", is_pinned=False):
+    def _refresh_pane_tint(self, bg_color):
+        """Repaint only the pane-accent overlay when the active pane moves."""
+        state = getattr(self, "_last_state", None)
+        if not state:
+            return
+        active = int(getattr(getattr(self.main_win, "silo_workspace", None),
+                             "active_pane", 1) or 1)
+        self._pane_tint_state = active
+        assoc = tuple(sorted(int(p) for p in getattr(self, "pane_association", ()) or ()))
+        row_bg = self._pane_row_bg(bg_color, assoc,
+                                   getattr(self, "pane_chip_colors", []))
+        sheet = self.styleSheet()
+        import re as _re
+        updated = _re.sub(r"background-color:\s*[^;]+;",
+                          f"background-color: {row_bg};", sheet, count=1)
+        if updated != sheet:
+            self.setStyleSheet(updated)
+
+    def _pane_row_bg(self, bg_color, panes, colors):
+        """Pane accent as a SUBTLE full-row overlay over the user colour.
+
+        T-1470: the numbered chips alone did not satisfy the original request
+        to tint the whole Silo row with its pane colour. The user's own colour
+        stays the base; the association is a small blend on top. The ACTIVE
+        pane gets a slightly stronger blend so a multi-pane row still reads
+        unambiguously. Selection/tick/hover keep their own border logic and
+        are applied after this in update_data().
+        """
+        if not panes or not colors:
+            return bg_color
+        try:
+            active = getattr(getattr(self.main_win, "silo_workspace", None),
+                             "active_pane", 1)
+        except Exception:
+            active = 1
+        base = bg_color if str(bg_color).startswith("#") else (
+            extract_bg(bg_color) or "")
+        if not base.startswith("#"):
+            return bg_color
+        accent = None
+        for p, color in zip(panes, colors):
+            if p == active and color:
+                accent = color
+                break
+        if accent is None:
+            accent = next((c for c in colors if c), None)
+        if not accent or not str(accent).startswith("#"):
+            return bg_color
+        return blend_hex(base, accent, 0.22 if active in panes else 0.14)
+
+    def _render_pane_chips(self, panes, colors, scale=1.0):
+        """Rebuild the tiny numbered pane-association chips.
+
+        Each chip carries its pane NUMBER as well as its colour — colour is
+        never the only signal (accessibility / Golden Default requirement).
+        """
+        from PyQt6.QtWidgets import QSizePolicy as _QSP
+        layout = getattr(self, "_pane_chips_layout", None)
+        holder = getattr(self, "_pane_chips", None)
+        if layout is None or holder is None:
+            return
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        labels = []
+        for pane, color in zip(panes, colors):
+            lbl = QLabel(str(pane))
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            font = lbl.font()
+            size = max(8, int(round(8 * (scale or 1.0))))
+            font.setPointSize(size)
+            lbl.setFont(font)
+            if color:
+                lbl.setStyleSheet(
+                    f"color: #101010; background: {color}; border-radius: 2px;")
+            else:
+                lbl.setStyleSheet(
+                    "color: #d4c89a; background: transparent; border: 1px solid #5a5040;")
+            lbl.setFixedSize(max(12, size + 4), size + 4)
+            lbl.setSizePolicy(_QSP.Policy.Fixed, _QSP.Policy.Fixed)
+            layout.addWidget(lbl)
+            labels.append(lbl)
+        self._pane_chip_labels = labels
+        holder.setVisible(bool(panes))
+
+    def update_data(self, text_label, global_idx, bg_color, font_family="Verdana", scale=1.0, line_count_str="", is_pushed=False, title_bold=False, is_child=False, fcount=0, has_children=False, is_collapsed=False, has_hash=False, color_hex="", is_pinned=False, pane_association=None, pane_accent=None):
         theme_name = self.main_win.data.get("theme", "Default")
         ticked_list = self.main_win.data.get("silo_ticked", [])
         is_ticked = isinstance(ticked_list, list) and global_idx in ticked_list
@@ -985,12 +1082,37 @@ class DraggableSiloButton(QWidget):
         tick_reserved = (not self.is_archive) and (
             is_ticked
             or self.main_win.data.get("silo_ticks_enabled", "False") == "True")
-        current_state = (text_label, global_idx, bg_color, font_family, scale, theme_name, line_count_str, is_pushed, title_bold, is_ticked, is_child, fcount, has_children, is_collapsed, has_hash, color_hex, is_pinned, is_selected, tick_reserved)
+        assoc = tuple(sorted(int(p) for p in (pane_association or ())))
+        try:
+            active_pane = int(getattr(
+                getattr(self.main_win, "silo_workspace", None),
+                "active_pane", 1) or 1)
+        except (TypeError, ValueError):
+            active_pane = 1
+        current_state = (text_label, global_idx, bg_color, font_family, scale, theme_name, line_count_str, is_pushed, title_bold, is_ticked, is_child, fcount, has_children, is_collapsed, has_hash, color_hex, is_pinned, is_selected, tick_reserved, assoc)
         if getattr(self, '_last_state', None) == current_state:
+            # Only the active-pane emphasis can change without any row data
+            # moving. Refresh just the accent overlay, not the whole row (and
+            # never grow `_last_state`: other callers unpack its 19 fields).
+            if getattr(self, "_pane_tint_state", None) != active_pane:
+                self._refresh_pane_tint(bg_color)
             self.show()
             self._sync_hover_presentation()
             return
         self._last_state = current_state
+        self._pane_tint_state = active_pane
+
+        # T-1469: publish association state and render one compact numbered
+        # chip per pane. Multiple assignments show ALL panes, never only the
+        # last one; the user's own Silo colour swatch is untouched.
+        self.pane_association = assoc
+        self.pane_chip_colors = [
+            (pane_accent[p - 1] if isinstance(pane_accent, (list, tuple))
+             and 1 <= p <= len(pane_accent) else None) for p in assoc]
+        self.pane_accent = (pane_accent[assoc[0] - 1]
+                            if assoc and isinstance(pane_accent, (list, tuple))
+                            and 1 <= assoc[0] <= len(pane_accent) else None)
+        self._render_pane_chips(assoc, self.pane_chip_colors, scale)
 
         self.full_name = text_label
         self._line_count_str = line_count_str
@@ -1099,10 +1221,13 @@ class DraggableSiloButton(QWidget):
         else:
             border = f"border: 3px solid; border-top-color: {bl}; border-left-color: {bl}; border-right-color: {bd}; border-bottom-color: {bd};"
 
-        # Style the container widget with background and borders
+        # Style the container widget with background and borders. The pane
+        # accent is a subtle overlay on the USER colour (never a replacement),
+        # and selection/tick/push borders above still take priority.
+        row_bg = self._pane_row_bg(bg_color, assoc, self.pane_chip_colors)
         self.setStyleSheet(f"""
             #DraggableSiloButton {{
-                background-color:{bg_color}; {border} outline: none;
+                background-color:{row_bg}; {border} outline: none;
             }}
         """)
         # Style the text labels transparent (inherits parent bg/border)
@@ -1113,9 +1238,22 @@ class DraggableSiloButton(QWidget):
         # T-1270: the row's state may have changed (tick, pin, selection, tick
         # column reservation, children) while it was ALREADY under a stationary
         # cursor, and changing row state does not synthesize a new enterEvent.
-        # Reconciling here is the fix for "the tick only appears if I move the
-        # mouse away and back over the silo".
+        # Reconciling here is the fix for "the tick only appears if you move
+        # the mouse away and back over the silo".
         self._sync_hover_presentation()
+        # T-1505: a widget's FIRST stylesheet makes Qt re-resolve fonts through
+        # the QSS cascade, and every theme ships `QWidget { font-size: 11px; }`.
+        # That replaced the scaled row font (measured: the same row read 8pt in
+        # the window that existed before the theme went process-global and 10pt
+        # in every window created after it). Per-row height then differed by
+        # 3px per visible row, which changed the sidebar's layout MINIMUM and
+        # moved the Settings splitter by 30px for the same window geometry.
+        # Re-assert after the sheets — the order SnippetWidget documents — and
+        # re-measure so the fixed row height follows the surviving font.
+        self._lbl_text.setFont(f)
+        self._lbl_count.setFont(f2)
+        self._update_text()
+
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -1347,10 +1485,15 @@ class DraggableSiloButton(QWidget):
                 e.accept()
                 return
             # Plain click switches to the silo but keeps any multi-selection.
-            if not self.is_archive:
-                self.main_win._switch_to_slot(self.global_idx)
-            else:
-                self.main_win._switch_to_arc_slot(self.global_idx)
+            # T-1466: with a secondary Duo/Quadro pane active, the clicked
+            # Silo opens THERE instead; pane 1 and Single mode keep the
+            # exact legacy behavior.
+            routed = getattr(self.main_win, "_workspace_route_silo_click", None)
+            if (routed is None or not routed(self.global_idx, self.is_archive)):
+                if not self.is_archive:
+                    self.main_win._switch_to_slot(self.global_idx)
+                else:
+                    self.main_win._switch_to_arc_slot(self.global_idx)
             # Play button release sound if CS style is enabled
             if hasattr(self.main_win, 'data') and self.main_win.data.get("cs_style", "False") == "True":
                 if hasattr(self.main_win, 'sound_manager'):
@@ -1643,20 +1786,40 @@ class SiloDropWidget(QWidget):
                 # Insertion line between silos: drop here reorders. Same
                 # answer the drop itself will use, drawn across whichever
                 # axis the layout runs on.
-                visible_btns = self._visible_buttons()
-                at = 0
-                if target == 0:
-                    at = self._axis(visible_btns[0].geometry())[0] - 1 if visible_btns else 0
-                elif target < len(visible_btns):
-                    at = self._axis(visible_btns[target].geometry())[0] - 1
-                elif visible_btns:
-                    at = self._axis(visible_btns[-1].geometry())[1] + 1
+                at = self._insert_line_coordinate(target)
                 if self.horizontal:
                     painter.drawLine(at, 0, at, self.height())
                 else:
                     painter.drawLine(0, at, self.width(), at)
         finally:
             painter.end()
+
+    def _insert_line_coordinate(self, target):
+        """Where the insertion line belongs for one target row.
+
+        Past the last row the line belongs after that row's whole visual cell,
+        INCLUDING a user gap parked under it. Drawing above the gap while the
+        drop lands below it made the divider look like it moved on its own
+        (T-1506).
+        """
+        btns = self._visible_buttons()
+        if not btns:
+            return 0
+        if target <= 0:
+            return self._axis(btns[0].geometry())[0] - 1
+        if target < len(btns):
+            return self._axis(btns[target].geometry())[0] - 1
+        last = btns[-1]
+        at = self._axis(last.geometry())[1] + 1
+        for gap in self.findChildren(SiloGapBar):
+            try:
+                if not gap.isVisibleTo(self):
+                    continue
+                if gap.slot_idx == last.global_idx:
+                    at = max(at, self._axis(gap.geometry())[1] + 1)
+            except RuntimeError:
+                continue
+        return at
 
     def dropEvent(self, e):
         self._drop_state = None
@@ -1696,11 +1859,16 @@ class SiloDropWidget(QWidget):
                 self.main_win.swap_cross_temp_slots(source_idx, target_global_idx, source_is_archive, self.is_archive)
         else:
             # Insertion gap → slot index: before the button below the gap,
-            # or to the very end when dropped past the last button.
+            # or immediately after the last VISIBLE row when dropped past it.
             if source_is_archive != self.is_archive:
                 # Cross-container: land on the boundary slot
                 if target < len(btns):
                     target_global_idx = btns[target].global_idx
+                elif btns:
+                    # The preview line sits under the last visible row. Swapping
+                    # with the global last slot instead teleported the result to
+                    # a page the user was not looking at (T-1506).
+                    target_global_idx = btns[-1].global_idx
                 else:
                     presets = self.main_win.data["archive_temp_presets" if self.is_archive else "temp_presets"]
                     target_global_idx = max(0, len(presets) - 1)
@@ -1744,8 +1912,17 @@ class SiloDropWidget(QWidget):
                         if self.main_win.handle_pinned_drop(source_idx, boundary_idx=None):
                             # It unpinned it, we still want it to move to the end!
                             pass
-                    presets = self.main_win.data["archive_temp_presets" if self.is_archive else "temp_presets"]
-                    to_idx = len(presets) - 1
+                    if btns:
+                        # "Past the last row" means past the last row the user
+                        # can SEE, not the end of the whole list. The old
+                        # len(presets)-1 answer moved the Silo off-page while
+                        # the insertion line stayed on this page (T-1506).
+                        last_idx = btns[-1].global_idx
+                        to_idx = (last_idx if source_idx <= last_idx
+                                  else last_idx + 1)
+                    else:
+                        presets = self.main_win.data["archive_temp_presets" if self.is_archive else "temp_presets"]
+                        to_idx = max(0, len(presets) - 1)
                 self.main_win.move_temp_to_index(source_idx, to_idx, is_archive=self.is_archive)
 
         e.acceptProposedAction()

@@ -524,3 +524,37 @@ class TestRestoreSidecarRollback:
         # repair refused to publish the safety copy over an unclean live file.
         stranded = _quarantine_scratch(live)
         assert stranded, "the owned quarantine scratch must remain"
+
+
+# --- T-1574: read-only URIs must encode URI-reserved path characters -------
+
+def test_sqlite_read_uri_percent_encodes_reserved_characters():
+    from fastprompter.utils.paths import sqlite_read_uri
+
+    uri = sqlite_read_uri(os.path.join(os.getcwd(), "Backups#2026", "db.db"))
+    assert "%23" in uri
+    assert "#" not in uri.split("?", 1)[0]
+
+
+@pytest.mark.parametrize("dirname", ["db#hash", "db%41pct", "db space"])
+def test_open_read_only_reads_a_database_under_a_reserved_path(
+        tmp_path, dirname):
+    """A raw f\"file:{path}?mode=ro\" truncates at '#' and treats '%' as an
+    escape: it opened a different database ('no such table') or failed to
+    open. The shared as_uri constructor must open exactly this file."""
+    folder = tmp_path / dirname
+    folder.mkdir()
+    path = folder / "local_data_v15.20260101T000000Z.deadbeef.db"
+    writer = sqlite3.connect(str(path))
+    try:
+        writer.execute("CREATE TABLE probe (v TEXT)")
+        writer.execute("INSERT INTO probe VALUES ('row')")
+        writer.commit()
+    finally:
+        writer.close()
+
+    conn = state_mod._open_read_only(str(path))
+    try:
+        assert conn.execute("SELECT v FROM probe").fetchone() == ("row",)
+    finally:
+        conn.close()

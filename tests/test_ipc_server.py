@@ -126,7 +126,10 @@ class TestTryConnectToServer:
 
         result = try_connect_to_server(retries=1, delay=0.01)
         assert result is not None
-        mock_sock.connectToServer.assert_called_once_with(SERVER_NAME)
+        # The name comes from the storage context, so a sandboxed process
+        # connects to its OWN server instead of handing over to the operator's
+        # running window.
+        mock_sock.connectToServer.assert_called_once_with(_ipc._server_name())
 
     @patch.object(_ipc, "QLocalSocket")
     def test_attaches_token_when_token_file_exists(self, mock_socket_cls):
@@ -137,13 +140,12 @@ class TestTryConnectToServer:
         unconditionally made this test pass or fail depending on whether a
         stray token happened to be left in %TEMP% by a real app run.
         """
-        import tempfile
 
         mock_sock = MagicMock()
         mock_sock.waitForConnected.return_value = True
         mock_socket_cls.return_value = mock_sock
 
-        token_file = os.path.join(tempfile.gettempdir(), "fastprompter_ipc.token")
+        token_file = _ipc._token_path()
         had_token = os.path.exists(token_file)
         prior = None
         if had_token:
@@ -165,13 +167,12 @@ class TestTryConnectToServer:
     @patch.object(_ipc, "QLocalSocket")
     def test_no_token_property_when_token_file_absent(self, mock_socket_cls):
         """No token on disk -> no ipc_token property set (the flaky case)."""
-        import tempfile
 
         mock_sock = MagicMock()
         mock_sock.waitForConnected.return_value = True
         mock_socket_cls.return_value = mock_sock
 
-        token_file = os.path.join(tempfile.gettempdir(), "fastprompter_ipc.token")
+        token_file = _ipc._token_path()
         had_token = os.path.exists(token_file)
         prior = None
         if had_token:

@@ -394,6 +394,20 @@ class TestLimitFillDirection(unittest.TestCase):
                 assert view._value_text(window, None) == "--"
             finally:
                 retire(view)
+    def test_a_non_finite_amount_never_reaches_the_amount_text(self):
+        """``int(round(inf))`` raises OverflowError inside a paint slot."""
+        from fastprompter.core.usage_limits.model import UsageWindow
+
+        window = UsageWindow(FIVE_HOUR, 300, True, 0.0, 100.0, None,
+                             remaining_amount=float("inf"),
+                             limit_amount=10.0, unit="hrs")
+        view = self._view("remaining")
+        try:
+            text = view._value_text(window, 100.0)
+            assert "inf" not in text.lower()
+            assert "100% left" in text
+        finally:
+            retire(view)
 class TestLimitSettingsOverviewTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

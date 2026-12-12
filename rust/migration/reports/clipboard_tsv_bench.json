@@ -1,0 +1,41 @@
+{
+  "backend_api": 1,
+  "corpus": {
+    "grid_cols": 10,
+    "grid_rows": 1000,
+    "large_scan_bytes": 10100000,
+    "payload_bytes": 88880
+  },
+  "direct_median_ms": {
+    "direct_native.decode_grid_1000x10": 2.86,
+    "direct_native.encode_grid_1000x10": 2.171,
+    "direct_python.decode_grid_1000x10": 15.491,
+    "direct_python.encode_grid_1000x10": 10.099
+  },
+  "median_ms": {
+    "python": {
+      "public.decode_grid_1000x10": 9.835,
+      "public.encode_grid_1000x10": 8.218,
+      "public.has_multiline_1000x10": 0.945,
+      "public.scan_shape_10MB": 1285.414
+    },
+    "rust": {
+      "public.decode_grid_1000x10": 2.832,
+      "public.encode_grid_1000x10": 3.912,
+      "public.has_multiline_1000x10": 2.207,
+      "public.scan_shape_10MB": 15.848
+    }
+  },
+  "module": "fastprompter.ui.clipboard_tsv",
+  "native_version": "0.8.73",
+  "output_signatures_match": true,
+  "program": "RUST-001",
+  "public_speedup_rust_vs_python": {
+    "decode_grid_1000x10": 3.473,
+    "encode_grid_1000x10": 2.101,
+    "has_multiline_1000x10": 0.428,
+    "scan_shape_10MB": 81.109
+  },
+  "repeat": 7,
+  "schema_version": 1
+}

@@ -28,7 +28,7 @@ CASES = [
     "UPPER.MD", "trail.", "dir/03_Y.md", "x.md/", "dir/", f"dir{B}",
     "\u0663_x.md", "\uff11\uff12_x.md", "\u00b2_x.md", "\u00bd_x.md",
     "\u00a0pad.md", " 03_lead.md", f"a{B}03_Y.md", f"C:{B}dir{B}03_Y.md",
-    f"//srv/sh/f.md", "//x.md", f"{B}{B}srv{B}sh{B}f.md", "C:x.md",
+    "//srv/sh/f.md", "//x.md", f"{B}{B}srv{B}sh{B}f.md", "C:x.md",
     "a:b.md", f"{B}/x.md", f"/{B}o", "/:x", f"{B}:x",
 ]
 

@@ -12,10 +12,10 @@ all_keys = sorted(set(hr_un) | set(ro_un) | set(el_un))
 
 langs = ["ru", "bg", "ukr", "cs", "pl", "it", "fra", "spa", "de", "est", "el", "ro", "hr"]
 locales = {}
-for l in langs:
-    path = locales_dir / f"{l}.json"
+for lang in langs:
+    path = locales_dir / f"{lang}.json"
     if path.exists():
-        locales[l] = json.loads(path.read_text(encoding="utf-8")).get("translations", {})
+        locales[lang] = json.loads(path.read_text(encoding="utf-8")).get("translations", {})
 
 # Save a reference dictionary for all_keys
 ref = {}

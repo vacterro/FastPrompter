@@ -51,6 +51,9 @@ class _Fake:
     def mark_dirty(self):
         pass
 
+    def set_setting(self, key, value):
+        self.data[key] = value
+
 
 def _bind(fake):
     fake.reset_ui_layout = wm.WindowMixin.reset_ui_layout.__get__(fake)
@@ -84,3 +87,28 @@ def test_reset_splitter_never_empty_string():
     assert f.data["splitter_sizes_left"] != ""
     assert f.data["splitter_sizes_right"] != ""
     assert isinstance(f.data["splitter_sizes_left"], list)
+
+
+def test_corrupt_ui_scale_does_not_break_layout_control_sync(monkeypatch):
+    """T-1579: the sync must use the clamped property, not the raw text.
+
+    RED control: the old body parsed data['ui_scale'] directly; '1e999'
+    becomes inf and int(inf*100) raises OverflowError, which the
+    (TypeError, ValueError) guard did not catch.
+    """
+    from unittest.mock import MagicMock
+
+    btn = MagicMock()
+
+    class _Sync(_Fake):
+        cb_sidebar = None
+        _current_lang = "EN"
+        _ui_scale = 1.0
+
+    f = _Sync()
+    f.data = {"ui_scale": "1e999"}
+    f.btn_button_scale = btn
+    monkeypatch.setattr(wm.sip, "isdeleted", lambda _obj: False)
+    wm.WindowMixin._sync_layout_controls(f)
+    btn.setText.assert_called_once()
+    assert btn.setText.call_args[0][0].endswith("100%")

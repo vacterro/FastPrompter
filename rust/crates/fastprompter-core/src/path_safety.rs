@@ -68,7 +68,9 @@ fn is_reserved(name: &str) -> bool {
     let eq = |word: &[u8; 3]| stem.eq_ignore_ascii_case(word);
     let plain = eq(b"con") || eq(b"prn") || eq(b"aux") || eq(b"nul");
     let numbered = (eq(b"com") || eq(b"lpt"))
-        && bytes.get(3).is_some_and(|b| b.is_ascii_digit() && *b != b'0');
+        && bytes
+            .get(3)
+            .is_some_and(|b| b.is_ascii_digit() && *b != b'0');
     if !plain && !numbered {
         return false;
     }
@@ -117,7 +119,7 @@ pub fn validate_component(name: &str) -> (Option<String>, &'static str) {
     if raw.chars().any(is_control) {
         return (None, "the name contains control characters");
     }
-    let clean = raw.trim_end_matches(|c| c == ' ' || c == '.');
+    let clean = raw.trim_end_matches([' ', '.']);
     if clean.is_empty() {
         return (None, "the name is only dots or spaces");
     }
@@ -133,8 +135,7 @@ pub fn validate_component(name: &str) -> (Option<String>, &'static str) {
 fn cap_prefix(prefix: &str) -> String {
     if prefix.chars().count() > FS_MAX_PREFIX {
         let cut: String = prefix.chars().take(FS_MAX_PREFIX).collect();
-        cut.trim_end_matches(|c| c == ' ' || c == '.' || c == '_')
-            .to_string()
+        cut.trim_end_matches([' ', '.', '_']).to_string()
     } else {
         prefix.to_string()
     }
@@ -146,9 +147,15 @@ fn cap_prefix(prefix: &str) -> String {
 pub fn readable_prefix(name: &str) -> String {
     let replaced: String = name
         .chars()
-        .map(|c| if is_illegal(c) || is_control(c) { '_' } else { c })
+        .map(|c| {
+            if is_illegal(c) || is_control(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
-    let stripped = py_strip(&replaced).trim_end_matches(|c| c == ' ' || c == '.');
+    let stripped = py_strip(&replaced).trim_end_matches([' ', '.']);
     let marked;
     let prefix = if is_reserved(stripped) {
         marked = format!("_{stripped}");
