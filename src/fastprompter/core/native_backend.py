@@ -130,6 +130,7 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "path_safety_alloc_fs_names",
     "silo_export_drag_stem",
     "silo_export_title_from",
+    "silo_presets_label_for",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as

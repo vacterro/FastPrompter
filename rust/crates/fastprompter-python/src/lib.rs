@@ -710,6 +710,11 @@ fn silo_export_title_from(text: Option<&str>) -> String {
 }
 
 #[pyfunction]
+fn silo_presets_label_for(filename: &str) -> String {
+    fastprompter_core::silo_presets::label_for(filename)
+}
+
+#[pyfunction]
 fn path_safety_alloc_fs_names(
     names: Vec<String>,
     fallback: &str,
@@ -780,6 +785,7 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(path_safety_alloc_fs_names, module)?)?;
     module.add_function(wrap_pyfunction!(silo_export_drag_stem, module)?)?;
     module.add_function(wrap_pyfunction!(silo_export_title_from, module)?)?;
+    module.add_function(wrap_pyfunction!(silo_presets_label_for, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;

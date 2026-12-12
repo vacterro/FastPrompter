@@ -17,6 +17,7 @@ pub mod rich_preview;
 pub mod silo_bundle;
 pub mod silo_export;
 pub mod silo_index;
+pub mod silo_presets;
 pub mod silo_kanban;
 pub mod silo_region;
 pub mod silo_table;

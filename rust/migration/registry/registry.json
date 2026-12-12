@@ -1800,6 +1800,28 @@
         "src/fastprompter/core/native_backend.py": "72e3ad9aaecc4dfb4129f00e287a87ad996e02bfaf7e186a6e75d1ff89777886",
         "rust/crates/fastprompter-core/src/lib.rs": "e0f7647963f097983b245578df1ea426292cbfdd489827541f33b5c24a8a5267"
       }
+    },
+    "fastprompter.core.silo_presets": {
+      "adoption_decision": "ADOPTED (label_for pure naming slice via native_backend: silo_presets_label_for; presets_dir/load_presets/_CACHE stay Python \u2014 resource path + filesystem + cache)",
+      "benchmark_report": "rust/migration/reports/silo_presets_bench.json",
+      "implementation_state": "dispatch live via native_backend (silo_presets_label_for in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/silo_presets.rs (ntpath splitdrive-aware basename, splitext root with leading-dot rule, Unicode Nd digit ranges for the order prefix, py strip); _py_label_for canon retained; surrogate unsupported on canon",
+      "parity_result": "exact label results incl. UNC/drive tails and Unicode-digit prefixes; cargo test 120 passed workspace (silo_presets 2); tests/test_rust_silo_presets_parity.py + tests/test_silo_presets.py 17 passed (shadow+strict); 6000-case hostility fuzz x3 seeds 0 mismatches after drive-aware basename fix (splitdrive tail semantics); outputs_identical true in bench; ruff clean; compileall OK",
+      "public_path_speedups": {
+        "label_for_small_x20000": 1.273,
+        "label_for_big_x200": 1.21
+      },
+      "rejection_reason": "none",
+      "reconsider_if": "n/a",
+      "source_identity": "silo_presets bench this session (release native, median of 7; 16-name corpus x1250 + 503-name set x200); fuzz seeds 1587/7/99",
+      "status": "pilot_verified",
+      "workload": "public label_for 1.273x small / 1.21x big; direct small 97.754ms vs 14.521ms (6.7x), big 532.208ms vs 89.296ms (6.0x) per 20000/50300 calls",
+      "source_sha256": {
+        "src/fastprompter/core/silo_presets.py": "258b5bfcee0b9e576fd154961585f1779f51cf15dc50ec525db8f94e56ee8ea0",
+        "rust/crates/fastprompter-core/src/silo_presets.rs": "da875d9b88218cdb82883974fa8346fa135348361a905db89f27dd9f7cdcfd2b",
+        "rust/crates/fastprompter-python/src/lib.rs": "b5e5cab808c1f596810f9280a5e23b45aa082f7539f48bbc65406befa3573139",
+        "src/fastprompter/core/native_backend.py": "270ac2fc325a396898c5bba9733cdf72350abe3686afc5061d6b9f7a20517229",
+        "rust/crates/fastprompter-core/src/lib.rs": "a402510a4c98f91793c9c4f55f699aede142c6384486e629e6804dde41fe8a08"
+      }
     }
   },
   "generated_from": "static AST inventory; no product import or run",
