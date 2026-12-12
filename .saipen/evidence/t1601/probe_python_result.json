@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "sandboxed": true,
+  "native": false,
+  "exe": "V:\\_TEMP_\\fp-integrate-0876\\build\\FastPrompter.exe",
+  "exe_sha256": "9e9ee7f0de887fa9e5df230ea88d0975d9787b4861e95b61e0b4853082596160",
+  "marker": "FP-RELEASE-PROBE-f3b77ccb922f43dd",
+  "temp_dir": "V:\\_TEMP_\\fastprompter-probe-ch6b210e\\sandboxes\\fp-sandbox-release-probe-ofhlkklj",
+  "checks": [
+    {
+      "name": "mutex free before start",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "starts and stays alive",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "app owns the writer mutex",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "second instance hands off and exits",
+      "status": "PASS",
+      "detail": "exit code 0"
+    },
+    {
+      "name": "portable data root + database created",
+      "status": "PASS",
+      "detail": "V:\\_TEMP_\\fastprompter-probe-ch6b210e\\sandboxes\\fp-sandbox-release-probe-ofhlkklj\\data\\local_data_v15.db"
+    },
+    {
+      "name": "database opens at the current schema",
+      "status": "PASS",
+      "detail": "v1 != v1"
+    },
+    {
+      "name": "graceful shutdown releases the process",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "mutex released after graceful close",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "marker persisted through graceful close",
+      "status": "PASS",
+      "detail": "stored marker 'FP-RELEASE-PROBE-f3b77ccb922f43dd'"
+    },
+    {
+      "name": "relaunch acquires the mutex",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "second graceful shutdown",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "mutex released after relaunch close",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "persisted marker survives restart",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "recorded_at": "2026-12-12T20:17:20Z"
+}
