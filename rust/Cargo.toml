@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/fastprompter-core", "crates/fastprompter-python"]
 
 [workspace.package]
-version = "0.8.73"
+version = "0.8.76"
 edition = "2021"
 rust-version = "1.97"
 license = "MIT"
