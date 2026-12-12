@@ -69,7 +69,6 @@ from PyQt6.QtWidgets import (
     QSlider,
     QSpinBox,
     QSplitter,
-    QStatusBar,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,

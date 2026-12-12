@@ -36,8 +36,8 @@ from fastprompter.core.usage_limits.model import (
     current_reset_offers,
     display_windows,
     finite_number,
-    format_window_amount,
     format_offer_expiry,
+    format_window_amount,
     reserve_advice,
     resolved_windows,
 )

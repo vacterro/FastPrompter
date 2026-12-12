@@ -62,7 +62,6 @@ from fastprompter.core.sound_presets import (
     open_preset_pack_path,
 )
 from fastprompter.core.translations import tr
-from fastprompter.ui.qt_lifetime import weak_qt_callback
 from fastprompter.core.voice_engine import COUNTDOWN_THRESHOLDS, scan_goldsrc_folder
 from fastprompter.core.voice_store import (
     PACK_TYPES,
@@ -70,6 +69,7 @@ from fastprompter.core.voice_store import (
     imported_voice_root,
     pack_status,
 )
+from fastprompter.ui.qt_lifetime import weak_qt_callback
 
 #: (persisted value, English label) for every playback selector in the hub.
 GLOBAL_MODE_CHOICES = (
