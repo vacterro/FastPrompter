@@ -63,7 +63,7 @@ def _survivors(root: Path, published: list[dict]) -> list[str]:
 
 def test_ceiling_off_keeps_tier_behavior(tmp_path):
     root = tmp_path / "b"
-    published = _seed(root, tmp_path / "src", 4)
+    _seed(root, tmp_path / "src", 4)
     res = db_backup.prune(str(root), _wide_cfg(), dry_run=True,
                           lock_timeout=60.0)
     rep = res["retention_ceiling"]
@@ -109,7 +109,7 @@ def test_protected_set_is_extra_never_ceiling_victim(tmp_path):
 
 def test_ceiling_report_counts_are_consistent(tmp_path):
     root = tmp_path / "b"
-    published = _seed(root, tmp_path / "src", 5)
+    _seed(root, tmp_path / "src", 5)
     cfg = _wide_cfg(keep_five_min_hours=10000.0, keep_verified_max=2)
     res = db_backup.prune(str(root), cfg, dry_run=True, lock_timeout=60.0)
     rep = res["retention_ceiling"]
