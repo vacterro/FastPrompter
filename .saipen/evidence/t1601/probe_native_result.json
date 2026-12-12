@@ -3,9 +3,9 @@
   "sandboxed": true,
   "native": true,
   "exe": "V:\\_TEMP_\\fp-integrate-0876\\build\\FastPrompter.exe",
-  "exe_sha256": "9e9ee7f0de887fa9e5df230ea88d0975d9787b4861e95b61e0b4853082596160",
-  "marker": "FP-RELEASE-PROBE-a3d38e9810db471f",
-  "temp_dir": "V:\\_TEMP_\\fastprompter-probe-f1l9w1qb\\sandboxes\\fp-sandbox-release-probe-941h8a4t",
+  "exe_sha256": "5884ac02bb998357cddf2ab9c1a0dd4e9183b8ac4ff8ba11562147b5f4983b50",
+  "marker": "FP-RELEASE-PROBE-3add01d3b50d46b1",
+  "temp_dir": "V:\\_TEMP_\\fastprompter-probe-fpk9ytpt\\sandboxes\\fp-sandbox-release-probe-c2izw47z",
   "checks": [
     {
       "name": "mutex free before start",
@@ -30,7 +30,7 @@
     {
       "name": "portable data root + database created",
       "status": "PASS",
-      "detail": "V:\\_TEMP_\\fastprompter-probe-f1l9w1qb\\sandboxes\\fp-sandbox-release-probe-941h8a4t\\data\\local_data_v15.db"
+      "detail": "V:\\_TEMP_\\fastprompter-probe-fpk9ytpt\\sandboxes\\fp-sandbox-release-probe-c2izw47z\\data\\local_data_v15.db"
     },
     {
       "name": "database opens at the current schema",
@@ -50,7 +50,7 @@
     {
       "name": "marker persisted through graceful close",
       "status": "PASS",
-      "detail": "stored marker 'FP-RELEASE-PROBE-a3d38e9810db471f'"
+      "detail": "stored marker 'FP-RELEASE-PROBE-3add01d3b50d46b1'"
     },
     {
       "name": "all adopted native families executed under strict mode",
@@ -83,5 +83,5 @@
       "detail": ""
     }
   ],
-  "recorded_at": "2026-12-12T20:18:15Z"
+  "recorded_at": "2026-12-12T21:51:52Z"
 }
