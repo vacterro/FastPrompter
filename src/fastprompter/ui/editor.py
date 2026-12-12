@@ -189,6 +189,34 @@ def describe_clipboard_mime(mime):
     return info
 
 
+def _describe_mime_cheap(mime):
+    """Diagnostics-off mime summary: flags only, never payload raises.
+
+    _finish_paste needs exactly two facts -- has_text (fallback may run)
+    and text_stripped_length (the no-change warning, diagnostics-only).
+    hasText() is O(1); the text itself is read at most once, only when the
+    plain-text fallback actually fires. text_stripped_length stays None
+    here: with diagnostics off nothing reads it.
+    """
+    info = {
+        "has_text": False,
+        "text_length": 0,
+        "text_stripped_length": None,
+        "has_urls": False,
+        "url_count": 0,
+        "local_url_count": 0,
+        "any_url_is_local": False,
+        "has_image": False,
+        "formats": [],
+    }
+    if mime is None:
+        return info
+    try:
+        info["has_text"] = bool(mime.hasText())
+    except Exception:
+        pass
+    return info
+
 def _mime_urls(mime):
     """Return a safe URL snapshot for malformed/custom MIME providers."""
     try:
@@ -5916,7 +5944,16 @@ class VaultTextEdit(QTextEdit):
             return
 
         before = self._paste_state()
-        mime_info = describe_clipboard_mime(source)
+        # PERF: describe_clipboard_mime reads AND strips the whole payload
+        # (len + strip on 1MB) purely to record diagnostics. Every record
+        # consumer is diagnostics-gated, and _finish_paste only needs
+        # has_text/stripped-length for its fallback decision, so describe
+        # lazily: diagnostics ON gets the full bounded record, diagnostics
+        # OFF gets a cheap probe that never materializes the text twice.
+        if self._paste_diagnostics_active:
+            mime_info = describe_clipboard_mime(source)
+        else:
+            mime_info = _describe_mime_cheap(source)
         branch = self._insert_from_mime_data(source)
         self._finish_paste(branch, source, mime_info, before)
 
