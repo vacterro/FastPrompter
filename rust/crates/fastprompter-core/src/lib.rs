@@ -8,6 +8,7 @@ pub mod code_detection;
 pub mod hashtags;
 pub mod identity;
 pub mod interval_schedule;
+pub mod limits;
 pub mod link_tokens;
 pub mod markdown_hints;
 pub mod markdown_refs;

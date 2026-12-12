@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.limits",
+  "corpus": {
+    "texts": 4
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.scan_text_x10000": 1131.601
+    },
+    "rust": {
+      "public.scan_text_x10000": 1016.147
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.scan_text_x10000": 998.704,
+    "direct_native.scan_text_x10000": 931.233
+  },
+  "public_speedup_rust_vs_python": {
+    "scan_text_x10000": 1.114
+  },
+  "outputs_identical": true
+}

@@ -1401,20 +1401,26 @@
       "workload": "requested_tokens 284us median (worst case); range_for_width 175us; normalize(default) 165us"
     },
     "fastprompter.core.limits": {
-      "adoption_decision": "NOT_ADOPTED (probe; no port)",
-      "benchmark_report": "none (python-only probe this session)",
-      "implementation_state": "python canon only; no core/PyO3/dispatch written. scan_text has no production caller in src (repo search: only tests/test_limits.py).",
-      "parity_result": "n/a - no native implementation; canon untouched",
+      "adoption_decision": "ADOPTED (scan_text regex slice via native_backend: limits_scan; LimitState/datetime assembly and assume_window stay Python). Public 1.114x, direct 1.072x on long transcript corpus \u2014 the win is small because both engines run the same five regexes over the same 4000-char tail; adopted for contract parity on the dispatch seat",
+      "benchmark_report": "rust/migration/reports/limits_bench.json",
+      "implementation_state": "dispatch live via native_backend (limits_scan in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/limits.rs (regex crate, canon patterns verbatim, char-indexed tail/window slicing, timedelta-overflow mirror returning Overflow so the wrapper reproduces the canon raise); _py_scan_text canon retained; aware now and surrogate unsupported on canon in strict",
+      "parity_result": "exact LimitState fields incl. matched/source strings and OverflowError shape; cargo test 126 passed workspace (limits 1); tests/test_rust_limits_parity.py + tests/test_limits.py 28 passed (shadow+strict); 4000-case hostility fuzz 0 mismatches; outputs_identical true in bench; ruff clean; compileall OK",
       "public_path_speedups": {
-        "scan_text_no_hit_4k_us_median": 399.9,
-        "scan_text_hit_us_median": 14.7,
-        "scan_text_negated_us_median": 8.0
+        "scan_text_x10000": 1.114
       },
-      "rejection_reason": "scan_text costs 400us worst-case (4k no-hit tail) but is called only from tests; there is no production hot path to accelerate. Porting dead-in-production code buys nothing.",
-      "reconsider_if": "a production caller wires scan_text into a transcript watcher on a sub-second cadence",
-      "source_identity": "public-path probe this session, 3000-round median/min + repo caller search; canon src/fastprompter/core/limits.py",
-      "status": "verified_not_adopted_probe",
-      "workload": "scan_text 4k no-hit 400us; hit 14.7us; negated 8.0us median; no production caller"
+      "rejection_reason": "none",
+      "reconsider_if": "a batch scan entry (many transcript blobs, one crossing) \u2014 per-blob dispatch dominates at watcher cadence; until then parity terms stand",
+      "source_identity": "limits bench this session (release native, median of 7; 4 texts incl. 60-line transcript x2500); fuzz seed 1590",
+      "status": "pilot_verified",
+      "workload": "public scan_text 1.114x; direct 998.704ms vs 931.233ms per 10000 scans",
+      "source_sha256": {
+        "src/fastprompter/core/limits.py": "863884dcb51a326cf9ad39a2e4b0d6c3ee95d26fd24aa5e81f7cd160e1a21dd5",
+        "rust/crates/fastprompter-core/src/limits.rs": "f2f26578f1b42c03f3b840ec8990083e19acd3ba48867f32e01aef3a9b5b8250",
+        "rust/crates/fastprompter-python/src/lib.rs": "edf29de2384845ed426de33bb380645251180b576e076cfd91f124fd46bf8680",
+        "src/fastprompter/core/native_backend.py": "6281f0be3c3fc4efaf36eae5628a99e4debf937241179b6ee84e6b2e49a809b6",
+        "rust/crates/fastprompter-core/src/duration.rs": "afdb53033fbdfbc886b250cbd8877d6053604d02760ba496b2858c2ad2bde73c",
+        "rust/crates/fastprompter-core/src/lib.rs": "67e1bc7da57ad8dc138b9e7cf01c9f9afe77243a462eba1dfbca0e27ab94bc0b"
+      }
     },
     "fastprompter.core.translations": {
       "adoption_decision": "NOT_ADOPTED (probe; no port)",

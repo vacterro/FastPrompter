@@ -756,6 +756,20 @@ fn duration_format_remaining(seconds: f64, short: bool, minutes: bool) -> String
 }
 
 #[pyfunction]
+fn limits_scan(
+    text: Option<&str>,
+    now: (i64, i64, i64, i64, i64, i64),
+) -> Option<(bool, Option<(i64, i64, i64, i64, i64, i64)>, String, String)> {
+    use fastprompter_core::limits::ScanResult;
+    match fastprompter_core::limits::scan(text, now) {
+        ScanResult::Done(out) => {
+            Some((out.reached, out.resets_at, out.matched, out.source))
+        }
+        ScanResult::Overflow => None,
+    }
+}
+
+#[pyfunction]
 fn path_safety_alloc_fs_names(
     names: Vec<String>,
     fallback: &str,
@@ -832,6 +846,7 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(duration_parse_duration_secs, module)?)?;
     module.add_function(wrap_pyfunction!(duration_parse_when_parts, module)?)?;
     module.add_function(wrap_pyfunction!(duration_format_remaining, module)?)?;
+    module.add_function(wrap_pyfunction!(limits_scan, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;

@@ -471,6 +471,10 @@ fn valid_date(y: i64, m: i64, d: i64) -> bool {
 /// Add days to a (y,m,d) triple (proleptic Gregorian), or None when
 /// the result leaves 1..=9999 (canon raises OverflowError there; the
 /// wrapper falls back to the canon to reproduce it).
+pub fn add_days_pub(y: i64, m: i64, d: i64, add: i64) -> Option<(i64, i64, i64)> {
+    add_days(y, m, d, add)
+}
+
 fn add_days(y: i64, m: i64, d: i64, add: i64) -> Option<(i64, i64, i64)> {
     // civil-from-days (Howard Hinnant), epoch 1970-01-01 = day 0 here
     // via a March-based era walk on an absolute day count.

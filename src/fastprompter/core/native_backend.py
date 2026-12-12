@@ -136,6 +136,7 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "duration_parse_duration_secs",
     "duration_parse_when_parts",
     "duration_format_remaining",
+    "limits_scan",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as
