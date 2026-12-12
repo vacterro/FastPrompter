@@ -1559,20 +1559,26 @@
       "workload": "data table + lambdas only"
     },
     "fastprompter.ui.shortcut_display": {
-      "adoption_decision": "NOT_ADOPTED (probe; no port)",
-      "benchmark_report": "none (python-only probe this session)",
-      "implementation_state": "python canon only; no core/PyO3/dispatch written.",
-      "parity_result": "n/a - no native implementation; canon untouched",
+      "adoption_decision": "ADOPTED with truthful slowdown noted (value strip + tooltip format composition via native_backend: shortcut_display_value, shortcut_display_tooltip; SPEC/FIXED tables, DEFAULT_PROFILE read and tr() stay Python \u2014 data + i18n). Native wins nothing at tooltip cadence: CPython str.strip/format C implementations beat PyO3 crossing on short strings (public 0.929x/0.729x, direct strip 0.152ms vs 0.497ms per 3000). Adopted for contract parity on the dispatch seat, same honesty terms as themes; reconsider gating if a profile ever shows tooltip composition hot (it runs on hover/paint of static labels)",
+      "benchmark_report": "rust/migration/reports/shortcut_display_bench.json",
+      "implementation_state": "dispatch live via native_backend (shortcut_display_value, shortcut_display_tooltip in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/shortcut_display.rs (single-arg format mirror incl. auto/manual numbering mixing refusal, specs >w/<w/^w/fill; Refused reproduces canon IndexError/ValueError via the Python branch); _py_shortcut_display/_py_tooltip_with_shortcut canon retained; surrogate unsupported on canon",
+      "parity_result": "exact value/tooltip results incl. exception types for malformed format strings; cargo test 122 passed workspace (shortcut_display 2); tests/test_rust_shortcut_display_parity.py + tests/test_shortcut_hover_t1410.py 38 passed (shadow+strict); 3000-case format fuzz 0 mismatches after auto/manual mixing fix; outputs_identical true in bench; ruff clean; compileall OK",
       "public_path_speedups": {
-        "shortcut_display_us_median": 0.2,
-        "resolve_us_median": 0.2,
-        "tooltip_with_shortcut_us_median": 0.5
+        "tooltip_x20000": 0.729,
+        "value_x20000": 0.929
       },
-      "rejection_reason": "shortcut_display/resolve/fixed_shortcut are dict lookups (0.1-0.2us); tooltip composition is 0.5us of string formatting on hover/settings cadence. No batch, no hot path.",
-      "reconsider_if": "never: dict lookups cannot beat a language crossing",
-      "source_identity": "public-path probe this session, 3000-round median/min; canon src/fastprompter/ui/shortcut_display.py",
-      "status": "verified_not_adopted_probe",
-      "workload": "shortcut_display 0.2us; resolve 0.2us; tooltip_with_shortcut 0.5us median"
+      "rejection_reason": "none for parity adoption; speed is negative and recorded as such \u2014 do not cite this slice as a speedup",
+      "reconsider_if": "a profile shows tooltip composition on a hot paint path; then either gate by length (dispatch only long descriptions) or retire the native seat and keep the canon",
+      "source_identity": "shortcut_display bench this session (release native, median of 7; 4 owners x 5 keys, 5 descs x 4 chords, x1000); fuzz seed 1588",
+      "status": "pilot_verified",
+      "workload": "public tooltip 0.729x, value 0.929x (slower than canon); direct tooltip 9.265ms vs 12.395ms, strip 0.152ms vs 0.497ms per 20000/3000",
+      "source_sha256": {
+        "src/fastprompter/ui/shortcut_display.py": "aaa887e07cfab8434257cc5d4d0bae572693e2e0a03b56e62058e4d34c39088e",
+        "rust/crates/fastprompter-core/src/shortcut_display.rs": "a4931ad2a8d1493ad665c4b3a811444a9be0d2ed3814334ab056836d2f6d1961",
+        "rust/crates/fastprompter-python/src/lib.rs": "f4082e90bd468912b3a8dc8904cacdf1fa6589e6bd8acc152ab1cc373868c5a3",
+        "src/fastprompter/core/native_backend.py": "5cc7e98ed5f2dba616fb5023efdb2182d47e512b9d8b68f7bf79f99e015bf8b6",
+        "rust/crates/fastprompter-core/src/lib.rs": "ca22efc66eead8970dfb4ba7d50ab85756653b046e65f827a2f3dc010d40bcda"
+      }
     },
     "fastprompter.ui.table_edit_target": {
       "adoption_decision": "NOT_ADOPTED (probe; no port)",

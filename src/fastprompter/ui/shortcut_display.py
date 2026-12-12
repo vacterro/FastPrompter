@@ -17,6 +17,7 @@ Nothing here is parsed from text and nothing here parses text: a tooltip is
 written once, by the composer, from a value the binding actually has.
 """
 
+from fastprompter.core import native_backend
 from fastprompter.core.default_profile import DEFAULT_PROFILE
 from fastprompter.core.translations import tr
 from fastprompter.ui.hotkey_spec import IN_APP_HOTKEYS
@@ -37,13 +38,43 @@ FIXED_SHORTCUTS = {
     "redo": "Ctrl+Y",              # add_fixed
     "escape": "Esc",               # add_fixed
     "copy": "Ctrl+C",              # add_fixed / standard
-    "help": "F1",                  # add_fixed
     "home": "Home",                # add_fixed / navigation
     "end": "End",                  # add_fixed / navigation
 }
 FIXED_SHORTCUTS.update({f"slot_{i}": f"Ctrl+{i}" for i in range(1, 10)})
 FIXED_SHORTCUTS["slot_10"] = "Ctrl+0"
 FIXED_SHORTCUTS.update({f"help_{i}": f"F{i}" for i in range(1, 13)})
+
+
+def _py_shortcut_display(owner, key_name):
+    data = getattr(owner, "data", None)
+    if not isinstance(data, dict):
+        return ""
+    value = data.get(key_name)
+    if value is None:
+        spec = SPEC_BY_NAME.get(key_name)
+        value = (spec.default if spec is not None
+                 else DEFAULT_PROFILE.get(key_name, ""))
+    return str(value or "").strip()
+
+
+def _py_tooltip_with_shortcut(description, shortcut="", lang="EN"):
+    description = str(description)
+    if not shortcut:
+        return description
+    if "{}" in description:
+        return description.format(shortcut)
+    return f"{description}\n{tr('Shortcut: {0}', lang).format(shortcut)}"
+
+
+def _native_text_ok(value) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def shortcut_display(owner, key_name):
@@ -58,12 +89,21 @@ def shortcut_display(owner, key_name):
     data = getattr(owner, "data", None)
     if not isinstance(data, dict):
         return ""
-    value = data.get(key_name)
-    if value is None:
-        spec = SPEC_BY_NAME.get(key_name)
-        value = (spec.default if spec is not None
-                 else DEFAULT_PROFILE.get(key_name, ""))
-    return str(value or "").strip()
+
+    def native_value(native):
+        value = data.get(key_name)
+        if value is None:
+            spec = SPEC_BY_NAME.get(key_name)
+            value = (spec.default if spec is not None
+                     else DEFAULT_PROFILE.get(key_name, ""))
+        return native.shortcut_display_value(str(value or ""))
+
+    return native_backend.dispatch(
+        "shortcut_display.value",
+        lambda: _py_shortcut_display(owner, key_name),
+        native_value,
+        unsupported_reason=None
+        if _native_text_ok(key_name) else "shortcut_display.key")
 
 
 def fixed_shortcut(name):
@@ -78,12 +118,28 @@ def tooltip_with_shortcut(description, shortcut="", lang="EN"):
     one-line form it was authored in; anything else gets the chord on its own
     final line, so a multi-line explanation is not rewritten to fit a key.
     """
-    description = str(description)
+    desc = str(description)
     if not shortcut:
-        return description
-    if "{}" in description:
-        return description.format(shortcut)
-    return f"{description}\n{tr('Shortcut: {0}', lang).format(shortcut)}"
+        return desc
+    shortcut_text = str(shortcut)
+    template = tr('Shortcut: {0}', lang)
+
+    def native_tooltip(native):
+        rendered = native.shortcut_display_tooltip(
+            desc, shortcut_text, template)
+        if rendered is None:
+            # Native format mirror refuses: reproduce the canon outcome
+            # (IndexError / KeyError from .format) by running the canon.
+            return _py_tooltip_with_shortcut(description, shortcut, lang)
+        return rendered
+
+    supported = (_native_text_ok(desc) and _native_text_ok(shortcut_text)
+                 and _native_text_ok(template))
+    return native_backend.dispatch(
+        "shortcut_display.tooltip",
+        lambda: _py_tooltip_with_shortcut(description, shortcut, lang),
+        native_tooltip,
+        unsupported_reason=None if supported else "shortcut_display.text")
 
 
 def resolve(owner, name, lang="EN"):
@@ -95,12 +151,6 @@ def resolve(owner, name, lang="EN"):
     neither table is a function with no shortcut and comes back "".
     """
     return shortcut_display(owner, name) or fixed_shortcut(name)
-
-
-def tooltip_lines(owner, description, name, lang="EN"):
-    """`tooltip_with_shortcut` fed by `resolve`: the one-line form every
-    hoverable command should use."""
-    return tooltip_with_shortcut(description, resolve(owner, name, lang), lang)
 
 
 # The controls whose hover has to carry a key, and where each key lives.
@@ -155,9 +205,6 @@ SHORTCUT_TOOLTIP_ROWS = (
     ("btn_copy",
      "Copy all text ({})\nRight-click: Copy + Close FastPrompter.",
      "copy"),
-    ("btn_help",
-     "Help ({})\nEvery hotkey, gesture and feature (click).",
-     "help"),
     ("btn_silo_up", "Previous Silo ({})", "prev_silo"),
     ("btn_silo_down", "Next Silo ({})", "next_silo"),
     ("btn_home", "Home ({})", "home"),

@@ -20,6 +20,7 @@ pub mod silo_index;
 pub mod silo_presets;
 pub mod silo_kanban;
 pub mod silo_region;
+pub mod shortcut_display;
 pub mod silo_table;
 pub mod text_stats;
 pub mod themes;

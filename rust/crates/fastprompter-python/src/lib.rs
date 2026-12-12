@@ -714,6 +714,29 @@ fn silo_presets_label_for(filename: &str) -> String {
     fastprompter_core::silo_presets::label_for(filename)
 }
 
+/// Returns None when the native format mirror refuses (canon raises);
+/// the Python wrapper then reproduces the canon exception by running
+/// the Python branch under strict semantics via dispatch fallback.
+#[pyfunction]
+fn shortcut_display_tooltip(
+    description: &str,
+    shortcut: &str,
+    template: &str,
+) -> Option<String> {
+    use fastprompter_core::shortcut_display::Tooltip;
+    match fastprompter_core::shortcut_display::tooltip(
+        description, shortcut, template,
+    ) {
+        Tooltip::Plain(s) | Tooltip::Formatted(s) | Tooltip::Appended(s) => Some(s),
+        Tooltip::Refused => None,
+    }
+}
+
+#[pyfunction]
+fn shortcut_display_value(value: &str) -> String {
+    fastprompter_core::shortcut_display::shortcut_value(value)
+}
+
 #[pyfunction]
 fn path_safety_alloc_fs_names(
     names: Vec<String>,
@@ -786,6 +809,8 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(silo_export_drag_stem, module)?)?;
     module.add_function(wrap_pyfunction!(silo_export_title_from, module)?)?;
     module.add_function(wrap_pyfunction!(silo_presets_label_for, module)?)?;
+    module.add_function(wrap_pyfunction!(shortcut_display_tooltip, module)?)?;
+    module.add_function(wrap_pyfunction!(shortcut_display_value, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;

@@ -131,6 +131,8 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "silo_export_drag_stem",
     "silo_export_title_from",
     "silo_presets_label_for",
+    "shortcut_display_tooltip",
+    "shortcut_display_value",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as
