@@ -58,6 +58,7 @@ _POLICY_FIELDS = (
     "schema", "enabled", "primary_dir", "secondary_dir", "interval_seconds",
     "backup_on_change", "keep_five_min_hours", "keep_hourly_hours",
     "keep_daily_days", "keep_weekly_weeks", "keep_monthly_months",
+    "keep_verified_max",
     "include_attachments", "include_audio", "verify_after_write",
     "protected", "policy_revision",
 )
@@ -91,6 +92,11 @@ class BackupConfig:
     keep_daily_days: float = 30.0
     keep_weekly_weeks: float = 12.0
     keep_monthly_months: float = 12.0
+    # Newest-N verified-set ceiling (T-1603). 0 = off (tiers only). When >0,
+    # prune keeps at most this many deep-verified SETS by publication order;
+    # protected/anchor/ambiguous/suspect/last-complete units always win and
+    # are reported as extras, never counted against the ceiling.
+    keep_verified_max: int = 0
 
     # behaviour
     include_attachments: bool = True

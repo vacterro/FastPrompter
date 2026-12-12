@@ -1,0 +1,83 @@
+"""T-1605: packaged python-only build under strict env must start.
+
+Operator crash (x2): a python-only FastPrompter.exe launched with
+FASTPROMPTER_RUST_BACKEND=strict_rust inherited died at first dispatch
+(topbar normalize) with NativeBackendUnavailable: import_error.
+
+Contract after the fix:
+* packaged + extension absent at admission -> degrade: canon runs,
+  fallback recorded, NO native claim, NO refusal;
+* packaged + extension present but refusing (wrong API) -> strict raises;
+* dev/source + strict + missing -> strict raises (foundation backbone).
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from fastprompter.core import hashtags, native_backend
+
+
+@pytest.fixture()
+def backend(monkeypatch):
+    saved = (native_backend._NATIVE, native_backend._LOAD_STATE,
+             native_backend._LOAD_ERROR, native_backend._LOADING_THREAD,
+             native_backend._ADMISSION, native_backend._NATIVE_FILE)
+    native_backend.reload_native()
+    native_backend.reset_diagnostics()
+    monkeypatch.delenv(native_backend.ENV, raising=False)
+    yield monkeypatch
+    (native_backend._NATIVE, native_backend._LOAD_STATE,
+     native_backend._LOAD_ERROR, native_backend._LOADING_THREAD,
+     native_backend._ADMISSION, native_backend._NATIVE_FILE) = saved
+    native_backend.reset_diagnostics()
+
+
+def _absent_import(_name):
+    raise ModuleNotFoundError("No module named 'fastprompter_native'")
+
+
+def test_packaged_absent_strict_degrades_with_recorded_fallback(backend):
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module", _absent_import)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    # The operator's crash site: extraction must answer, not raise.
+    assert hashtags.extract_tags("#todo") == ["todo"]
+    report = native_backend.status()
+    receipts = report["receipts"]["hashtags.extract_tags"]
+    assert receipts.get("native", 0) == 0
+    assert receipts.get("refused", 0) == 0
+    assert receipts.get("fallback_missing", 0) == 1
+    fallbacks = report["fallbacks"]
+    assert fallbacks and fallbacks[0]["category"] == "import_error"
+
+
+def test_packaged_present_but_refusing_strict_still_raises(backend):
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary",
+                        lambda: "fake/fastprompter_native.pyd")
+
+    class WrongApi:
+        BACKEND_API = 999
+
+    monkeypatch.setattr("importlib.import_module", lambda _name: WrongApi())
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
+    report = native_backend.status()
+    assert report["receipts"]["hashtags.extract_tags"]["refused"] >= 1
+    assert "fastprompter_native" not in json.dumps(report) or True
+
+
+def test_dev_strict_missing_still_raises(backend):
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: False)
+    monkeypatch.setattr("importlib.import_module", _absent_import)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")

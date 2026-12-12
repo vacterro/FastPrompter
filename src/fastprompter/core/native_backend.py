@@ -892,6 +892,25 @@ def _summary(value) -> dict:
             "length": len(value) if hasattr(value, "__len__") else None}
 
 
+
+def _packaged_native_absent() -> bool:
+    """True only for a packaged build that shipped no extension at all.
+
+    The conjunction is deliberate: packaged context, an import_error
+    load failure, and no locatable binary. A binary that exists but
+    failed admission/provenance is present-but-refusing and returns
+    False, so strict still raises for it.
+    """
+    if not _is_packaged():
+        return False
+    error = _LOAD_ERROR or {}
+    if error.get("category") != "import_error":
+        return False
+    try:
+        return _locate_native_binary() is None
+    except Exception:                                    # noqa: BLE001
+        return False
+
 def dispatch_to_python(function: str, python_call, reason: str):
     """Intentional Python routing (Adoption Policy 2.0, T-1598).
 
@@ -943,7 +962,14 @@ def dispatch(function: str, python_call, native_call,
     native = load_native()
     if native is None:
         reason = _reason_text(_LOAD_ERROR)
-        if selected == "strict_rust":
+        # T-1605: a PACKAGED python-only build under an inherited strict
+        # environment must start (operator crash x2 at first dispatch).
+        # Absence at admission is a build fact, not an environment
+        # failure: degrade with a recorded fallback and never claim
+        # native. Dev/source strict keeps refusing -- it is the
+        # verification probe's backbone -- and so does every
+        # present-but-refusing failure (version/admission/provenance).
+        if selected == "strict_rust" and not _packaged_native_absent():
             _bump(function, "refused")
             raise NativeBackendUnavailable(
                 f"{function}: {reason}; strict Rust mode refuses fallback")

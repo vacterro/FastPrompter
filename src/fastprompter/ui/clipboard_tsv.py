@@ -277,7 +277,10 @@ def has_multiline_cell(grid) -> bool:
         rows = len(grid)  # type: ignore[arg-type]
     except TypeError:
         rows = None
-    if rows is not None and rows < 256:
+    # Size-gating must not bypass admission: a small grid the native
+    # kernel cannot represent still routes through dispatch() so strict
+    # refuses it instead of silently answering in Python (T-1601/T-1605).
+    if rows is not None and rows < 256 and _grid_ok(grid):
         return native_backend.dispatch_to_python(
             "clipboard_tsv.has_multiline_cell",
             lambda: _py_has_multiline_cell(grid),
