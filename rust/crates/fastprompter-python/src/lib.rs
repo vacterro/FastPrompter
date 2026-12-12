@@ -756,6 +756,140 @@ fn duration_format_remaining(seconds: f64, short: bool, minutes: bool) -> String
 }
 
 #[pyfunction]
+fn topbar_defaults() -> (
+    (i64, i64, i64),
+    Vec<(String, String, String, String, String, i64, Option<(String, String, String, String)>)>,
+) {
+    let (bp, rows) = fastprompter_core::topbar::defaults();
+    (
+        bp,
+        rows.iter()
+            .zip(fastprompter_core::topbar::ITEMS.iter())
+            .map(|(r, item)| {
+                (
+                    item.token.to_string(),
+                    r.wide.clone(),
+                    r.medium.clone(),
+                    r.narrow.clone(),
+                    r.ultra.clone(),
+                    r.priority,
+                    r.detail.as_ref().map(|d| {
+                        (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())
+                    }),
+                )
+            })
+            .collect(),
+    )
+}
+
+#[pyfunction]
+fn topbar_range_for_width(
+    narrow: i64,
+    medium: i64,
+    wide: i64,
+    width: f64,
+) -> String {
+    fastprompter_core::topbar::range_for_width((narrow, medium, wide), width)
+        .to_string()
+}
+
+/// Healed breakpoints: `(narrow, medium, wide)` or None on Overflow
+/// (canon raises OverflowError from an infinite breakpoint entry).
+#[pyfunction]
+fn topbar_heal_breakpoints(
+    narrow: Option<i64>,
+    medium: Option<i64>,
+    wide: Option<i64>,
+    overflow: bool,
+) -> Option<(i64, i64, i64)> {
+    match fastprompter_core::topbar::heal_breakpoints(
+        narrow, medium, wide, overflow,
+    ) {
+        fastprompter_core::topbar::BpResult::Healed(bp) => Some(bp),
+        fastprompter_core::topbar::BpResult::Overflow => None,
+    }
+}
+
+/// Per-item heal. Rules are raw `(wide, medium, narrow, ultra)`
+/// strings or None; priority_code: 0=Value(v), 1=Heal, 2=Overflow
+/// (canon raises OverflowError — wrapper re-runs canon). Detail is
+/// raw `(wide, medium, narrow, ultra)` strings or None.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn topbar_heal_row(
+    token: &str,
+    rule_wide: Option<String>,
+    rule_medium: Option<String>,
+    rule_narrow: Option<String>,
+    rule_ultra: Option<String>,
+    priority_code: i64,
+    priority_value: i64,
+    detail: Option<(Option<String>, Option<String>, Option<String>, Option<String>)>,
+) -> Option<(String, String, String, String, i64, Option<(String, String, String, String)>)> {
+    use fastprompter_core::topbar::{IncomingRow, ItemRow, PriorityHeal};
+    let Some(item) = fastprompter_core::topbar::ITEMS
+        .iter()
+        .find(|i| i.token == token)
+    else {
+        return None;
+    };
+    let priority = match priority_code {
+        0 => PriorityHeal::Value(priority_value),
+        2 => PriorityHeal::Overflow,
+        _ => PriorityHeal::Heal,
+    };
+    let incoming = IncomingRow {
+        rules: [rule_wide, rule_medium, rule_narrow, rule_ultra],
+        priority,
+        detail: detail.map(|(a, b, c, d)| [a, b, c, d]),
+    };
+    if matches!(incoming.priority, PriorityHeal::Overflow) {
+        // Only configurable items apply priority in the canon; a
+        // non-configurable item never calls int() on it.
+        if item.configurable {
+            return None;
+        }
+    }
+    let row = fastprompter_core::topbar::heal_row(item, Some(&incoming));
+    let _ = ItemRow { token: item.token, priority: item.priority,
+                      configurable: item.configurable, compact: item.compact };
+    Some((
+        row.wide,
+        row.medium,
+        row.narrow,
+        row.ultra,
+        row.priority,
+        row.detail.as_ref().map(|d| {
+            (d[0].clone(), d[1].clone(), d[2].clone(), d[3].clone())
+        }),
+    ))
+}
+
+/// Requested tokens for healed rows + range + semantic mask pairs.
+#[pyfunction]
+fn topbar_requested(
+    range_id: &str,
+    rows: Vec<(String, String, String, String, i64,
+               Option<(String, String, String, String)>)>,
+    semantic: Vec<(String, bool)>,
+) -> Vec<(String, String)> {
+    let healed: Vec<fastprompter_core::topbar::HealedRow> = rows
+        .into_iter()
+        .map(|(wide, medium, narrow, ultra, priority, detail)| {
+            fastprompter_core::topbar::HealedRow {
+                wide,
+                medium,
+                narrow,
+                ultra,
+                priority,
+                detail: detail.map(|(a, b, c, d)| [a, b, c, d]),
+            }
+        })
+        .collect();
+    fastprompter_core::topbar::requested(&healed, range_id, &semantic)
+}
+
+#[pyfunction]
 fn limits_scan(
     text: Option<&str>,
     now: (i64, i64, i64, i64, i64, i64),
@@ -847,6 +981,11 @@ fn fastprompter_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(duration_parse_when_parts, module)?)?;
     module.add_function(wrap_pyfunction!(duration_format_remaining, module)?)?;
     module.add_function(wrap_pyfunction!(limits_scan, module)?)?;
+    module.add_function(wrap_pyfunction!(topbar_defaults, module)?)?;
+    module.add_function(wrap_pyfunction!(topbar_range_for_width, module)?)?;
+    module.add_function(wrap_pyfunction!(topbar_heal_breakpoints, module)?)?;
+    module.add_function(wrap_pyfunction!(topbar_heal_row, module)?)?;
+    module.add_function(wrap_pyfunction!(topbar_requested, module)?)?;
     module.add_function(wrap_pyfunction!(py_to_qt, module)?)?;
     module.add_function(wrap_pyfunction!(qt_to_py, module)?)?;
     module.add_function(wrap_pyfunction!(convert_spans_py_to_qt, module)?)?;

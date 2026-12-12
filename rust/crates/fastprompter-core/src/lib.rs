@@ -27,6 +27,7 @@ pub mod silo_table;
 pub mod text_stats;
 pub mod themes;
 pub mod timers;
+pub mod topbar;
 pub mod typecheck;
 pub mod unicode_compat;
 

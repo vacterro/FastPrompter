@@ -1385,20 +1385,28 @@
       "workload": "read_settings 4.4us; header_line 0.6us; build_block 1.0us; simulate 3.4us median"
     },
     "fastprompter.core.topbar_visibility": {
-      "adoption_decision": "NOT_ADOPTED (probe; no port)",
-      "benchmark_report": "none (python-only probe this session)",
-      "implementation_state": "python canon only; no core/PyO3/dispatch written. normalize/range/requested run on window resize and settings load, over a fixed 46-item table.",
-      "parity_result": "n/a - no native implementation; canon untouched",
+      "adoption_decision": "ADOPTED with truthful mixed public path (default/normalize/range/requested scalar rows via native_backend: topbar_defaults, topbar_heal_breakpoints, topbar_heal_row, topbar_range_for_width, topbar_requested; nested dict assembly, ITEM tables and clone_config stay Python). Supersedes the NOT_ADOPTED probe on parity terms: public requested 1.54x / range (via requested path) wins, normalize ties, default public is 0.47x because the 46-row tuple marshaling dominates the small dict build (direct defaults core 179ms vs canon normalize 735ms per 5000). Do not cite default_topbar_visibility public as a win",
+      "benchmark_report": "rust/migration/reports/topbar_bench.json",
+      "implementation_state": "dispatch live via native_backend (topbar_defaults, topbar_range_for_width, topbar_heal_breakpoints, topbar_heal_row, topbar_requested in REQUIRED_NATIVE_FUNCTIONS); core rust/crates/fastprompter-core/src/topbar.rs (46-row static table mirroring TOPBAR_ITEMS policy fields; heal classification Value/Heal/Overflow mirrors canon int() incl. bool/float/str proofs); _py_default/_py_valid_breakpoints/_py_normalize/_py_range/_py_requested canon retained; breakpoint-overflow and priority-overflow reproduce canon OverflowError (strict: breakpoint refuses, priority raises via canon arm); semantic=None stays canon (AttributeError shape); surrogate unsupported in strict",
+      "parity_result": "exact healed configs/ranges/requested incl. exception types; cargo test 128 passed workspace (topbar 2); tests/test_rust_topbar_parity.py + tests/test_topbar_visibility.py 27 passed (shadow+strict); 400-case config fuzz 0 mismatches; outputs_identical true in bench; ruff clean; compileall OK",
       "public_path_speedups": {
-        "normalize_default_us_median": 165.05,
-        "range_for_width_us_median": 174.95,
-        "requested_tokens_us_median": 283.7
+        "normalize_x5000": 0.99,
+        "requested_x5000": 1.54,
+        "range_x20000": 1.443,
+        "default_x5000": 0.47
       },
-      "rejection_reason": "Most expensive public call is 284us on resize/settings cadence over a fixed 46-item table; Python builds the same table in 38us. No hot path; a port would marshal nested dicts both ways for negligible gain.",
-      "reconsider_if": "topbar evaluation ever runs per-frame or over a dynamically large item set",
-      "source_identity": "public-path probe this session, 3000-round median/min; canon src/fastprompter/core/topbar_visibility.py",
-      "status": "verified_not_adopted_probe",
-      "workload": "requested_tokens 284us median (worst case); range_for_width 175us; normalize(default) 165us"
+      "rejection_reason": "none for parity adoption; default public path slower (tuple marshaling) and normalize ties \u2014 recorded, not hidden. The 284us resize-cadence probe measured single calls; batched resize evaluation (requested over all widths/items) is where the native seat pays",
+      "reconsider_if": "default_topbar_visibility gets a dict-shaped native return (one crossing, no per-row tuples) if a profile shows settings-load default building hot; until then parity terms stand",
+      "source_identity": "topbar bench this session (release native, median of 7; 46-item table, custom config); fuzz seed 1591",
+      "status": "pilot_verified",
+      "workload": "public normalize 0.99x, requested 1.54x, range 1.443x, default 0.47x; direct defaults 179.465ms vs canon normalize 734.737ms per 5000",
+      "source_sha256": {
+        "src/fastprompter/core/topbar_visibility.py": "d7caeaaccecbb4b94ae21863fc2d3e953308d6df55db7e3b886aa54b9fb16103",
+        "rust/crates/fastprompter-core/src/topbar.rs": "08d4aaba23bb5e1cb5bbacbd02b8c26e69f8a47af8890f81827c321df12ed5a5",
+        "rust/crates/fastprompter-python/src/lib.rs": "491a5354db14c17c46e4c86d3b90fcfab0ed03f1932ae5766f8b06c52cd2f00e",
+        "src/fastprompter/core/native_backend.py": "4a27f6ee84e6a80da817c8f686c07b889686c51dc6300a619edfd9fe53a5e1c6",
+        "rust/crates/fastprompter-core/src/lib.rs": "b845b0ab17b1a7bd9474c6b073ae231564f0ea86179a329da8a530d2a21e918c"
+      }
     },
     "fastprompter.core.limits": {
       "adoption_decision": "ADOPTED (scan_text regex slice via native_backend: limits_scan; LimitState/datetime assembly and assume_window stay Python). Public 1.114x, direct 1.072x on long transcript corpus \u2014 the win is small because both engines run the same five regexes over the same 4000-char tail; adopted for contract parity on the dispatch seat",

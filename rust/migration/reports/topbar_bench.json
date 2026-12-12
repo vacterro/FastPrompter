@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "program": "RUST-001",
+  "module": "fastprompter.core.topbar_visibility",
+  "corpus": {
+    "items": 46
+  },
+  "repeat": 7,
+  "median_ms": {
+    "python": {
+      "public.normalize_x5000": 1633.354,
+      "public.requested_x5000": 3428.574,
+      "public.range_x20000": 8579.755,
+      "public.default_x5000": 271.228
+    },
+    "rust": {
+      "public.normalize_x5000": 1649.47,
+      "public.requested_x5000": 2226.184,
+      "public.range_x20000": 5944.721,
+      "public.default_x5000": 576.74
+    }
+  },
+  "direct_median_ms": {
+    "direct_python.normalize_x5000": 734.737,
+    "direct_native.defaults_x5000": 179.465,
+    "direct_native.range_x20000": 2.654
+  },
+  "public_speedup_rust_vs_python": {
+    "normalize_x5000": 0.99,
+    "requested_x5000": 1.54,
+    "range_x20000": 1.443,
+    "default_x5000": 0.47
+  },
+  "outputs_identical": true
+}

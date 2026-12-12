@@ -137,6 +137,11 @@ REQUIRED_NATIVE_FUNCTIONS = (
     "duration_parse_when_parts",
     "duration_format_remaining",
     "limits_scan",
+    "topbar_defaults",
+    "topbar_range_for_width",
+    "topbar_heal_breakpoints",
+    "topbar_heal_row",
+    "topbar_requested",
 )
 
 # Loader state machine. ``loading`` is observable but never reported as
