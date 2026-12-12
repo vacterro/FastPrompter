@@ -266,10 +266,10 @@ def test_relaxed_modes_keep_python_compatibility(backend, function, arguments,
     assert outcome() == expected
     receipts = native_backend.status()["receipts"]
     if label == "clipboard_tsv.has_multiline_cell":
-        # T-1601 integration: [[None]] is native-unrepresentable, so the
-        # size gate must not bypass admission -- dispatch() records the
-        # unsupported-input fallback in relaxed modes, exactly like every
-        # other case here. Same canon outcome, honest receipt.
+        # T-1601/T-1605: [[None]] is native-unrepresentable, so the size
+        # gate must not bypass admission -- dispatch() records the
+        # unsupported-input fallback in relaxed modes, exactly like
+        # every other case here. Same canon outcome, honest receipt.
         assert receipts[label]["unsupported_python"] == 1
         return
     assert receipts[label]["unsupported_python"] == 1
