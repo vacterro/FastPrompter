@@ -101,9 +101,9 @@ def read_manifest(root: Path) -> list[str]:
                 f"manifest line {number} has no canonical identity: "
                 + "; ".join(bad))
         rel = canonical_identity(stripped)
-        if Path(rel).suffix.lower() != ".wav":
+        if Path(rel).suffix.lower() not in AUDIO_SUFFIXES:
             raise SystemExit(
-                f"manifest line {number} is not a WAV: {rel}")
+                f"manifest line {number} is not audio: {rel}")
         key = comparison_key(rel)
         if key in seen:
             raise SystemExit(
@@ -179,7 +179,7 @@ def shipped_wavs(root: Path, manifest: set[str] | None = None) -> list[str]:
     names = {name.casefold() for name in (manifest or set())}
     out = []
     for path in _walk_files(sounds):
-        if path.suffix.lower() != ".wav":
+        if path.suffix.lower() not in AUDIO_SUFFIXES:
             continue
         rel = path.relative_to(sounds).as_posix().lower()
         if rel.split("/", 1)[0] == "_vault" and rel not in names:
@@ -314,8 +314,8 @@ def _sound_payload_problems(root: Path) -> list[str]:
                 f"{earlier} / {rel}")
             continue
         seen[key] = rel
-        if path.suffix.lower() == ".wav":
-            # Listed vs unlisted WAVs are reported by the allowlist diff above.
+        if path.suffix.lower() in AUDIO_SUFFIXES:
+            # Listed vs unlisted audio is reported by the allowlist diff above.
             continue
         if path.suffix.lower() in SOUND_SOURCE_SUFFIXES:
             continue
