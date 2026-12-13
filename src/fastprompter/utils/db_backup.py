@@ -6094,29 +6094,17 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
 def _prune_attachment_inventories(root: str, cfg: BackupConfig,
                                   now: float,
                                   keep: list[str] | None = None) -> list[str]:
-    """Legacy per-inventory age policy, retained for callers that use it.
+    """Refuse (XIII/T-1608): inventories retire ONLY whole with their set.
 
-    New code goes through :func:`prune`, which retires inventories with the
-    complete set that owns them.
+    This legacy age-based deleter removed inventory files by age alone,
+    leaving their owning generation/set manifests pointing at vanished
+    inventories -- one half of the orphan shape found in the live root
+    (bodies gone, metadata surviving). An inventory is a component of
+    its owning set, never an independent retention unit: :func:`prune`
+    retires it inside the whole-set transaction, and this function now
+    refuses every deletion so no caller can reintroduce the split.
     """
-    limit = cfg.keep_monthly_months * 30 * 24 * 3600
-    keep_names = {os.path.basename(p) for p in (keep or [])}
-    removed = []
-    for path in _list_inventories(root):
-        if os.path.basename(path) in keep_names:
-            continue
-        try:
-            age = now - os.path.getmtime(path)
-        except OSError:
-            continue
-        if age <= limit:
-            continue
-        try:
-            os.remove(path)
-            removed.append(os.path.basename(path))
-        except OSError:
-            pass
-    return removed
+    return []
 
 
 def total_size(root: str) -> int:
