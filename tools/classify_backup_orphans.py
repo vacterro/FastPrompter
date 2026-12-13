@@ -79,15 +79,28 @@ def classify(root: str, deep: bool = True) -> dict:
 
     rows = []
     reclaimable_metadata = 0
+    # Stage-A optimization (XIII §6): sets with NO owned body present can
+    # never deep-verify -- _set_verdict refuses on missing components
+    # before reading any bytes. Skipping the deep call there changes no
+    # classification (missing_bodies either way) and turns ~860 doomed
+    # inventory re-reads into one structural pass. Sets WITH bodies still
+    # get the full deep verdict.
+    evidence = {"stats": {"hashes": 0, "cache_hits": 0, "bytes": 0},
+                "package_pass": True}
     for s in sets:
         sid = s["id"]
         manifest = s.get("manifest") or {}
         verdict_state = None
         if deep:
-            try:
-                verdict_state = db_backup.verify_set(root, sid)["state"]
-            except Exception as exc:                       # noqa: BLE001
-                verdict_state = f"verify_error:{type(exc).__name__}"
+            _states = [_gen_presence(root, n)[0] for n in s["generations"]]
+            if "missing" in _states:
+                verdict_state = "skipped_missing_bodies"
+            else:
+                try:
+                    verdict_state = db_backup.verify_set(
+                        root, sid, evidence=evidence)["state"]
+                except Exception as exc:                   # noqa: BLE001
+                    verdict_state = f"verify_error:{type(exc).__name__}"
         missing, corrupt, present_ok = [], [], []
         unique_bytes = 0
         for name in s["generations"]:

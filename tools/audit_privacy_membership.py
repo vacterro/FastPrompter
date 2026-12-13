@@ -638,6 +638,7 @@ def archive_problems(archive: pathlib.Path, contract: Contract,
                     "receipt does not belong to the contract root: "
                     f"{receipt_path}")
                 receipt_path = contract.receipt_path
+        receipt_paths: list[str] = []
         if not receipt_path.is_file():
             problems.append(f"DELTA_RECEIPT is missing: {receipt_path}")
         else:
