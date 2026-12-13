@@ -1,0 +1,120 @@
+{
+  "schema": "fastprompter-profile-baseline/2",
+  "ticket": "T-1602 (XI \u00a78)",
+  "when_utc": "2026-12-13T21:42:09Z",
+  "note": "Profiler 2.0 corrected measurements; synthetic datasets, offscreen isolated profile; p50/p95/p99 ms unless named; UNAVAILABLE is explicit, never omitted",
+  "modes": {
+    "python": {
+      "window_build": {
+        "n": 5,
+        "p50": 1320.472,
+        "p95": 1510.417,
+        "p99": 1510.417,
+        "min": 1289.596,
+        "max": 1510.417,
+        "mean": 1352.698
+      },
+      "process_cold_start_app_only": {
+        "n": 5,
+        "p50": 139.396,
+        "p95": 156.437,
+        "p99": 156.437,
+        "min": 128.089,
+        "max": 156.437,
+        "mean": 142.222
+      },
+      "keystroke_qtest": {
+        "n": 50,
+        "p50": 4.689,
+        "p95": 16.671,
+        "p99": 42.418,
+        "min": 3.287,
+        "max": 42.418,
+        "mean": 6.007
+      },
+      "clipboard_paste_1MB": {
+        "n": 5,
+        "p50": 242.864,
+        "p95": 391.59,
+        "p99": 391.59,
+        "min": 223.692,
+        "max": 391.59,
+        "mean": 268.899
+      },
+      "setPlainText_1MB": {
+        "n": 5,
+        "p50": 32.694,
+        "p95": 35.663,
+        "p99": 35.663,
+        "min": 31.042,
+        "max": 35.663,
+        "mean": 32.997
+      },
+      "undo_redo_verified": {
+        "n": 15,
+        "p50": 27.353,
+        "p95": 32.03,
+        "p99": 222.434,
+        "min": 25.619,
+        "max": 222.434,
+        "mean": 41.102
+      },
+      "document_find": {
+        "n": 50,
+        "p50": 0.004,
+        "p95": 0.006,
+        "p99": 0.36,
+        "min": 0.003,
+        "max": 0.36,
+        "mean": 0.011
+      },
+      "rich_preview_render_md": {
+        "n": 15,
+        "p50": 63.436,
+        "p95": 80.028,
+        "p99": 80.103,
+        "min": 55.434,
+        "max": 80.103,
+        "mean": 65.146
+      },
+      "rich_preview_render_bbcode": {
+        "n": 15,
+        "p50": 22.691,
+        "p95": 24.936,
+        "p99": 25.576,
+        "min": 21.028,
+        "max": 25.576,
+        "mean": 22.989
+      },
+      "autosave_save_data_to_db_durable": {
+        "n": 15,
+        "p50": 1.422,
+        "p95": 1.621,
+        "p99": 36.687,
+        "min": 1.279,
+        "max": 36.687,
+        "mean": 3.784
+      },
+      "idle": {
+        "seconds": 30.0,
+        "cpu_percent": 2.187,
+        "timer_ticks_100ms": 274,
+        "os_threads": 21,
+        "python_threads": 5,
+        "child_processes": "UNAVAILABLE",
+        "working_set_mb": 172.0,
+        "peak_working_set_mb": 178.5,
+        "private_bytes_mb": 163.9
+      },
+      "shutdown_retire_ms": {
+        "n": 1,
+        "p50": 6031.218,
+        "p95": 6031.218,
+        "p99": 6031.218,
+        "min": 6031.218,
+        "max": 6031.218,
+        "mean": 6031.218
+      }
+    }
+  }
+}
