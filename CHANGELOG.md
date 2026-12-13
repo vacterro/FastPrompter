@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.76 - 2026-12-13
+
+- **Backup maintenance can no longer corrupt surviving sets (XVI §2 P0):**
+  incomplete-set maintenance no longer deletes attachment-inventory
+  documents that surviving PARTIAL/FAILED sets still reference. The XV
+  twin-dedup turned PARTIAL sets CORRUPT; dedup now removes only
+  positively unreferenced, byte-identical documents.
+- **Publication sequences cannot be reissued after a counter rollback
+  (XVI §3):** an unreadable chronology scan fails closed even when
+  both counter files agree — agreement is not freshness.
+- **Scheduler recovers from corrupt timestamps (XVI §5):** persisted
+  scheduling stamps beyond a sane horizon are ignored for admission,
+  and retry backoff arithmetic stays bounded for absurd failure counts.
+- **Storage accounting reports partial scans (XVI §6)** and maintenance
+  receipts distinguish planned, committed and failed retirement (XVI §7).
+- **Incomplete-set lifecycle is wired into the scheduled path (T-1613):**
+  behind the opt-in `keep_incomplete_max` policy (default off), with
+  per-profile recovery anchors; VERIFIED sets are never candidates.
+- **Startup, editor latency, CPU/RAM and native routing re-measured
+  (T-1614..T-1617):** no slower-than-Python native route is activated;
+  the Python default and env rollback are preserved.
+
 ## 0.8.75 - 2026-11-20
 
 - **Ambience page teardown crash fixed:** a late controller state change no
