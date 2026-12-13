@@ -96,7 +96,20 @@ def _py_collect_all(silos):
 # path so the original exception/behavior is preserved exactly.
 
 def _text_ok(value):
-    return value is None or isinstance(value, str)
+    # NIGHT HUNT 3/10: a lone surrogate (\ud800) is a str the Python
+    # path handles fine, but PyO3 cannot encode it to UTF-8 — strict
+    # mode then raised a raw UnicodeEncodeError instead of the
+    # classified NativeInputUnsupported every sibling module produces.
+    # Mirror their _native_text_ok gate (try-encode) here.
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _sequence_ok(value):
@@ -104,7 +117,7 @@ def _sequence_ok(value):
         return True
     if not isinstance(value, (list, tuple)):
         return False
-    return all(item is None or isinstance(item, str) for item in value)
+    return all(item is None or _text_ok(item) for item in value)
 
 
 def _column_ok(value):

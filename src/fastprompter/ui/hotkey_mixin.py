@@ -142,12 +142,21 @@ class HotkeyMixin:
             return False
         if vk:
             hwnd = ctypes.wintypes.HWND(int(self.winId()))
-            if ctypes.windll.user32.RegisterHotKey(hwnd, hk_id, modifiers, vk):
+            # NIGHT HUNT 2/10: plain ctypes.windll discards the thread's
+            # last-error, so a refusal logged only "FAILED" with no cause
+            # (1409 = already registered by another app is the common
+            # one). use_last_error preserves it for the log line — the
+            # user guessing why Alt+X is dead is the defect.
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            if user32.RegisterHotKey(hwnd, hk_id, modifiers, vk):
                 self.registered_hotkeys.append(hk_id)
                 return True
+            err = ctypes.get_last_error()
             from fastprompter.core.logging import logger
-            logger.error("hotkey registration FAILED for %r (id %s)",
-                         hotkey_str, hk_id)
+            hint = {1409: " (already registered by another app)"}.get(err, "")
+            logger.error(
+                "hotkey registration FAILED for %r (id %s, "
+                "Win32 error %s%s)", hotkey_str, hk_id, err, hint)
             return False
         # A spec that parsed but resolved to no virtual key is the same class
         # of failure as an OS refusal (P1-8): it must be REPORTED, never a

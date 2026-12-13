@@ -822,9 +822,33 @@ class DraggableSiloButton(QWidget):
             self._btn_tick.hide()
             return
         self._btn_tick.setText("✅" if show_mark else "")
-        # a blank tick must not read as a button
-        self._btn_tick.setEnabled(show_mark)
-        self._btn_tick.show()
+        # NIGHT HUNT 7/10 (stranger's eyes): a blank reserved tick must
+        # not read as a button to a keyboard user either. setEnabled
+        # alone leaves it focusable-looking in tab order with a tooltip
+        # that promises a click. Hold the column with a spacer-sized
+        # OWNED placeholder instead: same 14x16 cell, inert, no focus,
+        # no tooltip. The live tick swaps back in on hover/mark.
+        if show_mark:
+            self._btn_tick.setEnabled(True)
+            self._btn_tick.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self._btn_tick.show()
+            if getattr(self, "_tick_spacer", None) is not None:
+                self._tick_spacer.hide()
+        else:
+            self._btn_tick.setEnabled(False)
+            self._btn_tick.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._btn_tick.hide()
+            if getattr(self, "_tick_spacer", None) is None:
+                spacer = QWidget(self)
+                spacer.setFixedSize(14, 16)
+                spacer.setAttribute(
+                    Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+                spacer.setStyleSheet("background: transparent; border: none;")
+                spacer.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                self._tick_spacer = spacer
+                self._silo_layout.insertWidget(
+                    self._silo_layout.indexOf(self._btn_tick), spacer)
+            self._tick_spacer.show()
 
     def enterEvent(self, event):
         """Reveal this row's hover affordances.
@@ -1163,16 +1187,31 @@ class DraggableSiloButton(QWidget):
         if color_hex:
             self._btn_color_box.setStyleSheet(f"background: {color_hex}; border: 1px solid #777; border-radius: 2px;")
             self._btn_color_box.setEnabled(True)
+            self._btn_color_box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self._btn_color_box.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
             self._btn_color_box.setCursor(Qt.CursorShape.PointingHandCursor)
         elif has_hash:
             self._btn_color_box.setStyleSheet(
                 self._SWATCH_HINT if self._hover_showing else self._SWATCH_BLANK)
             self._btn_color_box.setEnabled(True)
+            self._btn_color_box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self._btn_color_box.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
             self._btn_color_box.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
+            # NIGHT HUNT 7/10: same dead-control class as the tick —
+            # an invisible yet StrongFocus 12x12 QPushButton reads as a
+            # control to keyboard/AT users. The reserved column stays;
+            # the placeholder becomes inert (no focus, mouse passes
+            # through to the row). Coloured/hover swatches below
+            # re-enable and re-focus it.
             self._btn_color_box.setStyleSheet("background: transparent; border: none;")
             self._btn_color_box.setEnabled(False)
             self._btn_color_box.setCursor(Qt.CursorShape.ArrowCursor)
+            self._btn_color_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._btn_color_box.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             
         # one files control, far right: with files it IS the counter and
         # stays visible; empty silos only reveal a plain 📁 on hover

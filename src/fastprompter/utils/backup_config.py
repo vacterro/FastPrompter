@@ -168,20 +168,40 @@ class BackupConfig:
         for key, value in (data or {}).items():
             if key not in known:
                 continue
+            # NIGHT HUNT 3/10: persisted JSON can carry Infinity/NaN
+            # (json.load accepts them by default) and int(float('inf'))
+            # raises OverflowError, which is NOT a ValueError — the old
+            # except missed it and load() crashed the scheduler path
+            # instead of falling back to the default. bool is an int
+            # subclass, so True silently became interval_seconds=1.
+            # Non-finite numbers and bools-as-numbers are dropped to
+            # the dataclass default; negative retention ceilings clamp
+            # to 0 (off) except interval_seconds, which is a duration
+            # the scheduler already floors at 60 s via max(60, ...).
+            if isinstance(value, bool) and not isinstance(
+                    cls.__dataclass_fields__[key].default, bool):
+                continue
             default = cls.__dataclass_fields__[key].default
             # a value the operator set explicitly is never silently reset
             try:
                 if isinstance(default, bool):
                     clean[key] = bool(value)
                 elif isinstance(default, float):
-                    clean[key] = float(value)
+                    number = float(value)
+                    if number != number or number in (float("inf"),
+                                                      float("-inf")):
+                        continue
+                    clean[key] = number
                 elif isinstance(default, int):
-                    clean[key] = int(value)
+                    number = int(value)
+                    if key != "interval_seconds":
+                        number = max(0, number)
+                    clean[key] = number
                 elif isinstance(default, str):
                     clean[key] = str(value)
                 elif isinstance(default, list):
                     clean[key] = list(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
         return cls(**clean)
 
@@ -267,35 +287,39 @@ def load(data_dir: str | None = None) -> BackupConfig:
         return cfg
     status = load_status(data_dir)
     if status:
+        # NIGHT HUNT 3/10: same OverflowError hole as from_dict —
+        # int(float('inf')) from a corrupt status file must fall back
+        # to 0, not escape load() (the scheduler reads this on every
+        # autosave tick).
         try:
             cfg.last_success_utc = float(status.get("last_success_utc") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.last_success_utc = 0.0
         cfg.last_error = str(status.get("last_error") or "")
         try:
             cfg.last_attempt_utc = float(status.get("last_attempt_utc") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.last_attempt_utc = 0.0
         cfg.last_status = str(status.get("last_status") or "")
         cfg.last_set_id = str(status.get("last_set_id") or "")
         try:
             cfg.last_retention_refusals = int(
                 status.get("last_retention_refusals") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.last_retention_refusals = 0
         try:
             cfg.last_retention_utc = float(
                 status.get("last_retention_utc") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.last_retention_utc = 0.0
         try:
             cfg.consecutive_failures = max(
                 0, int(status.get("consecutive_failures") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.consecutive_failures = 0
         try:
             cfg.next_retry_utc = float(status.get("next_retry_utc") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cfg.next_retry_utc = 0.0
     return cfg
 
@@ -380,7 +404,7 @@ def note_failure(data_dir: str | None = None, status: str = "",
         payload.setdefault("schema", 1)
         try:
             last_success = float(payload.get("last_success_utc") or 0.0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             last_success = 0.0
         if moment < last_success:
             # Stale worker: its attempt predates a success already
@@ -390,7 +414,7 @@ def note_failure(data_dir: str | None = None, status: str = "",
         try:
             failures = max(
                 0, int(payload.get("consecutive_failures") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             failures = 0
         failures += 1
         # XVI §5: the RESULT is capped at 3600, but the intermediate

@@ -15,6 +15,7 @@ prove it knows this session's token is not answered, so "authenticated" is
 never a label on an open door.
 """
 
+import hmac
 import os
 import tempfile
 import time
@@ -212,13 +213,43 @@ def request_show(ack_timeout_ms=_ACK_TIMEOUT_MS, grace_ms=3000) -> bool:
     return False
 
 
+def _token_matches(received: str, expected: str) -> bool:
+    """Timing-safe token comparison (NIGHT HUNT 6/10)."""
+    return hmac.compare_digest(
+        str(received).encode("utf-8", "surrogatepass"),
+        str(expected).encode("utf-8", "surrogatepass"))
+
+
 def _get_token() -> str:
-    """Read or generate an IPC authentication token."""
+    """Generate an IPC authentication token and publish it owner-only.
+
+    NIGHT HUNT 6/10: the token file used to be written with a plain
+    open() in the shared temp dir — mode 0644 on POSIX, i.e. readable
+    by every local account, and truncatable by anyone who could race
+    the write. The token gates the SHOW command, so publication is now
+    O_EXCL|O_WRONLY with the narrowest mode the platform honours
+    (0600 on POSIX; on Windows the file inherits the per-user TEMP
+    ACL, which is already owner-scoped). A pre-existing file (stale
+    token from a dead owner) is unlinked only when it is not a link,
+    then recreated exclusively.
+    """
     token_file = _token_path()
     token = str(uuid.uuid4())
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
     try:
-        with open(token_file, "w") as f:
-            f.write(token)
+        try:
+            fd = os.open(token_file, flags, 0o600)
+        except FileExistsError:
+            if os.path.islink(token_file) or not os.path.isfile(token_file):
+                raise
+            os.unlink(token_file)
+            fd = os.open(token_file, flags, 0o600)
+        try:
+            os.write(fd, token.encode())
+        finally:
+            os.close(fd)
     except Exception as e:
         logger.warning("Could not write IPC token: %s", e)
     return token
@@ -295,7 +326,9 @@ class _PendingSocket:
             self._abort()
             return True
         recv_token, cmd = parts[0][6:], parts[1]
-        if recv_token != self.server._token or cmd.strip() != "SHOW":
+        # NIGHT HUNT 6/10: timing-safe comparison for the auth token.
+        if not _token_matches(recv_token, self.server._token) \
+                or cmd.strip() != "SHOW":
             self._abort()
             return True
         self._retire()

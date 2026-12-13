@@ -188,7 +188,17 @@ def _py_has_multiline_cell(grid) -> bool:
 # --- native eligibility gates --------------------------------------------
 
 def _cell_ok(value):
-    return value is None or isinstance(value, str)
+    # NIGHT HUNT 3/10: same lone-surrogate hole as hashtags._text_ok —
+    # the Python path accepts surrogates, PyO3 cannot encode them.
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _rows_ok(rows):
@@ -208,7 +218,7 @@ def _grid_ok(grid):
     for row in grid:
         if not isinstance(row, (list, tuple)):
             return False
-        if not all(isinstance(cell, str) for cell in row):
+        if not all(_cell_ok(cell) and cell is not None for cell in row):
             return False
     return True
 
