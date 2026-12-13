@@ -5848,16 +5848,51 @@ def prune_incomplete_sets(root: str, cfg: BackupConfig | None = None,
             # Newest first by publication sequence (ts fallback).
             incomplete.sort(key=lambda s: (s["publish_seq"] or 0), reverse=True)
             candidates = [s for s in incomplete if not _set_protected(s)]
-            anchors = candidates[:MAX_INCOMPLETE_SETS_RETAINED]
+            # XVI STREAM A (T-1613): the retention bound is PER PROFILE,
+            # not a global newest-N. A global count alone does not prove
+            # per-profile recovery safety (five anchors of profile 1
+            # leave profile 2 with none). keep_incomplete_max mirrors
+            # MAX_INCOMPLETE_SETS_RETAINED when the operator has not set
+            # a policy value; anchored profiles are recomputed below.
+            keep_max = MAX_INCOMPLETE_SETS_RETAINED
+            if cfg is not None:
+                try:
+                    keep_max = max(0, int(cfg.keep_incomplete_max or 0)) \
+                        or MAX_INCOMPLETE_SETS_RETAINED
+                except (TypeError, ValueError, AttributeError):
+                    keep_max = MAX_INCOMPLETE_SETS_RETAINED
+
+            def _set_profiles(s: dict) -> set[int]:
+                profs: set[int] = set()
+                for gen in s["manifest"].get("generations") or []:
+                    pid = gen.get("profile_id")
+                    if isinstance(pid, int) and not isinstance(pid, bool):
+                        profs.add(pid)
+                return profs
+
+            anchors: list[dict] = []
+            per_profile_kept: dict[int, int] = {}
+            for s in candidates:
+                profs = _set_profiles(s)
+                if profs and all(per_profile_kept.get(p, 0) >= keep_max
+                                 for p in profs):
+                    continue
+                anchors.append(s)
+                for p in profs:
+                    per_profile_kept[p] = per_profile_kept.get(p, 0) + 1
+            anchor_ids = {s["id"] for s in anchors}
             result["kept_incomplete"] = [s["id"] for s in anchors]
+            result["keep_incomplete_max"] = keep_max
 
             anchored_gens = {g for s in sets
                              if s["state"] == VERIFIED
-                             or s in anchors
+                             or s["id"] in anchor_ids
                              or _set_protected(s)
                              for g in s["generations"]}
             plan: list[dict] = []
-            for s in candidates[MAX_INCOMPLETE_SETS_RETAINED:]:
+            for s in candidates:
+                if s["id"] in anchor_ids:
+                    continue
                 if anchored_gens & set(s["generations"]):
                     result["refusals"].append(
                         f"set {s['id']}: components still referenced by a "
@@ -7034,8 +7069,31 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
                 "the backup set did not verify (" + info["state"] + ")"
             backup_config.note_failure(status=info["state"], error=error,
                                        interval_seconds=cfg.interval_seconds)
-            return {"error": error, "state": info["state"],
-                    "failures": info["failures"]}
+            # XVI STREAM A (T-1613): a persistently failing capture must
+            # still be storage-bounded through the REAL scheduled path.
+            # Gated on the operator policy keep_incomplete_max (>0);
+            # default 0 keeps this entirely off (T-1600 boundary: no
+            # silent destructive historical retirement). Maintenance
+            # failure here never masks the publication failure above.
+            incomplete_maintenance = ""
+            try:
+                fresh_now = load_config()
+                if int(getattr(fresh_now, "keep_incomplete_max", 0) or 0) > 0:
+                    outcome = prune_incomplete_sets(root_for(fresh_now),
+                                                    fresh_now)
+                    if outcome.get("maintenance_state") not in (
+                            "COMPLETED", "DRY_RUN"):
+                        incomplete_maintenance = (
+                            "incomplete-set maintenance "
+                            f"{outcome.get('maintenance_state')}")
+            except Exception as exc:                        # noqa: BLE001
+                incomplete_maintenance = f"{type(exc).__name__}: {exc}"
+            result = {"error": error, "state": info["state"],
+                      "failures": info["failures"]}
+            if incomplete_maintenance:
+                result["incomplete_maintenance_error"] = \
+                    incomplete_maintenance
+            return result
         if not info.get("manifest_data", {}).get("deep_verified"):
             # verify_after_write=False can publish without a set-level deep
             # run. A success stamp and the retention authorization must not
@@ -7068,6 +7126,22 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
             # note_success stands, and the maintenance error rides
             # along on the result for the Center to show.
             maintenance_error = f"{type(exc).__name__}: {exc}"
+        # XVI STREAM A (T-1613): bound incomplete storage on the
+        # VERIFIED path too, under the same opt-in policy gate. A
+        # failure here rides along as maintenance_error and must not
+        # unpublish the verified recovery point.
+        try:
+            if int(getattr(fresh, "keep_incomplete_max", 0) or 0) > 0:
+                outcome = prune_incomplete_sets(root_for(fresh), fresh)
+                if outcome.get("maintenance_state") not in (
+                        "COMPLETED", "DRY_RUN") and not maintenance_error:
+                    maintenance_error = (
+                        "incomplete-set maintenance "
+                        f"{outcome.get('maintenance_state')}")
+        except Exception as exc:                            # noqa: BLE001
+            if not maintenance_error:
+                maintenance_error = (
+                    f"incomplete-set maintenance: {type(exc).__name__}: {exc}")
         try:
             backup_config.note_success(set_id=info["set_id"])
         except Exception as exc:                            # noqa: BLE001

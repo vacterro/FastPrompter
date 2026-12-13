@@ -58,7 +58,7 @@ _POLICY_FIELDS = (
     "schema", "enabled", "primary_dir", "secondary_dir", "interval_seconds",
     "backup_on_change", "keep_five_min_hours", "keep_hourly_hours",
     "keep_daily_days", "keep_weekly_weeks", "keep_monthly_months",
-    "keep_verified_max",
+    "keep_verified_max", "keep_incomplete_max",
     "include_attachments", "include_audio", "verify_after_write",
     "protected", "policy_revision",
 )
@@ -98,6 +98,16 @@ class BackupConfig:
     # protected/anchor/ambiguous/suspect/last-complete units always win and
     # are reported as extras, never counted against the ceiling.
     keep_verified_max: int = 0
+    # Incomplete-set (PARTIAL/FAILED) retention ceiling (XVI STREAM A,
+    # T-1613). 0 = off: prune_incomplete_sets is not wired into the
+    # scheduled path and nothing incomplete is retired by maintenance.
+    # When >0, the scheduled path keeps at most this many newest
+    # incomplete sets PER PROFILE as recovery anchors (protected sets
+    # never counted, VERIFIED sets never candidates) and retires the
+    # rest transactionally. Default 0: enabling destructive historical
+    # retention is an explicit operator policy decision (T-1600
+    # boundary), never a silent upgrade.
+    keep_incomplete_max: int = 0
 
     # behaviour
     include_attachments: bool = True
