@@ -73,6 +73,12 @@ MANIFEST_SUFFIX = ".manifest.json"
 #: filename nonce (identity, not chronology). See T-1602.
 SEQ_NAME = ".fp-publish-seq"
 SEQ_SCHEMA = 1
+#: Durable high-water mirror of the counter (XIII P0): written with every
+#: allocation, read only when the counter itself is damaged/rolled back.
+#: Losing one file can no longer reset chronology; losing both still
+#: reconciles upward from the surviving manifests.
+SEQ_HW_NAME = ".fp-publish-seq.hw"
+SEQ_HW_SCHEMA = 1
 GEN_RE = re.compile(r"^local_data_v15\.(\d{8}T\d{6}Z)\.([0-9a-f]{8})\.db$")
 PROTECTED_SUFFIX = ".protected"
 
@@ -590,31 +596,168 @@ def _seq_path(root: str) -> str:
     return os.path.join(root, SEQ_NAME)
 
 
-def _read_publish_seq(root: str) -> int:
-    """Highest sequence already handed out (0 when none is recorded)."""
-    try:
-        with open(_seq_path(root), encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return 0
-    if not isinstance(data, dict):
-        return 0
-    value = data.get("next")
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        return 0
-    return value - 1
-
-
-def _allocate_publish_seq(root: str) -> int:
-    """Hand out the next publication sequence. Package lock MUST be held."""
-    value = _read_publish_seq(root) + 1
-    _atomic_json(_seq_path(root), {"schema": SEQ_SCHEMA, "next": value + 1})
-    return value
-
-
 def _valid_seq(value) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         return None
+    return value
+
+
+def _read_seq_counter(root: str) -> tuple[int | None, str]:
+    """Strict counter read: ``(highest handed out, state)``.
+
+    State is ``present`` (schema-valid counter), ``absent`` (no file -- a
+    fresh root) or ``damaged`` (anything else: empty, malformed, wrong
+    schema, bool/negative/non-int ``next``). Damaged is NOT zero: a counter
+    that cannot be read must never reset chronology (XIII P0).
+    """
+    try:
+        with open(_seq_path(root), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None, "absent"
+    except (OSError, ValueError):
+        return None, "damaged"
+    if not isinstance(data, dict) or data.get("schema") != SEQ_SCHEMA:
+        return None, "damaged"
+    value = _valid_seq(data.get("next"))
+    if value is None:
+        return None, "damaged"
+    return value - 1, "present"
+
+
+def _read_publish_seq(root: str) -> int:
+    """Highest sequence the VALID counter records (0 when absent/damaged).
+
+    This is a diagnostic/status read only. Allocation must never be based
+    on it alone: a damaged or rolled-back counter reconciles against the
+    manifest high-water mark first (XIII P0).
+    """
+    high, _state = _read_seq_counter(root)
+    return high or 0
+
+
+def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
+    """One bounded scan of published manifests: seq -> owners, and the max.
+
+    Owners are generation filenames and set ids. A set repeating a
+    component generation's sequence is the same publication, not a second
+    owner -- sharing is resolved by :func:`_chronology_conflicts`, not here.
+    Foreign/unowned files still count toward the high-water mark: their
+    sequences were handed out and must never be reissued.
+    """
+    owners: dict[int, set[str]] = {}
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return owners, None
+    for name in names:
+        if GEN_RE.match(name):
+            seq = _valid_seq(read_manifest(os.path.join(root, name))
+                             .get("publish_seq"))
+            if seq is not None:
+                owners.setdefault(seq, set()).add(name)
+        elif SET_RE.match(name):
+            manifest = _read_json(os.path.join(root, name))
+            seq = _valid_seq(manifest.get("publish_seq"))
+            if seq is not None:
+                owner = manifest.get("set_id") or name
+                owners.setdefault(seq, set()).add(str(owner))
+    return owners, (max(owners) if owners else None)
+
+
+def _read_seq_high_water_file(root: str) -> int | None:
+    """Strict high-water mirror read; None when absent or damaged."""
+    try:
+        with open(os.path.join(root, SEQ_HW_NAME), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("schema") != SEQ_HW_SCHEMA:
+        return None
+    return _valid_seq(data.get("high_water"))
+
+
+def _manifest_seq_high_water(root: str) -> int:
+    """Highest sequence handed out, best evidence first (0 = none known).
+
+    Order: durable high-water mirror, then the manifest scan. The mirror
+    is one small file written atomically with the counter, so the healthy
+    path never scans manifests; the scan is the bounded reconciliation
+    that runs only after counter damage or rollback (XIII P0).
+    """
+    mirrored = _read_seq_high_water_file(root)
+    if mirrored is not None:
+        return mirrored
+    _owners, high = _seq_owners_high_water(root)
+    return high or 0
+
+
+def _write_seq_files(root: str, value: int) -> None:
+    """Persist counter + high-water mirror for one allocation."""
+    _atomic_json(_seq_path(root),
+                 {"schema": SEQ_SCHEMA, "next": value + 1})
+    _atomic_json(os.path.join(root, SEQ_HW_NAME),
+                 {"schema": SEQ_HW_SCHEMA, "high_water": value})
+
+
+def _chronology_conflicts(root: str) -> dict:
+    """Duplicate-sequence ownership conflicts, shared publications excluded.
+
+    A sequence is conflicted when two DISTINCT generation publications (or
+    a generation and an unrelated set) carry it. Legitimate sharing -- one
+    set whose ``publish_seq`` equals its own component generation's, or
+    several sets naming one shared generation -- is one publication event.
+    """
+    owners, _high = _seq_owners_high_water(root)
+    sets_by_id: dict[str, dict] = {}
+    gen_owner_sets: dict[str, set[str]] = {}
+    for path in _set_paths(root):
+        manifest, _why = _read_set(path)
+        if manifest is None:
+            continue
+        set_id = str(manifest.get("set_id") or "")
+        sets_by_id[set_id] = manifest
+        for gen in manifest.get("generations") or []:
+            gen_owner_sets.setdefault(gen.get("generation"), set()).add(set_id)
+    conflicted: set[str] = set()
+    conflicted_seqs: list[int] = []
+    for seq in sorted(owners):
+        holders = owners[seq]
+        gen_holders = {h for h in holders if GEN_RE.match(h)}
+        set_holders = {h for h in holders if SET_RE.match(h) or h in sets_by_id}
+        # A set holder is the same publication as a generation holder when
+        # the set names that generation (its own component) or a generation
+        # it shares with the set's other holders.
+        explained = any(
+            gen_holders & {g.get("generation")
+                           for g in (sets_by_id.get(s) or {}).get("generations") or []}
+            for s in set_holders)
+        if len(gen_holders) > 1 or (gen_holders and set_holders
+                                    and not explained):
+            conflicted_seqs.append(seq)
+            conflicted |= gen_holders | set_holders
+    return {"conflicted_seqs": conflicted_seqs,
+            "conflicted_owners": sorted(conflicted)}
+
+
+def _allocate_publish_seq(root: str) -> int:
+    """Hand out the next publication sequence. Package lock MUST be held.
+
+    The counter is authoritative only while it is schema-valid AND at or
+    above every surviving manifest sequence. A missing, damaged or
+    rolled-back counter reconciles upward from the manifest high-water
+    mark (XIII P0) -- never downward. A healthy counter writes straight
+    back with no manifest scan, so ordinary publication stays O(1).
+    """
+    recorded, state = _read_seq_counter(root)
+    if state == "present" and recorded is not None:
+        if recorded >= _manifest_seq_high_water(root):
+            value = recorded + 1
+            _write_seq_files(root, value)
+            return value
+    high_water = _manifest_seq_high_water(root)
+    value = max(high_water, recorded or 0) + 1
+    _write_seq_files(root, value)
     return value
 
 
@@ -4862,7 +5005,8 @@ def maintenance_status(root: str) -> dict:
         "lock_owner": owner,
         "lock_owner_pid": owner_pid,
         "transactions": transactions,
-        "seq_recorded": _read_publish_seq(root),
+        "seq_recorded": max(_read_publish_seq(root),
+                            _read_seq_high_water_file(root) or 0),
     }
 
 
@@ -5442,12 +5586,32 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
         if s.get("publish_seq") is None:
             legacy_stamps[s["ts"]] = legacy_stamps.get(s["ts"], 0) + 1
 
+    # XIII P0: distinct publications carrying one sequence are contradictory
+    # chronology -- neither claimant can be ranked, so both stay (anchors),
+    # exactly like same-stamp legacy units. Legitimate sharing (a set naming
+    # its own component generation's seq) is excluded inside the helper.
+    _chron = _chronology_conflicts(root)
+    conflicted_owners = set(_chron["conflicted_owners"])
+    # A set is conflicted when its bare set_id is an owner OR any of its
+    # component generations is -- either way its chronology is unrankable.
+    # Unit ids are built as "set:" + set_id below, so store the unit form.
+    conflicted_set_ids: set[str] = set()
+    for s in sets:
+        if s["id"] in conflicted_owners or \
+                {g["generation"] for g in s["manifest"].get("generations") or []} \
+                & conflicted_owners:
+            conflicted_set_ids.add("set:" + s["id"])
+
     def _unit_ambiguous(unit: dict) -> bool:
         if unit["kind"] == "set":
+            if unit["id"] in conflicted_set_ids:
+                return True
             if unit["set"].get("publish_seq") is not None:
                 return False
             stamp = unit["ts"]
         else:
+            if unit["generation"]["id"] in conflicted_owners:
+                return True
             if unit["generation"].get("publish_seq") is not None:
                 return False
             stamp = _generation_ts(unit["generation"])
@@ -5473,6 +5637,11 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
         refusals.append(
             f"{len(legacy_meta)} generation(s) predate publication ordering; "
             f"same-stamp legacy units are preserved as ambiguous anchors")
+    if _chron["conflicted_seqs"]:
+        refusals.append(
+            f"duplicate publication sequence(s) "
+            f"{_chron['conflicted_seqs']} across distinct owners; "
+            f"claimants preserved as ambiguous anchors")
     if not units:
         return {"kept": [g["id"] for g in gens], "pruned": [],
                 "refusals": refusals}
@@ -5779,11 +5948,23 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
                 candidates.extend(unit["set"]["generations"])
             else:
                 candidates.append(unit["generation"]["id"])
+        # Truthful ceiling receipt (XIII §5): the planned counts describe
+        # THIS plan. ``ceiling_pruned`` names planned victims; only Stage 3
+        # admission may retire them, so the final pass reconciles the list
+        # with what actually retired.
+        ceiling_report["planned_retired"] = [u["id"] for u in pruned_units]
+        ceiling_report["verified_kept_planned"] = \
+            ceiling_report["verified_kept_total"]
         return {"kept": sorted(referenced_gens), "pruned": candidates,
                 "refusals": refusals, "dry_run": True,
                 "would_retire": [unit["id"] for unit in pruned_units],
                 "candidates_verified": False,
                 "retention_ceiling": ceiling_report,
+                "chronology": {
+                    "conflicted_seqs": list(_chron["conflicted_seqs"]),
+                    "conflicted_seq_owners": list(_chron["conflicted_owners"]),
+                    "ambiguous_units": sorted(
+                        u["id"] for u in units if u.get("ambiguous"))},
                 "evidence_stats": dict(evidence_stats)}
 
     # --- Stage 3: admit every complete deletion unit before mutating ------
@@ -5877,9 +6058,33 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
     else:
         terminal = "COMPLETED"
     selected = [u["id"] for u in pruned_units]
+    # Reconcile the ceiling receipt with Stage-3 outcomes (XIII §5): a
+    # ceiling victim refused at deep-verification admission was NOT pruned
+    # by the ceiling, and the final verified-kept count counts only sets
+    # still on disk after this pass.
+    _planned_ceiling = list(ceiling_report.get("ceiling_pruned") or [])
+    _actually_retired = set(retired_units)
+    ceiling_report["ceiling_planned"] = _planned_ceiling
+    ceiling_report["ceiling_pruned"] = [
+        uid for uid in _planned_ceiling if uid in _actually_retired]
+    ceiling_report["ceiling_refused"] = [
+        uid for uid in _planned_ceiling if uid not in _actually_retired]
+    ceiling_report["verified_kept_final"] = sum(
+        1 for u in units
+        if u["kind"] == "set"
+        and (u["set"].get("state") or "") == VERIFIED
+        and (u["id"] in _actually_retired) is False)
+    ceiling_report["shared_promoted"] = sorted(
+        set(ceiling_report["extras"].get("shared_promoted") or [])
+        | {uid for uid in promoted_sets if uid in _planned_ceiling})
     return {"kept": sorted(referenced_gens), "pruned": removed,
             "refusals": refusals, "retired_units": retired_units,
             "retention_ceiling": ceiling_report,
+            "chronology": {
+                "conflicted_seqs": list(_chron["conflicted_seqs"]),
+                "conflicted_seq_owners": list(_chron["conflicted_owners"]),
+                "ambiguous_units": sorted(
+                    u["id"] for u in units if u.get("ambiguous"))},
             "maintenance_state": terminal,
             "selected_units": selected,
             "deletion_plan_units": [u["id"] for u in deletion_plan],
