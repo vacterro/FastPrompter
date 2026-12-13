@@ -169,14 +169,16 @@ def test_healthy_counter_never_scans_manifests(tmp_path, monkeypatch):
     # joint rollback of both small files. The scan reads only the
     # publish_seq field (measured ~100 ms at 866 manifests vs ~1 s
     # publish body copy). Bounded: at most two scans per allocation.
-    real_scan = db_backup._seq_owners_high_water
+    # XV §2: production reads go through _chronology_scan ->
+    # _seq_owners_high_water_full; count THAT real implementation.
+    real_scan = db_backup._seq_owners_high_water_full
     calls = []
 
     def _counting(_root):
         calls.append(1)
         return real_scan(_root)
 
-    monkeypatch.setattr(db_backup, "_seq_owners_high_water", _counting,
+    monkeypatch.setattr(db_backup, "_seq_owners_high_water_full", _counting,
                         raising=False)
     nxt = _publish(root, make_db(src / "n.db", 5), "healthy")
     assert nxt["manifest_data"]["publish_seq"] == 3

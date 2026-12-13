@@ -42,9 +42,13 @@ def _absent_import(_name):
 
 
 def test_packaged_absent_strict_degrades_with_recorded_fallback(backend):
+    # XV §3: the REAL locator runs; only its find_spec dependency is
+    # mocked (returning None = positively established absence), plus
+    # the import. Replacing _locate_native_binary wholesale tested the
+    # mock, not the locator's own failure handling.
     monkeypatch = backend
     monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
-    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda _n: None)
     monkeypatch.setattr("importlib.import_module", _absent_import)
     monkeypatch.setenv(native_backend.ENV, "strict_rust")
     # The operator's crash site: extraction must answer, not raise.
@@ -191,9 +195,10 @@ def test_packaged_mnf_without_name_still_raises(backend):
 
 
 def test_packaged_genuine_top_level_absence_still_degrades(backend):
+    # XV §3: real locator, find_spec -> None proves absence.
     monkeypatch = backend
     monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
-    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda _n: None)
     monkeypatch.setattr("importlib.import_module",
                         _mnf("fastprompter_native"))
     monkeypatch.setenv(native_backend.ENV, "strict_rust")
