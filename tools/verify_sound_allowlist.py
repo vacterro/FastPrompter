@@ -63,6 +63,11 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "build", "d
 #: The sound directory is an importable package: its .py modules are source,
 #: not payload.  Everything else must be a manifested WAV.
 SOUND_SOURCE_SUFFIXES = {".py"}
+#: The operator addon-folder notice (info.txt, created once by the app
+#: next to user addon WAVs). It is documentation for the addon folder,
+#: never shipped payload, and stage_release does not stage it. Naming
+#: it explicitly keeps the payload rule fail-closed for everything else.
+SOUND_NOTICE_NAME = "info.txt"
 
 
 def _is_reparse_or_link(path: Path) -> bool:
@@ -153,6 +158,17 @@ def _walk_files(root: Path) -> list[Path]:
 
 
 def shipped_wavs(root: Path) -> list[str]:
+    """Manifest-eligible WAVs: everything shipped except the vault.
+
+    ``_vault/`` is the operator's private addon library living inside
+    the sound folder tree (info.txt, stage_release SOUND02). It is
+    never shipped and never manifested, so counting it as shipped made
+    the gate permanently red on the operator machine while CI (fresh
+    checkout, no vault) stayed green -- a gate that only fails where
+    the operator works. Vault payload is still policed separately:
+    it must never be git-published (stray_audio / AUDAPACK membership)
+    and never staged (stage_release refuses it).
+    """
     sounds = root / SOUNDS_REL
     if not sounds.is_dir():
         raise SystemExit(f"shipped sound folder missing: {sounds}")
@@ -160,6 +176,7 @@ def shipped_wavs(root: Path) -> list[str]:
         path.relative_to(sounds).as_posix().lower()
         for path in _walk_files(sounds)
         if path.suffix.lower() == ".wav"
+        and not path.relative_to(sounds).parts[:1] == ("_vault",)
     )
 
 
@@ -257,11 +274,21 @@ def archive_audio_leaks(root: Path) -> list[str]:
 
 
 def _sound_payload_problems(root: Path) -> list[str]:
-    """Non-audio payload and ambiguous identities inside the shipped folder."""
+    """Non-audio payload and ambiguous identities inside the shipped folder.
+
+    The ``_vault/`` subtree is the operator's private addon library
+    (see shipped_wavs): it is excluded here too -- policing it as
+    shipped payload made the gate unpassable on the operator machine.
+    Its real boundaries are enforced elsewhere: never git-published
+    (stray_audio via git ls-files), never staged into a release
+    (stage_release), never in an AUDAPACK (privacy contract).
+    """
     problems: list[str] = []
     sounds = root / SOUNDS_REL
     seen: dict[str, str] = {}
     for path in _walk_files(sounds):
+        if path.relative_to(sounds).parts[:1] == ("_vault",):
+            continue
         rel = path.relative_to(sounds).as_posix()
         bad = identity_problems(rel)
         if bad:
@@ -281,6 +308,8 @@ def _sound_payload_problems(root: Path) -> list[str]:
             # Listed vs unlisted WAVs are reported by the allowlist diff above.
             continue
         if path.suffix.lower() in SOUND_SOURCE_SUFFIXES:
+            continue
+        if rel == SOUND_NOTICE_NAME:
             continue
         problems.append(f"UNEXPECTED FILE IN SOUND FOLDER: {rel}")
     return problems
