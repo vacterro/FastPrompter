@@ -118,5 +118,12 @@ def test_ceiling_report_counts_are_consistent(tmp_path):
     assert rep["verified_kept_total"] >= 0
     assert isinstance(total_extras, int)
     assert rep["ceiling_pruned"], rep
+    # Real contract: every planned ceiling victim is named in would_retire,
+    # and NO ceiling victim survives the plan as a kept verified set.
+    would = set(res.get("would_retire") or [])
+    assert rep["ceiling_pruned"], rep
     for sid in rep["ceiling_pruned"]:
-        assert sid not in res.get("would_retire", []) or True  # dry-run names units
+        assert sid in would, (sid, would)
+    kept_ids = set(res.get("kept") or [])
+    for sid in rep["ceiling_pruned"]:
+        assert sid.removeprefix("set:") not in kept_ids

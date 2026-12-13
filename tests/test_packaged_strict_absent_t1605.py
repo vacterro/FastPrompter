@@ -71,7 +71,62 @@ def test_packaged_present_but_refusing_strict_still_raises(backend):
         hashtags.extract_tags("#todo")
     report = native_backend.status()
     assert report["receipts"]["hashtags.extract_tags"]["refused"] >= 1
-    assert "fastprompter_native" not in json.dumps(report) or True
+    # Privacy contract, asserted for real: the module NAME is a fixed
+    # public constant and may appear, but no artifact path, filesystem
+    # location or exception text may leak into serialized diagnostics.
+    blob = json.dumps(report)
+    assert "fake/fastprompter_native.pyd" not in blob
+    assert "fake" not in blob
+    def _strings(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for v in value.values():
+                yield from _strings(v)
+        elif isinstance(value, list):
+            for v in value:
+                yield from _strings(v)
+    leaked = [v for v in _strings(report)
+              if ".pyd" in v or "/" in v or "\\" in v]
+    assert leaked == [], leaked
+
+
+def _runtime_import(_name):
+    raise RuntimeError("native initialization exploded")
+
+
+def test_packaged_runtime_init_failure_still_raises(backend):
+    # XIII §7 negative control: packaged context, no locatable binary,
+    # but the import failure is a RuntimeError -- initialization failure,
+    # NOT absence. Strict must refuse; degrading here would turn an
+    # initialization defect into a silent Python fallback.
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module", _runtime_import)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
+    report = native_backend.status()
+    assert report["receipts"]["hashtags.extract_tags"]["refused"] >= 1
+    # Strict refusal records no fallback claim -- the failure is reported
+    # through load_error instead, with its category intact.
+    assert report["load_error"]["category"] == "import_error"
+
+
+def test_packaged_dll_load_failure_still_raises(backend):
+    # Present module, unloadable artifact: ImportError but not
+    # ModuleNotFoundError. Absence claims require actual absence.
+    def _dll(_name):
+        raise ImportError("DLL load failed: a dependency is missing")
+
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module", _dll)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
 
 
 def test_dev_strict_missing_still_raises(backend):

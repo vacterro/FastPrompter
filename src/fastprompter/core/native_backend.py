@@ -893,18 +893,36 @@ def _summary(value) -> dict:
 
 
 
+def _is_top_level_module_absence(error: dict) -> bool:
+    """True only when the failure IS absence of the top-level module.
+
+    ``import_error`` alone is too broad (XIII §7): a RuntimeError from
+    native initialization, a DLL load failure (ImportError/OSError from
+    a present-but-unloadable artifact), or a missing dependency of an
+    existing wrapper package all land in that category. Only a
+    ``ModuleNotFoundError`` naming ``fastprompter_native`` itself proves
+    the module does not exist; the exception type is the only signal we
+    retain, and it is also the only one we trust.
+    """
+    if error.get("category") != "import_error":
+        return False
+    return error.get("exception") == "ModuleNotFoundError"
+
+
 def _packaged_native_absent() -> bool:
     """True only for a packaged build that shipped no extension at all.
 
-    The conjunction is deliberate: packaged context, an import_error
-    load failure, and no locatable binary. A binary that exists but
-    failed admission/provenance is present-but-refusing and returns
-    False, so strict still raises for it.
+    The conjunction is deliberate: packaged context, a top-level
+    ModuleNotFoundError for the native module itself, and no locatable
+    binary. A binary that exists but failed admission/provenance is
+    present-but-refusing (returns False, strict still raises), and so is
+    every non-absence import failure: initialization RuntimeError, DLL
+    load failure, missing dependency of a present wrapper, locator
+    failure. Absence may degrade under strict_rust; failure may not.
     """
     if not _is_packaged():
         return False
-    error = _LOAD_ERROR or {}
-    if error.get("category") != "import_error":
+    if not _is_top_level_module_absence(_LOAD_ERROR or {}):
         return False
     try:
         return _locate_native_binary() is None
