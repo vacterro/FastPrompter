@@ -66,6 +66,7 @@ _POLICY_FIELDS = (
 _STATUS_FIELDS = (
     "last_success_utc", "last_error", "last_attempt_utc", "last_status",
     "last_set_id", "last_retention_refusals", "last_retention_utc",
+    "consecutive_failures", "next_retry_utc",
 )
 
 _STATUS_LOCK = threading.Lock()
@@ -118,6 +119,13 @@ class BackupConfig:
     last_set_id: str = ""
     last_retention_refusals: int = 0
     last_retention_utc: float = 0.0
+    # XIV §6 retry admission: failures never advance last_success, but a
+    # persistent PARTIAL/FAILED capture must not become an unbounded
+    # publish-per-autosave loop. consecutive_failures counts back-to-back
+    # non-VERIFIED scheduled outcomes (reset only by a VERIFIED set);
+    # next_retry_utc is the earliest time the next attempt is due.
+    consecutive_failures: int = 0
+    next_retry_utc: float = 0.0
 
     # ---- destinations -------------------------------------------------
     def resolved_primary(self) -> str:
@@ -270,6 +278,15 @@ def load(data_dir: str | None = None) -> BackupConfig:
                 status.get("last_retention_utc") or 0.0)
         except (TypeError, ValueError):
             cfg.last_retention_utc = 0.0
+        try:
+            cfg.consecutive_failures = max(
+                0, int(status.get("consecutive_failures") or 0))
+        except (TypeError, ValueError):
+            cfg.consecutive_failures = 0
+        try:
+            cfg.next_retry_utc = float(status.get("next_retry_utc") or 0.0)
+        except (TypeError, ValueError):
+            cfg.next_retry_utc = 0.0
     return cfg
 
 
@@ -316,7 +333,37 @@ def note_success(data_dir: str | None = None, set_id: str = "") -> dict:
     now = time.time()
     return update_status(data_dir, last_attempt_utc=now,
                          last_success_utc=now, last_status="VERIFIED",
-                         last_error="", last_set_id=set_id)
+                         last_error="", last_set_id=set_id,
+                         consecutive_failures=0, next_retry_utc=0.0)
+
+
+def note_failure(data_dir: str | None = None, status: str = "",
+                 error: str = "", *, now: float | None = None,
+                 interval_seconds: int = 300) -> dict:
+    """Record one non-VERIFIED scheduled outcome + bounded retry admission.
+
+    ``last_success_utc`` is deliberately untouched: a failure must never
+    masquerade as a verified recovery point. The retry gate is
+    exponential backoff from the ordinary interval, capped at one hour:
+    attempt N waits ``interval * 2**min(N-1, 4)`` (300 s, 600 s, 1200 s,
+    2400 s, 3600 s cap...), so a persistent capture failure yields at
+    most ~24 attempts/day instead of one per autosave, while recovery
+    is never suppressed indefinitely. A VERIFIED set resets the counter
+    (note_success).
+    """
+    moment = time.time() if now is None else float(now)
+    current = load_status(data_dir)
+    try:
+        failures = max(0, int(current.get("consecutive_failures") or 0))
+    except (TypeError, ValueError):
+        failures = 0
+    failures += 1
+    interval = max(60, int(interval_seconds or 300))
+    backoff = min(interval * (1 << min(failures - 1, 4)), 3600)
+    return update_status(
+        data_dir, last_attempt_utc=moment, last_status=status,
+        last_error=error, consecutive_failures=failures,
+        next_retry_utc=moment + backoff)
 
 
 def configured_markdown_root(data_dir: str | None = None) -> str:
