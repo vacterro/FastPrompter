@@ -664,34 +664,82 @@ def _locate_native_binary() -> Path | None:
     import importlib.machinery
     import importlib.util
 
+    status, path = _locate_native_binary_result()
+    if status == LOCATION_PRESENT:
+        return path
+    if status == LOCATION_ABSENT:
+        return None
+    # ERROR/AMBIGUOUS: fail closed. Returning None here would let the
+    # caller read a locator failure as proven absence and degrade a
+    # strict run to Python (XV §3). Signal presence-without-identity:
+    # callers that only distinguish present/absent refuse correctly,
+    # and identity checks on an unusable path fail their own way.
+    return Path("<native-locator-error>")
+
+
+# Location outcomes for ``_locate_native_binary_result`` (XV §3). Only
+# ``LOCATION_ABSENT`` -- positively established by find_spec returning
+# None AND an exhaustive, error-free directory sweep finding nothing --
+# may qualify for the packaged python-only fallback. A locator
+# EXCEPTION is ``LOCATION_ERROR``; a spec that exists but yields no
+# locatable artifact and no error is ``LOCATION_AMBIGUOUS`` (a broken
+# namespace/virtual wrapper, never proven absence).
+LOCATION_PRESENT = "present"
+LOCATION_ABSENT = "absent"
+LOCATION_ERROR = "error"
+LOCATION_AMBIGUOUS = "ambiguous"
+
+
+def _locate_native_binary_result() -> tuple[str, Path | None]:
+    """Locate the extension, reporting HOW the answer was established.
+
+    Returns ``(status, path)`` where ``path`` is set only for
+    ``LOCATION_PRESENT`` and keeps the artifact identity separate from
+    the location status. This is the XV §3 repair: the old locator
+    collapsed ``find_spec`` exceptions (ValueError from a broken
+    namespace package, ImportError from a parent package) and
+    directory-read failures into the same ``None`` that genuine
+    absence produces, so ``strict_rust`` degraded to Python on
+    evidence collected from nobody.
+    """
+    import importlib.machinery
+    import importlib.util
+
     try:
         spec = importlib.util.find_spec(NATIVE_MODULE)
-    except (ImportError, AttributeError, ValueError):
-        return None
+    except Exception:                                    # noqa: BLE001
+        return LOCATION_ERROR, None
     if spec is None:
-        return None
-    origin = spec.origin
-    origin_path = Path(origin) if origin else None
-    suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES) + (
-        ".pyd", ".so", ".dylib")
-    if origin_path is not None and str(origin_path).endswith(suffixes):
-        return origin_path
-    locations = [Path(location)
-                 for location in (spec.submodule_search_locations or [])]
-    if origin_path is not None and origin_path.parent not in locations:
-        locations.append(origin_path.parent)
-    leaf = NATIVE_MODULE.rsplit(".", 1)[-1]
-    for directory in locations:
-        for suffix in importlib.machinery.EXTENSION_SUFFIXES:
-            candidate = directory / f"{leaf}{suffix}"
-            if candidate.is_file():
-                return candidate
-        for candidate in sorted(directory.glob(f"{leaf}.*")):
-            if candidate.suffix in (".pyd", ".so", ".dylib"):
-                return candidate
-    if origin_path is not None and origin_path.is_file():
-        return origin_path
-    return None
+        return LOCATION_ABSENT, None
+    try:
+        origin = spec.origin
+        origin_path = Path(origin) if origin else None
+        suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES) + (
+            ".pyd", ".so", ".dylib")
+        if origin_path is not None and str(origin_path).endswith(suffixes):
+            return LOCATION_PRESENT, origin_path
+        locations = [Path(location)
+                     for location in (spec.submodule_search_locations or [])]
+        if origin_path is not None and origin_path.parent not in locations:
+            locations.append(origin_path.parent)
+        leaf = NATIVE_MODULE.rsplit(".", 1)[-1]
+        for directory in locations:
+            for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+                candidate = directory / f"{leaf}{suffix}"
+                if candidate.is_file():
+                    return LOCATION_PRESENT, candidate
+            for candidate in sorted(directory.glob(f"{leaf}.*")):
+                if candidate.suffix in (".pyd", ".so", ".dylib"):
+                    return LOCATION_PRESENT, candidate
+        if origin_path is not None and origin_path.is_file():
+            return LOCATION_PRESENT, origin_path
+    except Exception:                                    # noqa: BLE001
+        return LOCATION_ERROR, None
+    # A spec exists (a module is importable in principle) but no
+    # artifact could be located and nothing raised: broken namespace
+    # or virtual wrapper. Present-in-principle, identity unknown --
+    # AMBIGUOUS, never ABSENT.
+    return LOCATION_AMBIGUOUS, None
 
 
 def _read_identity_manifest() -> tuple[dict | None, dict | None]:
@@ -947,7 +995,11 @@ def _packaged_native_absent() -> bool:
     if not _is_top_level_module_absence(_LOAD_ERROR or {}):
         return False
     try:
-        return _locate_native_binary() is None
+        # XV §3: only POSITIVELY ESTABLISHED absence qualifies -- a
+        # find_spec that returned None. ERROR and AMBIGUOUS both mean
+        # "we could not prove there is no artifact", so strict refuses.
+        status, _path = _locate_native_binary_result()
+        return status == LOCATION_ABSENT
     except Exception:                                    # noqa: BLE001
         return False
 

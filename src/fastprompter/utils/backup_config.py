@@ -345,25 +345,54 @@ def note_failure(data_dir: str | None = None, status: str = "",
     ``last_success_utc`` is deliberately untouched: a failure must never
     masquerade as a verified recovery point. The retry gate is
     exponential backoff from the ordinary interval, capped at one hour:
-    attempt N waits ``interval * 2**min(N-1, 4)`` (300 s, 600 s, 1200 s,
-    2400 s, 3600 s cap...), so a persistent capture failure yields at
-    most ~24 attempts/day instead of one per autosave, while recovery
-    is never suppressed indefinitely. A VERIFIED set resets the counter
+    attempt N waits ``min(interval * 2**(N-1), 3600)`` -- EVERY interval
+    converges to the 3600 s cap (the old ``2**min(N-1, 4)`` exponent
+    cap silently converged a 60 s interval to 960 s instead, XV §6).
+    A persistent capture failure therefore yields at most ~24
+    attempts/day for any configuration, while recovery is never
+    suppressed indefinitely. A VERIFIED set resets the counter
     (note_success).
+
+    XV §7 concurrency contract: the whole read-modify-write runs
+    UNDER ``_STATUS_LOCK`` -- the previous shape read the counter
+    before entering ``update_status``'s lock, so two concurrent
+    failures both incremented from the same base and one increment
+    was lost. And a failure timestamped BEFORE the recorded last
+    success (a stale worker reporting late) must not resurrect the
+    failure counter or clear a newer success: it is a no-op that
+    returns the current status unchanged.
     """
     moment = time.time() if now is None else float(now)
-    current = load_status(data_dir)
-    try:
-        failures = max(0, int(current.get("consecutive_failures") or 0))
-    except (TypeError, ValueError):
-        failures = 0
-    failures += 1
     interval = max(60, int(interval_seconds or 300))
-    backoff = min(interval * (1 << min(failures - 1, 4)), 3600)
-    return update_status(
-        data_dir, last_attempt_utc=moment, last_status=status,
-        last_error=error, consecutive_failures=failures,
-        next_retry_utc=moment + backoff)
+    path = status_path(data_dir)
+    with _STATUS_LOCK:
+        payload = _read_json(path)
+        payload.setdefault("schema", 1)
+        try:
+            last_success = float(payload.get("last_success_utc") or 0.0)
+        except (TypeError, ValueError):
+            last_success = 0.0
+        if moment < last_success:
+            # Stale worker: its attempt predates a success already
+            # recorded. Overwriting would resurrect failures behind a
+            # verified recovery point. Refuse, visibly in the return.
+            return payload
+        try:
+            failures = max(
+                0, int(payload.get("consecutive_failures") or 0))
+        except (TypeError, ValueError):
+            failures = 0
+        failures += 1
+        backoff = min(interval * (1 << (failures - 1)), 3600)
+        payload.update({
+            "last_attempt_utc": moment,
+            "last_status": status,
+            "last_error": error,
+            "consecutive_failures": failures,
+            "next_retry_utc": moment + backoff,
+        })
+        _atomic_write_json(path, payload)
+    return payload
 
 
 def configured_markdown_root(data_dir: str | None = None) -> str:

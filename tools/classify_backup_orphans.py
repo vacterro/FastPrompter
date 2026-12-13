@@ -46,21 +46,39 @@ DEFAULT_ROOT = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "data", "backups", "db"))
 
 
+def _generation_protected(root: str, name: str, manifest: dict | None) -> bool:
+    """Protection is an independent layer (XV §4).
+
+    The physical ``.protected`` marker is evaluated on its own --
+    never conditioned on a manifest existing, parsing, or agreeing.
+    Missing ownership evidence must not erase an existing protection
+    claim. The manifest's own ``protected`` flag is a second,
+    independent signal when a manifest exists.
+    """
+    if os.path.exists(os.path.join(root, name + db_backup.PROTECTED_SUFFIX)):
+        return True
+    return bool(manifest and manifest.get("protected"))
+
+
 def _component_layers(root: str, name: str, deep: bool,
                       evidence: dict | None) -> dict:
     """The six independent facts about one named generation component."""
     path = os.path.join(root, name)
     alarms: list[str] = []
+    # XV §4: protection is read BEFORE the presence branch, from the
+    # filesystem alone. A missing body with a surviving marker is
+    # still a protected generation; the marker outlives manifests.
+    marker_protected = _generation_protected(root, name, None)
     if not os.path.isfile(path):
         return {"name": name, "presence": "missing", "ownership": None,
                 "size_match": None, "content": None, "recoverable": False,
-                "protected": False, "bytes": 0, "alarms": alarms}
+                "protected": marker_protected, "bytes": 0, "alarms": alarms}
     try:
         size = os.path.getsize(path)
     except OSError as exc:
         return {"name": name, "presence": "unreadable", "ownership": None,
                 "size_match": None, "content": None, "recoverable": False,
-                "protected": False, "bytes": 0,
+                "protected": marker_protected, "bytes": 0,
                 "alarms": alarms + [f"stat failed: {type(exc).__name__}"]}
     manifest = db_backup.read_manifest(path)
     identity = db_backup._generation_identity(path)
@@ -68,8 +86,10 @@ def _component_layers(root: str, name: str, deep: bool,
     recorded_size = manifest.get("size") if manifest else None
     size_match = bool(owned and isinstance(recorded_size, int)
                       and recorded_size == size)
-    protected = os.path.exists(path + db_backup.PROTECTED_SUFFIX) or \
-        bool(manifest.get("protected")) if manifest else False
+    # XV §4: the marker decides alone; the manifest flag only ADDS.
+    # (The old expression parsed as ``(marker or flag) if manifest
+    # else False`` -- a missing manifest erased a live marker.)
+    protected = marker_protected or _generation_protected(root, name, manifest)
     content = None
     recoverable = False
     if deep:
@@ -88,6 +108,95 @@ def _component_layers(root: str, name: str, deep: bool,
             "size_match": size_match, "content": content,
             "recoverable": recoverable, "protected": bool(protected),
             "bytes": size, "alarms": alarms}
+
+
+def _physical_inventory(root: str) -> dict:
+    """One deduplicated walk of the actual filesystem (XV §5).
+
+    Every regular file under ``root`` is counted exactly once, by
+    logical byte size (``st_size``), regardless of how many sets
+    reference it -- physical storage, not reference-multiplied
+    storage. Symlinks/junctions/reparse points are not followed:
+    a linked entry contributes 0 and is named in ``scan_failures``
+    as a boundary event instead of silently inflating the total
+    with foreign bytes. Unreadable entries are likewise reported,
+    never treated as empty. An unreadable ROOT is an error the
+    caller sees in ``scan_state``, never an empty inventory.
+
+    Buckets (exclusive, summing to ``filesystem_inventory_bytes``):
+    ``generation_bytes`` (GEN_RE bodies), ``sidecar_bytes``
+    (``*.manifest.json``), ``manifest_bytes`` (db_set manifests),
+    ``inventory_bytes`` (attachment inventories),
+    ``blob_bytes`` (content-addressed attachment bodies),
+    ``index_bytes`` (blob index), ``standalone_generation_bytes``
+    (generation bodies no readable set references),
+    ``set_associated_generation_bytes`` (referenced ones),
+    ``foreign_bytes`` (everything else, origin known or not).
+    """
+    from fastprompter.utils.path_safety import is_within_resolved
+
+    result = {"scan_state": "scanned", "scan_failures": [],
+              "filesystem_inventory_bytes": 0,
+              "manifest_bytes": 0, "inventory_bytes": 0,
+              "generation_bytes": 0, "sidecar_bytes": 0,
+              "blob_bytes": 0, "index_bytes": 0,
+              "standalone_generation_bytes": 0,
+              "set_associated_generation_bytes": 0,
+              "foreign_bytes": 0}
+    if not os.path.lexists(root):
+        result["scan_state"] = "missing_root"
+        return result
+    try:
+        os.listdir(root)
+    except OSError as exc:
+        result["scan_state"] = "unreadable_root"
+        result["scan_failures"].append(
+            f"root unreadable: {type(exc).__name__}")
+        return result
+    blob_root = os.path.join(root, db_backup.ATTACH_DIR,
+                             db_backup.BLOBS_SUBDIR)
+    for base, dirs, files in os.walk(root):
+        kept = []
+        for directory in dirs:
+            full = os.path.join(base, directory)
+            if os.path.islink(full) or not is_within_resolved(root, full):
+                result["scan_failures"].append(
+                    f"link boundary not followed: {os.path.relpath(full, root)}")
+                continue
+            kept.append(directory)
+        dirs[:] = kept
+        for name in files:
+            full = os.path.join(base, name)
+            rel = os.path.relpath(full, root)
+            if os.path.islink(full) or not is_within_resolved(root, full):
+                result["scan_failures"].append(
+                    f"link boundary not followed: {rel}")
+                continue
+            try:
+                size = os.path.getsize(full)
+            except OSError as exc:
+                result["scan_failures"].append(
+                    f"stat failed ({type(exc).__name__}): {rel}")
+                continue
+            result["filesystem_inventory_bytes"] += size
+            if base == blob_root:
+                result["blob_bytes"] += size
+            elif base == root and db_backup.GEN_RE.match(name):
+                result["generation_bytes"] += size
+            elif base == root and name.endswith(db_backup.MANIFEST_SUFFIX):
+                result["sidecar_bytes"] += size
+            elif base == root and db_backup.SET_RE.match(name):
+                result["manifest_bytes"] += size
+            elif base == os.path.join(root, db_backup.ATTACH_DIR) and \
+                    name.startswith(db_backup.INVENTORY_PREFIX) and \
+                    name.endswith(".json"):
+                result["inventory_bytes"] += size
+            elif base == os.path.join(root, db_backup.ATTACH_DIR) and \
+                    name == db_backup.BLOB_INDEX_NAME:
+                result["index_bytes"] += size
+            else:
+                result["foreign_bytes"] += size
+    return result
 
 
 def classify(root: str, deep: bool = True) -> dict:
@@ -296,11 +405,41 @@ def classify(root: str, deep: bool = True) -> dict:
     foreign_total = len(foreign)
     foreign = foreign[:200]
 
+    # XV §5: the report's headline number is the ACTUAL filesystem
+    # inventory (one deduplicated walk, logical st_size bytes). The
+    # per-set reference accounting above stays as the recognized
+    # scopes; it no longer masquerades as the total. Standalone vs
+    # set-associated generation bytes are split from the reference
+    # graph (a shared body counts once, in the associated bucket).
+    physical = _physical_inventory(root)
+    referenced_gens = set(gen_refs)
+    standalone_bytes = 0
+    associated_bytes = 0
+    for g in gens:
+        if g["id"] in referenced_gens:
+            associated_bytes += g["size"]
+        else:
+            standalone_bytes += g["size"]
+    physical["standalone_generation_bytes"] = standalone_bytes
+    physical["set_associated_generation_bytes"] = associated_bytes
+    storage.update({
+        "filesystem_inventory_bytes":
+            physical["filesystem_inventory_bytes"],
+        "scan_state": physical["scan_state"],
+        "scan_failures": physical["scan_failures"],
+        "blob_bytes": physical["blob_bytes"],
+        "index_bytes": physical["index_bytes"],
+        "standalone_generation_bytes": standalone_bytes,
+        "set_associated_generation_bytes": associated_bytes,
+        "foreign_bytes": physical["foreign_bytes"],
+        "size_semantics": "logical st_size bytes, deduplicated once",
+    })
+
     by_class: dict[str, int] = {}
     for r in rows:
         by_class[r["class"]] = by_class.get(r["class"], 0) + 1
     return {
-        "schema": "fastprompter-orphan-classification/2",
+        "schema": "fastprompter-orphan-classification/3",
         "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "root": root,
         "deep": deep,
@@ -313,9 +452,10 @@ def classify(root: str, deep: bool = True) -> dict:
         "inventories_referenced": len(inv_refs),
         "chronology_conflicts": chron,
         "storage": storage,
-        "total_observed_bytes": sum(storage[k] for k in (
-            "manifest_bytes", "inventory_bytes", "generation_bytes",
-            "sidecar_bytes")),
+        # XV §5: total observed == bytes actually present in the
+        # inventory walk. When the root could not be scanned this is
+        # 0 WITH scan_state saying so -- never a silent empty root.
+        "total_observed_bytes": physical["filesystem_inventory_bytes"],
         "foreign_or_unowned_files": foreign,
         "foreign_or_unowned_total": foreign_total,
         "foreign_or_unowned_truncated": foreign_total > len(foreign),

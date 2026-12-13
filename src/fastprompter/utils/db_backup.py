@@ -120,6 +120,17 @@ FAILED = "FAILED"
 STATES = (PENDING, CAPTURING, STAGED, VALIDATED, PUBLISHED, VERIFIED,
           PARTIAL, FAILED)
 
+#: XV §6: how many incomplete (PARTIAL/FAILED) sets maintenance keeps as
+#: recovery anchors. Retry backoff alone bounds the RATE of failed
+#: publications, not their accumulated storage: at the 3600 s cap a
+#: persistently failing capture still mints ~24 sets/day forever. The
+#: newest few incomplete sets are kept (a partial capture whose missing
+#: piece later becomes available may complete the picture); older
+#: incomplete sets past this bound are retired by maintenance through
+#: the same transactional path as ordinary retention. VERIFIED sets
+#: are never counted or touched here.
+MAX_INCOMPLETE_SETS_RETAINED = 5
+
 # Verification verdicts (distinct from publication states). A status refresh
 # may report STRUCTURAL_OK. HISTORICALLY_VERIFIED is a recorded proof whose
 # recorded stat identity still matches — it is evidence about the past, never
@@ -145,6 +156,19 @@ AUDIO_FILES = ("audio.db", "personal_audio.json")
 
 class VerificationCancelled(RuntimeError):
     """The operator cancelled a deep verification between components."""
+
+
+class ChronologyUnavailable(RuntimeError):
+    """Publication chronology could not be established (XV §2).
+
+    Raised when the backup root exists (or its counter files' absence
+    cannot be proven to mean a fresh root) but enumeration or a manifest
+    read fails. Callers that allocate sequences or retire history must
+    fail closed: an unreadable root is not an empty history, and handing
+    out a sequence from an empty scan would reuse one already issued.
+    The condition is transient by nature -- a later retry after the
+    filesystem recovers proceeds normally, nothing is latched.
+    """
 
 
 class BackupRefused(RuntimeError):
@@ -426,6 +450,30 @@ def _read_json(path: str) -> dict:
         return {}
 
 
+def _read_json_strict(path: str) -> dict:
+    """Chronology-grade read: absence stays visible, failure RAISES.
+
+    ``_read_json`` deliberately collapses every failure to ``{}`` for
+    lenient inventory/display callers. Chronology may not: a manifest
+    that exists but cannot be read is unknown evidence, and treating it
+    as "no sequence recorded" is exactly how a sequence gets reissued
+    (XV §2). Missing file -> ``{}`` (genuinely no evidence). Any other
+    ``OSError``/``ValueError`` propagates as :class:`ChronologyUnavailable`
+    so allocation fails closed until the condition recovers.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise ChronologyUnavailable(
+            f"manifest {path!r} exists but could not be read "
+            f"({type(exc).__name__}); chronology cannot be established"
+        ) from exc
+    return data if isinstance(data, dict) else {}
+
+
 # --- cross-process exclusion ----------------------------------------------
 
 
@@ -636,7 +684,8 @@ def _read_publish_seq(root: str) -> int:
     return high or 0
 
 
-def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
+def _seq_owners_high_water_full(root: str) -> tuple[dict, dict | None, str]:
+    """Chronology scan with an explicit state (XV §2). See its body."""
     """One bounded scan of published manifests: seq -> owners, and the max.
 
     Owners are generation filenames and set ids. A set repeating a
@@ -656,37 +705,83 @@ def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
     with its filename is contradictory evidence: counted toward the
     high-water mark (the sequence WAS handed out) and left for
     conflict reporting, never silently dropped.
+
+    XV §2: the scan state is explicit. ``high is None`` together with
+    ``scan_state == "complete"`` means a successfully enumerated root
+    genuinely holds no sequenced manifest. ``scan_state`` values:
+
+    * ``new_root``      -- the root does not exist (nothing to read);
+    * ``scanned_empty`` -- enumerated successfully, no evidence found;
+    * ``scanned``       -- enumerated successfully, evidence found;
+    * ``unreadable``    -- enumeration or a manifest read FAILED. The
+      owners dict may be partially populated and MUST NOT be treated
+      as the complete history. Allocation raises
+      :class:`ChronologyUnavailable` in this state; conflict reporting
+      surfaces it instead of silently reporting "no conflicts".
     """
     owners: dict[int, set[str]] = {}
+    if not os.path.lexists(root):
+        return owners, None, "new_root"
     try:
         names = os.listdir(root)
     except OSError:
-        return owners, None
-    bodies = set()
-    for name in names:
-        if GEN_RE.match(name):
-            bodies.add(name)
-            seq = _valid_seq(read_manifest(os.path.join(root, name))
-                             .get("publish_seq"))
-            if seq is not None:
-                owners.setdefault(seq, set()).add(name)
-        elif SET_RE.match(name):
-            manifest = _read_json(os.path.join(root, name))
+        return owners, None, "unreadable"
+    try:
+        bodies = set()
+        for name in names:
+            if GEN_RE.match(name):
+                bodies.add(name)
+                seq = _valid_seq(
+                    _read_json_strict(os.path.join(root, name)
+                                      + MANIFEST_SUFFIX)
+                    .get("publish_seq"))
+                if seq is not None:
+                    owners.setdefault(seq, set()).add(name)
+            elif SET_RE.match(name):
+                manifest = _read_json_strict(os.path.join(root, name))
+                seq = _valid_seq(manifest.get("publish_seq"))
+                if seq is not None:
+                    owner = manifest.get("set_id") or name
+                    owners.setdefault(seq, set()).add(str(owner))
+        for name in names:
+            if not name.endswith(MANIFEST_SUFFIX):
+                continue
+            gen_name = name[:-len(MANIFEST_SUFFIX)]
+            if gen_name in bodies or not GEN_RE.match(gen_name):
+                continue
+            manifest = _read_json_strict(os.path.join(root, name))
             seq = _valid_seq(manifest.get("publish_seq"))
             if seq is not None:
-                owner = manifest.get("set_id") or name
-                owners.setdefault(seq, set()).add(str(owner))
-    for name in names:
-        if not name.endswith(MANIFEST_SUFFIX):
-            continue
-        gen_name = name[:-len(MANIFEST_SUFFIX)]
-        if gen_name in bodies or not GEN_RE.match(gen_name):
-            continue
-        manifest = _read_json(os.path.join(root, name))
-        seq = _valid_seq(manifest.get("publish_seq"))
-        if seq is not None:
-            owners.setdefault(seq, set()).add(gen_name)
-    return owners, (max(owners) if owners else None)
+                owners.setdefault(seq, set()).add(gen_name)
+    except ChronologyUnavailable:
+        return owners, (max(owners) if owners else None), "unreadable"
+    return owners, (max(owners) if owners else None), \
+        ("scanned" if owners else "scanned_empty")
+
+
+def _chronology_scan(root: str) -> tuple[dict, dict | None, str]:
+    """Full-state scan: the single production entry point (XV §2).
+
+    Goes straight to the full scan so the ``unreadable`` state can
+    never be collapsed into a benign-looking empty result by a
+    two-value wrapper. Scan-counting tests wrap
+    ``_seq_owners_high_water_full`` (the real implementation), never
+    the wrapper -- wrapping the wrapper would count a function the
+    production path no longer calls through.
+    """
+    return _seq_owners_high_water_full(root)
+
+
+def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
+    """Back-compatible two-value view of the chronology scan.
+
+    Deliberately drops the scan state: existing callers/tests that only
+    need owners+high keep working, while chronology-affecting code
+    uses :func:`_chronology_scan` so an ``unreadable`` state can never
+    be silently discarded again (XV §2).
+    """
+    owners, high, _state = _seq_owners_high_water_full(root)
+    return owners, high
 
 
 def _read_seq_high_water_file(root: str) -> int | None:
@@ -721,9 +816,31 @@ def _manifest_seq_high_water(root: str) -> int:
     manifest JSON -- no body hashing, no SQLite opens -- and runs
     under the package lock beside an ~83 MB body copy. Chronology
     only ever reconciles upward.
+
+    XV §2 fail-closed rule: an ``unreadable`` scan (enumeration or a
+    manifest read failed on an existing root) raises
+    :class:`ChronologyUnavailable` instead of returning a number
+    derived from incomplete evidence. The one exception is a root
+    whose counter files are present AND coherent: both small files
+    survive, agree with each other, and sit above every sequence the
+    partial scan managed to read -- there the counter pair is itself
+    complete chronology evidence and publication may proceed. A
+    ``new_root`` (nothing on disk) returns 0 and allocates from the
+    floor, as before.
     """
     recorded, mirrored, _state = _seq_files_coherent(root)
-    _owners, high = _seq_owners_high_water(root)
+    _owners, high, scan_state = _chronology_scan(root)
+    if scan_state == "unreadable":
+        pair = [v for v in (recorded, mirrored) if v is not None]
+        coherent = (recorded is not None and mirrored is not None
+                    and recorded == mirrored
+                    and recorded >= (high or 0))
+        if not coherent:
+            raise ChronologyUnavailable(
+                f"backup root {root!r} could not be enumerated or a "
+                "manifest could not be read; publication chronology "
+                "cannot be established and no sequence will be issued "
+                "from incomplete evidence")
     return max(high or 0, recorded or 0, mirrored or 0)
 
 
@@ -746,8 +863,16 @@ def _chronology_conflicts(root: str) -> dict:
     generation is carried by no other set. Sharing a generation does NOT
     launder a duplicate: two sets naming one body but claiming one
     sequence for two publications are both conflicted.
+
+    XV §2: when the root cannot be scanned, the report carries
+    ``scan_state="unreadable"`` and empty conflict lists -- "no
+    conflicts found" would be a lie about evidence nobody read.
+    Callers deciding deletion must treat that state as ambiguous.
     """
-    owners, _high = _seq_owners_high_water(root)
+    owners, _high, scan_state = _chronology_scan(root)
+    if scan_state == "unreadable":
+        return {"conflicted_seqs": [], "conflicted_owners": [],
+                "scan_state": "unreadable"}
     sets_by_id: dict[str, dict] = {}
     gen_owner_sets: dict[str, set[str]] = {}
     for path in _set_paths(root):
@@ -782,7 +907,8 @@ def _chronology_conflicts(root: str) -> dict:
             conflicted_seqs.append(seq)
             conflicted |= set_holders
     return {"conflicted_seqs": conflicted_seqs,
-            "conflicted_owners": sorted(conflicted)}
+            "conflicted_owners": sorted(conflicted),
+            "scan_state": scan_state}
 
 
 def _allocate_publish_seq(root: str) -> int:
@@ -3068,6 +3194,50 @@ def _inventory_path(root: str, set_id: str) -> str:
                         + ".json")
 
 
+def _reusable_inventory_path(root: str, inventory: dict) -> str | None:
+    """Existing inventory file for an identical member set, or None.
+
+    Content-addressed attachment BODIES are already stored once
+    (``store_attachments``); the inventory DOCUMENT was nevertheless
+    re-minted per attempt under a fresh set id, so a persistently
+    failing capture accumulated one inventory file per retry even
+    when nothing changed (XV §6). An inventory whose canonical
+    members digest AND file count match the new capture exactly is
+    the same document: reuse its path instead of writing a twin.
+    Identity is the members digest (path->size/sha256 over the whole
+    member set) plus the count -- never a filename guess. A digest
+    collision across different member sets is cryptographically
+    negligible and would still name identical members by
+    construction of the digest input.
+    """
+    digest = inventory.get("members_digest")
+    count = inventory.get("file_count")
+    if not digest or not isinstance(count, int):
+        return None
+    # Owner-state discipline (XV §6): a VERIFIED set's inventory is
+    # bound to that set by _read_set and must never be lent to another
+    # set -- the borrower would fail admission as a VERIFIED set
+    # naming a foreign inventory. Only an inventory whose owning set
+    # is PARTIAL/FAILED (never a restorable unit) may be shared.
+    owner_states: dict[str, str] = {}
+    for set_path in _set_paths(root):
+        manifest = _read_json(set_path)
+        att = manifest.get("attachments") or {}
+        inv_name = os.path.basename(str(att.get("inventory") or ""))
+        if inv_name:
+            owner_states[inv_name] = str(manifest.get("state") or "")
+    for path in _list_inventories(root):
+        if owner_states.get(os.path.basename(path)) not in (PARTIAL, FAILED):
+            continue
+        existing = _read_json(path)
+        if existing.get("kind") != KIND_INVENTORY:
+            continue
+        if existing.get("members_digest") == digest and \
+                existing.get("file_count") == count:
+            return path
+    return None
+
+
 def _list_inventories(root: str) -> list[str]:
     """Absolute paths of attachment inventories, newest name first."""
     folder = _attachments_dir(root)
@@ -4095,10 +4265,27 @@ def _source_profile_identities(profiles) -> list[dict]:
 # --- set manifests --------------------------------------------------------
 
 
-def _set_paths(root: str) -> list[str]:
+def _set_paths(root: str, *, strict: bool = False) -> list[str]:
+    """Set manifest paths, newest name first.
+
+    Lenient (default): an unlistable root yields ``[]``, matching the
+    display/inventory callers. ``strict=True`` (XV §2, deletion paths
+    only): an existing-but-unreadable root raises
+    :class:`ChronologyUnavailable` -- returning ``[]`` there would let
+    prune conclude "no sets exist" and retire generations whose sets
+    it merely failed to see. A genuinely missing root still yields
+    ``[]`` under strict, because absence was positively established.
+    """
+    if strict and not os.path.lexists(root):
+        return []
     try:
         names = [n for n in os.listdir(root) if SET_RE.match(n)]
-    except OSError:
+    except OSError as exc:
+        if strict:
+            raise ChronologyUnavailable(
+                f"set enumeration failed for {root!r} "
+                f"({type(exc).__name__}); refusing to treat an "
+                "unreadable root as an empty one") from exc
         return []
     names.sort(reverse=True)
     return [os.path.join(root, n) for n in names]
@@ -4182,11 +4369,18 @@ def _read_set(path: str) -> tuple[dict | None, str]:
         if not isinstance(attachments, dict):
             return None, f"{name} carries a malformed attachment object"
         inventory = attachments.get("inventory")
-        if not isinstance(inventory, str) or \
-                os.path.basename(inventory) != f"{INVENTORY_PREFIX}" \
-                f"{manifest['set_id']}.json":
-            return None, (f"{name} attachment inventory is not this set's "
-                          f"inventory: {inventory!r}")
+        # XV §6: a PARTIAL/FAILED capture may RECORD a shared,
+        # content-addressed inventory (identical member set reused
+        # across equivalent failed attempts) -- it is never a
+        # restorable unit, so the strict this-set's-own-inventory
+        # binding that protects VERIFIED recovery packages must not
+        # reject it. State-gated: PUBLISHED/VERIFIED keep the rule.
+        if state not in (PARTIAL, FAILED):
+            if not isinstance(inventory, str) or \
+                    os.path.basename(inventory) != f"{INVENTORY_PREFIX}" \
+                    f"{manifest['set_id']}.json":
+                return None, (f"{name} attachment inventory is not this "
+                              f"set's inventory: {inventory!r}")
         file_count = attachments.get("file_count")
         if not isinstance(file_count, int) or isinstance(file_count, bool) \
                 or file_count < 0:
@@ -4202,11 +4396,12 @@ def _read_set(path: str) -> tuple[dict | None, str]:
             return None, (f"{name} inventory binding schema is "
                           f"{binding.get('schema')!r}")
         bound_name = binding.get("inventory")
-        if not isinstance(bound_name, str) or \
-                os.path.basename(bound_name) != \
-                f"{INVENTORY_PREFIX}{manifest['set_id']}.json":
-            return None, (f"{name} inventory binding does not name this set's "
-                          f"inventory")
+        if state not in (PARTIAL, FAILED):
+            if not isinstance(bound_name, str) or \
+                    os.path.basename(bound_name) != \
+                    f"{INVENTORY_PREFIX}{manifest['set_id']}.json":
+                return None, (f"{name} inventory binding does not name "
+                              f"this set's inventory")
         if not SHA256_RE.match(str(binding.get("sha256") or "")):
             return None, f"{name} inventory binding has no valid sha256"
         member_count = binding.get("member_count")
@@ -5557,6 +5752,227 @@ def prune(root: str, cfg: BackupConfig, now: float | None = None,
                 "refusals": [str(e)]}
 
 
+def prune_incomplete_sets(root: str, cfg: BackupConfig | None = None,
+                          *, dry_run: bool = False,
+                          lock_timeout: float = 900.0) -> dict:
+    """Bound incomplete-set storage (XV §6), independently of retry backoff.
+
+    Retry admission (``note_failure``/``is_due``) bounds how OFTEN a
+    failing capture may try again; it cannot bound how much a
+    persistently failing capture accumulates, because every attempt
+    publishes real generation bodies. This maintenance pass is the
+    storage bound: it keeps the newest
+    :data:`MAX_INCOMPLETE_SETS_RETAINED` PARTIAL/FAILED sets as
+    recovery anchors and retires older incomplete sets through the
+    SAME transactional retirement ordinary retention uses
+    (``_retire_units``: revalidation, durable intent, quarantine,
+    rollback on failure; borrowed blobs are NOT deleted here, and
+    shared inventories survive because a reused inventory file is a
+    component of several sets -- ``_retire_units`` only moves a
+    component when the retiring unit owns its path, and the plan
+    below only ever includes sets whose components are exclusively
+    theirs).
+
+    Safety discipline, deliberately stricter than ordinary prune:
+
+    * VERIFIED sets are never candidates and never counted.
+    * A protected set (manifest flag OR ``.protected`` marker on the
+      set manifest or any component generation) is never a candidate
+      and does not consume an anchor slot.
+    * A generation shared with any surviving set (VERIFIED or kept
+      incomplete anchor) disqualifies the candidate -- partially
+      recoverable content shared with a kept set is not disposable.
+    * An unreadable root or manifest fails closed (``UNSCANNABLE``,
+      nothing retired) -- the XV §2 evidence rule.
+    * Unreadable set manifests stop the pass: without the
+      authoritative graph, ownership of components cannot be proven.
+
+    Returns ``{"retired": [...], "kept_incomplete": [...],
+    "refusals": [...], "maintenance_state": ...}``. ``retired`` are
+    set ids actually removed (empty under ``dry_run``).
+    """
+    _admit(root, "incomplete-set maintenance root")
+    result: dict = {"retired": [], "kept_incomplete": [], "refusals": [],
+                    "maintenance_state": "COMPLETED"}
+    try:
+        with package_lock(root, timeout=lock_timeout):
+            try:
+                set_paths = _set_paths(root, strict=True)
+                _manifest_seq_high_water(root)
+            except ChronologyUnavailable as exc:
+                result["maintenance_state"] = "UNSCANNABLE"
+                result["refusals"].append(str(exc))
+                return result
+
+            sets: list[dict] = []
+            for path in set_paths:
+                manifest, why = _read_set(path)
+                if manifest is None:
+                    result["refusals"].append(
+                        f"incomplete-set maintenance refused: {why}")
+                    result["maintenance_state"] = "UNSCANNABLE"
+                    return result
+                sets.append({
+                    "id": manifest["set_id"], "path": path,
+                    "manifest": manifest,
+                    "publish_seq": _valid_seq(manifest.get("publish_seq")),
+                    "state": manifest.get("state") or PUBLISHED,
+                    "protected": bool(manifest.get("protected")),
+                    "generations": [g["generation"] for g
+                                     in manifest["generations"]],
+                    "attachments": manifest.get("attachments"),
+                })
+
+            def _set_protected(s: dict) -> bool:
+                if s["protected"] or \
+                        os.path.exists(s["path"] + PROTECTED_SUFFIX):
+                    return True
+                return any(
+                    os.path.exists(os.path.join(root, g + PROTECTED_SUFFIX))
+                    for g in s["generations"])
+
+            incomplete = [s for s in sets
+                          if s["state"] in (PARTIAL, FAILED)]
+            # Newest first by publication sequence (ts fallback).
+            incomplete.sort(key=lambda s: (s["publish_seq"] or 0), reverse=True)
+            candidates = [s for s in incomplete if not _set_protected(s)]
+            anchors = candidates[:MAX_INCOMPLETE_SETS_RETAINED]
+            result["kept_incomplete"] = [s["id"] for s in anchors]
+
+            anchored_gens = {g for s in sets
+                             if s["state"] == VERIFIED
+                             or s in anchors
+                             or _set_protected(s)
+                             for g in s["generations"]}
+            plan: list[dict] = []
+            for s in candidates[MAX_INCOMPLETE_SETS_RETAINED:]:
+                if anchored_gens & set(s["generations"]):
+                    result["refusals"].append(
+                        f"set {s['id']}: components still referenced by a "
+                        "kept set; kept")
+                    continue
+                admitted: dict[str, str] = {}
+                ok = True
+                for gen in s["manifest"].get("generations") or []:
+                    name = gen.get("generation")
+                    digest = str(gen.get("sha256") or "")
+                    if not name or not SHA256_RE.match(digest):
+                        ok = False
+                        break
+                    path = os.path.join(root, name)
+                    if not os.path.isfile(path):
+                        continue  # already gone: nothing to prove
+                    if _generation_identity(path) is None:
+                        ok = False
+                        break
+                    admitted[name] = digest
+                if not ok:
+                    result["refusals"].append(
+                        f"set {s['id']}: component ownership unproven; kept")
+                    continue
+                unit = {"id": "set:" + s["id"], "kind": "set", "set": s}
+                if admitted:
+                    unit["admitted_hashes"] = admitted
+                plan.append(unit)
+
+            if plan and not dry_run:
+                outcome = _retire_units(root, plan)
+                result["refusals"].extend(outcome["refusals"])
+                if outcome["committed"]:
+                    result["retired"] = [
+                        uid[4:] if uid.startswith("set:") else uid
+                        for uid in outcome["retired_units"]]
+                    bytes_freed = 0
+                    for unit in plan:
+                        if unit["id"] in outcome["retired_units"]:
+                            for rel in _unit_components(root, unit):
+                                try:
+                                    bytes_freed += os.path.getsize(
+                                        os.path.join(root, rel)) \
+                                        if os.path.exists(
+                                            os.path.join(root, rel)) else 0
+                                except OSError:
+                                    pass
+                    result["bytes_freed_estimate"] = bytes_freed
+            elif plan:
+                result["retired"] = [
+                    u["id"][4:] if u["id"].startswith("set:") else u["id"]
+                    for u in plan]
+                result["maintenance_state"] = "DRY_RUN"
+
+            # XV §6 inventoryDocument bound: equivalent failed captures
+            # mint one inventory file per attempt under a fresh set id.
+            # The bodies are already content-addressed (stored once);
+            # the DOCUMENTS are the unbounded part. Group inventories
+            # by canonical members digest + count: keep one whose
+            # owning set still lives (VERIFIED owners always win and
+            # are never touched); drop twins whose owner set is gone
+            # or is PARTIAL/FAILED. A dropped twin's members remain
+            # reachable through the kept identical document, so no
+            # recoverable content is lost -- the kept anchor set
+            # names the same members_digest.
+            if not dry_run:
+                live_inv_names = {
+                    os.path.basename(str((s.get("attachments") or {})
+                                         .get("inventory") or ""))
+                    for s in sets if s["id"] not in result["retired"]}
+                groups: dict[tuple, list[str]] = {}
+                for inv_path in _list_inventories(root):
+                    doc = _read_json(inv_path)
+                    if doc.get("kind") != KIND_INVENTORY:
+                        continue
+                    key = (str(doc.get("members_digest") or ""),
+                           doc.get("file_count"))
+                    groups.setdefault(key, []).append(inv_path)
+                # Owner state per inventory name. VERIFIED owners are
+                # untouchable (their set's own-inventory binding is a
+                # recovery contract); PARTIAL/FAILED owners are never
+                # restorable units, and an identical twin kept alive
+                # by any surviving set preserves the member list.
+                owner_state: dict[str, str] = {}
+                for inv_path in _list_inventories(root):
+                    for s in sets:
+                        if os.path.basename(inv_path) == os.path.basename(
+                                str((s.get("attachments") or {})
+                                    .get("inventory") or "")):
+                            owner_state[os.path.basename(inv_path)] = \
+                                s["state"]
+                            break
+                dropped = 0
+                for paths in groups.values():
+                    if len(paths) <= 1:
+                        continue
+                    keep = next(
+                        (p for p in paths
+                         if os.path.basename(p) in live_inv_names), None)
+                    if keep is None:
+                        continue
+                    for p in paths:
+                        if p == keep:
+                            continue
+                        name = os.path.basename(p)
+                        # Never drop a document a VERIFIED set names,
+                        # and never drop the last live twin's owner
+                        # reference: PARTIAL/FAILED twins only.
+                        if owner_state.get(name) == VERIFIED:
+                            continue
+                        if name in live_inv_names and \
+                                owner_state.get(name) not in (PARTIAL, FAILED):
+                            continue
+                        try:
+                            _admit(p, "duplicate attachment inventory")
+                            os.remove(p)
+                            dropped += 1
+                        except OSError:
+                            pass
+                result["duplicate_inventories_dropped"] = dropped
+            return result
+    except RestoreBusy as e:
+        result["maintenance_state"] = "BUSY"
+        result["refusals"].append(str(e))
+        return result
+
+
 def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
                   dry_run: bool = False) -> dict:
     now = time.time() if now is None else now
@@ -5573,8 +5989,20 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
     def _fresh_evidence() -> dict:
         return evidence
 
+    # XV §2: destructive retention needs positively-established
+    # evidence. An unreadable root (or unreadable manifest content,
+    # which also makes chronology unrankable) stops the pass before
+    # anything is selected for deletion; BUSY-shaped refusal, nothing
+    # retired, and a later retry after recovery proceeds normally.
+    try:
+        set_paths = _set_paths(root, strict=True)
+        _manifest_seq_high_water(root)
+    except ChronologyUnavailable as exc:
+        return {"kept": [], "pruned": [],
+                "maintenance_state": "UNSCANNABLE",
+                "refusals": [str(exc)]}
     gens = list_generations(root)
-    if not gens and not _set_paths(root) and not _list_inventories(root):
+    if not gens and not set_paths and not _list_inventories(root):
         return {"kept": [], "pruned": [], "refusals": []}
 
     owned = [g for g in gens if g["owned"]]
@@ -5584,7 +6012,7 @@ def _prune_locked(root: str, cfg: BackupConfig, now: float | None = None,
         refusals.append(f"{g['id']} has no valid ownership evidence; kept")
 
     sets, set_problems = [], []
-    for path in _set_paths(root):
+    for path in set_paths:
         manifest, why = _read_set(path)
         if manifest is None:
             set_problems.append(why)
@@ -6488,6 +6916,11 @@ def _maintenance_diagnostics(root: str, gens: list[dict],
 _SCHEDULE_LOCK = threading.Lock()
 _SCHEDULED_INFLIGHT = False
 
+#: XV §7: beyond this distance past `now`, a ``next_retry_utc`` stamp
+#: cannot be a legitimate backoff (the cap is 3600 s by construction);
+#: ``is_due`` ignores it instead of suppressing retries indefinitely.
+_RETRY_HORIZON_SECONDS = 7 * 86400.0
+
 #: Test harnesses set this to drive the scheduler explicitly instead of having
 #: background threads publish while hundreds of unrelated tests run. It is NOT
 #: a production switch: nothing in the application sets it.
@@ -6513,7 +6946,15 @@ def is_due(cfg: BackupConfig, now: float | None = None) -> bool:
     if not cfg.enabled:
         return False
     now = time.time() if now is None else now
-    if float(getattr(cfg, "next_retry_utc", 0.0) or 0.0) > now:
+    next_retry = float(getattr(cfg, "next_retry_utc", 0.0) or 0.0)
+    # XV §7 clock discipline: a next_retry absurdly far in the future
+    # (corrupt status, or a clock that jumped forward and came back)
+    # must not suppress retries until the year 2286. Backoff is capped
+    # at 3600 s by construction (note_failure), so any stamp more than
+    # a generous horizon beyond `now` is not a backoff -- it is damage.
+    # The ordinary success interval still gates, so this cannot turn
+    # into a retry storm: it only restores the normal cadence.
+    if now < next_retry <= now + _RETRY_HORIZON_SECONDS:
         return False
     interval = max(60, int(cfg.interval_seconds))
     return (now - float(cfg.last_success_utc or 0.0)) >= interval
@@ -6565,11 +7006,34 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
         # captured a tighter policy before the operator loosened it must not
         # delete history under the obsolete destructive snapshot.
         fresh = load_config()
-        retention = prune(root_for(cfg), fresh)
-        backup_config.update_status(
-            last_retention_refusals=len(retention.get("refusals") or ()),
-            last_retention_utc=time.time())
-        backup_config.note_success(set_id=info["set_id"])
+        maintenance_error = ""
+        try:
+            retention = prune(root_for(cfg), fresh)
+            backup_config.update_status(
+                last_retention_refusals=len(retention.get("refusals") or ()),
+                last_retention_utc=time.time())
+        except Exception as exc:                            # noqa: BLE001
+            # XV §7: publication success and maintenance failure are
+            # SEPARATE facts. A VERIFIED recovery point now exists;
+            # a retention pass that explodes must not be misreported
+            # as "no backup was created" (the old shape funnelled
+            # this into the FAILED branch below). The set is real,
+            # note_success stands, and the maintenance error rides
+            # along on the result for the Center to show.
+            maintenance_error = f"{type(exc).__name__}: {exc}"
+        try:
+            backup_config.note_success(set_id=info["set_id"])
+        except Exception as exc:                            # noqa: BLE001
+            if not maintenance_error:
+                maintenance_error = f"status write failed: {exc}"
+        if maintenance_error:
+            info["maintenance_error"] = maintenance_error
+            try:
+                backup_config.update_status(
+                    last_error=maintenance_error,
+                    last_status=info["state"])
+            except Exception:                               # noqa: BLE001
+                pass
         return info
     except Exception as e:                                # noqa: BLE001
         from fastprompter.utils import backup_config
@@ -6599,7 +7063,12 @@ def maybe_publish_scheduled(db_path: str) -> None:
     def worker():
         global _SCHEDULED_INFLIGHT
         try:
-            publish_scheduled(db_path, cfg)
+            # XV §7: re-read policy at execution time. The snapshot
+            # captured before thread startup may predate an operator
+            # change (disabled backups, looser interval); the worker
+            # must honour the CURRENT policy, and publish_scheduled
+            # re-checks is_due against it.
+            publish_scheduled(db_path, load_config())
         finally:
             with _SCHEDULE_LOCK:
                 _SCHEDULED_INFLIGHT = False
