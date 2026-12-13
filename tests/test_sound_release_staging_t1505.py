@@ -366,5 +366,15 @@ def test_vault_tree_does_not_break_the_allowlist_gate(tmp_path):
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.is_file():
                 target.write_bytes(b"RIFF")
-    assert "vault" not in " ".join(shipped_wavs(root))
+    shipped = shipped_wavs(root, read_manifest(root))
+    manifested_vault = ROOT / MANIFEST_REL
+    manifest_text = manifested_vault.read_text(encoding="utf-8")
+    if "_vault/" in manifest_text:
+        # Integration shape: manifest names the vault packs; they ARE
+        # shipped-eligible and must be present for the gate to pass.
+        assert any(s.startswith("_vault/") for s in shipped), shipped[:3]
+    else:
+        # Main shape: vault is the private addon library; unmanifested
+        # vault files must not count as shipped.
+        assert "vault" not in " ".join(shipped_wavs(root, set())), shipped[:3]
     assert verify_sound_allowlist(root) == 0
