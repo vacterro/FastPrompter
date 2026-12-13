@@ -677,19 +677,28 @@ def _read_seq_high_water_file(root: str) -> int | None:
     return _valid_seq(data.get("high_water"))
 
 
-def _manifest_seq_high_water(root: str) -> int:
-    """Highest sequence handed out, best evidence first (0 = none known).
-
-    Order: durable high-water mirror, then the manifest scan. The mirror
-    is one small file written atomically with the counter, so the healthy
-    path never scans manifests; the scan is the bounded reconciliation
-    that runs only after counter damage or rollback (XIII P0).
-    """
+def _seq_files_coherent(root: str) -> tuple[int | None, int | None, str]:
+    """``(counter_high, mirror_high, counter_state)`` in two tiny reads."""
+    recorded, state = _read_seq_counter(root)
     mirrored = _read_seq_high_water_file(root)
-    if mirrored is not None:
-        return mirrored
+    return recorded, mirrored, state
+
+
+def _manifest_seq_high_water(root: str) -> int:
+    """Highest sequence handed out (0 = none known). HUNT X1000 hardening.
+
+    The manifest scan is ONE directory listing plus JSON reads of
+    manifest files only -- cheap next to the ~second a generation
+    publish already spends copying and hashing its body. Correctness
+    therefore outranks the O(1) fast path: every allocation reconciles
+    against the surviving manifests, taking the MAXIMUM of scan,
+    counter, and mirror. A snapshot restore of both small files still
+    loses to newer manifests; a forged low mirror loses to the scan.
+    Chronology only ever reconciles upward.
+    """
+    recorded, mirrored, _state = _seq_files_coherent(root)
     _owners, high = _seq_owners_high_water(root)
-    return high or 0
+    return max(high or 0, recorded or 0, mirrored or 0)
 
 
 def _write_seq_files(root: str, value: int) -> None:
@@ -704,9 +713,13 @@ def _chronology_conflicts(root: str) -> dict:
     """Duplicate-sequence ownership conflicts, shared publications excluded.
 
     A sequence is conflicted when two DISTINCT generation publications (or
-    a generation and an unrelated set) carry it. Legitimate sharing -- one
-    set whose ``publish_seq`` equals its own component generation's, or
-    several sets naming one shared generation -- is one publication event.
+    a generation and an unrelated set) carry it, OR when the sets carrying
+    it are not exactly the sets that own the generation(s) carrying it.
+    Legitimate sharing is narrow (HUNT X1000): one set whose
+    ``publish_seq`` equals its own component generation's, where that
+    generation is carried by no other set. Sharing a generation does NOT
+    launder a duplicate: two sets naming one body but claiming one
+    sequence for two publications are both conflicted.
     """
     owners, _high = _seq_owners_high_water(root)
     sets_by_id: dict[str, dict] = {}
@@ -725,17 +738,23 @@ def _chronology_conflicts(root: str) -> dict:
         holders = owners[seq]
         gen_holders = {h for h in holders if GEN_RE.match(h)}
         set_holders = {h for h in holders if SET_RE.match(h) or h in sets_by_id}
-        # A set holder is the same publication as a generation holder when
-        # the set names that generation (its own component) or a generation
-        # it shares with the set's other holders.
-        explained = any(
-            gen_holders & {g.get("generation")
-                           for g in (sets_by_id.get(s) or {}).get("generations") or []}
-            for s in set_holders)
-        if len(gen_holders) > 1 or (gen_holders and set_holders
-                                    and not explained):
+        # Explained ONLY when every generation holder is owned exclusively
+        # by exactly the set holders: the classic publish_set shape (one
+        # set, its own components, one sequence). Any sharing across sets
+        # or any extra set holder breaks the explanation.
+        explained = bool(gen_holders) and bool(set_holders) and all(
+            gen_owner_sets.get(g) == set_holders for g in gen_holders)
+        if len(gen_holders) > 1 and not explained:
             conflicted_seqs.append(seq)
             conflicted |= gen_holders | set_holders
+        elif gen_holders and set_holders and not explained:
+            conflicted_seqs.append(seq)
+            conflicted |= gen_holders | set_holders
+        elif not gen_holders and len(set_holders) > 1:
+            # Two sets, one sequence, no generation carries it: still two
+            # publications claiming one slot.
+            conflicted_seqs.append(seq)
+            conflicted |= set_holders
     return {"conflicted_seqs": conflicted_seqs,
             "conflicted_owners": sorted(conflicted)}
 

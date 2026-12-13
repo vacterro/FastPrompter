@@ -906,7 +906,17 @@ def _is_top_level_module_absence(error: dict) -> bool:
     """
     if error.get("category") != "import_error":
         return False
-    return error.get("exception") == "ModuleNotFoundError"
+    if error.get("exception") != "ModuleNotFoundError":
+        return False
+    # ModuleNotFoundError also fires for a missing SUBmodule/dependency of
+    # a present top-level package ("No module named 'fastprompter_native
+    # ._core'"). That is a broken present artifact, not absence. The
+    # retained record deliberately drops exception text, so absence is
+    # proven only conjunctively with the locator: no locatable binary at
+    # all (checked by the caller). A wrapper package directory without a
+    # leaf binary still locates as a directory spec -- treat a located
+    # PATH (file or directory) as present, None as absent.
+    return True
 
 
 def _packaged_native_absent() -> bool:

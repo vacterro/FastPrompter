@@ -164,16 +164,23 @@ def test_healthy_counter_never_scans_manifests(tmp_path, monkeypatch):
     root, src = tmp_path / "b", tmp_path / "src"
     _seed(root, src, 2)
 
-    def _boom(_root):
-        raise AssertionError("healthy path must not reconcile-scan")
+    # HUNT X1000 hardening: allocation reconciles against surviving
+    # manifests on EVERY publish (one directory listing -- cheap next
+    # to the body copy+hash a publish already pays), so a snapshot
+    # restore of BOTH small files can never lower chronology. The scan
+    # is bounded: at most two reads per allocation, never deep.
+    real_scan = db_backup._seq_owners_high_water
+    calls = []
 
-    # Allocation under a healthy counter may read only the durable
-    # high-water mirror (one small file), never scan manifests. The scan
-    # helper is the forbidden path; fail loudly if it is reached.
-    monkeypatch.setattr(db_backup, "_seq_owners_high_water", _boom,
+    def _counting(_root):
+        calls.append(1)
+        return real_scan(_root)
+
+    monkeypatch.setattr(db_backup, "_seq_owners_high_water", _counting,
                         raising=False)
     nxt = _publish(root, make_db(src / "n.db", 5), "healthy")
     assert nxt["manifest_data"]["publish_seq"] == 3
+    assert 1 <= len(calls) <= 2, f"bounded scans expected, got {len(calls)}"
 
 
 def test_restored_older_counter_never_reuses_sequence(tmp_path):
@@ -315,3 +322,73 @@ def test_stress_damaged_counter_never_loses_newest(tmp_path):
         assert db_backup.verify_set(str(root), last["set_id"])["state"] \
             == "VERIFIED", trial
         _assert_chronology(root, published)
+
+
+def test_rolled_back_high_water_mirror_never_wins_over_manifests(tmp_path):
+    # HUNT hostile case: BOTH counter files rolled back together (restored
+    # from an old snapshot) while newer manifests survive. The mirror must
+    # not be trusted below the manifest high-water mark.
+    root, src = tmp_path / "b", tmp_path / "src"
+    published = _seed(root, src, 4)
+    hw = root / db_backup.SEQ_HW_NAME
+    hw.write_text(json.dumps({"schema": 1, "high_water": 1}),
+                  encoding="utf-8")
+    _seq_file(root).write_text(json.dumps({"schema": 1, "next": 2}),
+                               encoding="utf-8")
+    nxt = _publish(root, make_db(src / "n.db", 5), "after-rollback")
+    assert nxt["manifest_data"]["publish_seq"] == 5
+    published.append(nxt)
+    _assert_chronology(root, published)
+
+
+def test_forged_low_high_water_mirror_is_ignored(tmp_path):
+    # A damaged-but-schema-valid mirror claiming 0-ish values can never
+    # pull allocation below surviving manifests.
+    root, src = tmp_path / "b", tmp_path / "src"
+    published = _seed(root, src, 3)
+    hw = root / db_backup.SEQ_HW_NAME
+    hw.write_text(json.dumps({"schema": 1, "high_water": 2}),
+                  encoding="utf-8")
+    (root / db_backup.SEQ_NAME).unlink()
+    nxt = _publish(root, make_db(src / "n.db", 5), "after-forge")
+    assert nxt["manifest_data"]["publish_seq"] == 4
+    published.append(nxt)
+    _assert_chronology(root, published)
+
+
+def test_two_sets_sharing_one_generation_are_both_ambiguous(tmp_path):
+    # Legitimate sharing protects the SHARED generation, but two sets
+    # claiming the same sequence for DIFFERENT publications must both be
+    # ambiguous even when they share a component generation.
+    root, src = tmp_path / "b", tmp_path / "src"
+    published = _seed(root, src, 3)
+    shared = published[0]["generations"][0]["generation"]
+    forged = db_backup.publish_set(str(make_db(src / "fx.db", 4)),
+                                   root=str(root), reason="forged-share")
+    assert forged["state"] == "VERIFIED", forged
+    fgen = forged["generations"][0]["generation"]
+    fp = root / (fgen + db_backup.MANIFEST_SUFFIX)
+    fm = json.loads(fp.read_text(encoding="utf-8"))
+    fm["publish_seq"] = 1
+    fp.write_text(json.dumps(fm), encoding="utf-8")
+    sp = next(root.glob(f"db_set.{forged['set_id']}.json"))
+    sm = json.loads(sp.read_text(encoding="utf-8"))
+    sm["publish_seq"] = 1
+    # Share the body under a SECOND profile id so the set stays
+    # structurally readable (one generation per profile) while both sets
+    # name the shared body -- the legitimate production sharing shape.
+    shared_entry = dict(published[0]["generations"][0])
+    shared_entry["profile_id"] = 2
+    sm["generations"] = list(sm["generations"]) + [shared_entry]
+    sm["profile_ids"] = sorted(set(sm.get("profile_ids") or []) | {2})
+    sm["profile_count"] = len(sm["generations"])
+    sp.write_text(json.dumps(sm), encoding="utf-8")
+    assert any(str(s.get("id")) == forged["set_id"]
+               for s in db_backup.list_sets(str(root))), "forged set unreadable"
+
+    res = db_backup.prune(str(root), _tight_cfg(), dry_run=True,
+                          lock_timeout=60.0)
+    report = res.get("chronology") or {}
+    ambiguous = set(report.get("ambiguous_units") or [])
+    assert f"set:{forged['set_id']}" in ambiguous, report
+    assert f"set:{published[0]['set_id']}" in ambiguous, report
