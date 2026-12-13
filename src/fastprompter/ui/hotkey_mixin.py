@@ -92,10 +92,14 @@ class HotkeyMixin:
         hwnd = ctypes.wintypes.HWND(int(self.winId()))
         failed = []
         retained = []
+        # NIGHT HUNT 10/10 (prosecution): same last-error blindness as
+        # the register path — an unregister refusal must name its code
+        # too (1409-class = never held / already released).
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
         for hk_id in list(self.registered_hotkeys):
-            if ctypes.windll.user32.UnregisterHotKey(hwnd, hk_id):
+            if user32.UnregisterHotKey(hwnd, hk_id):
                 continue  # OS confirmed release: drop from tracking
-            failed.append(hk_id)
+            failed.append((hk_id, ctypes.get_last_error()))
             retained.append(hk_id)  # OS still owns it: keep tracked
         if failed:
             from fastprompter.core.logging import logger
