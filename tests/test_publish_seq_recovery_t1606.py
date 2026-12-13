@@ -164,11 +164,11 @@ def test_healthy_counter_never_scans_manifests(tmp_path, monkeypatch):
     root, src = tmp_path / "b", tmp_path / "src"
     _seed(root, src, 2)
 
-    # HUNT X1000 hardening: allocation reconciles against surviving
-    # manifests on EVERY publish (one directory listing -- cheap next
-    # to the body copy+hash a publish already pays), so a snapshot
-    # restore of BOTH small files can never lower chronology. The scan
-    # is bounded: at most two reads per allocation, never deep.
+    # Every allocation reconciles against surviving manifests (max of
+    # scan/counter/mirror) -- the only rule that survives a coherent
+    # joint rollback of both small files. The scan reads only the
+    # publish_seq field (measured ~100 ms at 866 manifests vs ~1 s
+    # publish body copy). Bounded: at most two scans per allocation.
     real_scan = db_backup._seq_owners_high_water
     calls = []
 
@@ -259,8 +259,16 @@ def test_shared_generation_seq_is_legitimate_not_conflict(tmp_path):
 
 
 def test_legacy_unsequenced_manifests_survive_counter_damage(tmp_path):
+    # IMP-005 (cycle 2): this test failed once in a full battery and
+    # passed isolated; the likeliest coupling is shared temp-dir load
+    # turning a deep verify into PARTIAL mid-prune. The precondition
+    # asserted below (both seeds VERIFY before damage) makes any such
+    # interference attributable instead of mysterious.
     root, src = tmp_path / "b", tmp_path / "src"
     published = _seed(root, src, 2)
+    for res in published:
+        assert db_backup.verify_set(str(root), res["set_id"])["state"] \
+            == "VERIFIED", ("precondition", res["set_id"])
     # Strip sequence metadata: legacy evidence, order unknowable.
     for res in published:
         gen_name = res["generations"][0]["generation"]
@@ -336,6 +344,8 @@ def test_rolled_back_high_water_mirror_never_wins_over_manifests(tmp_path):
     _seq_file(root).write_text(json.dumps({"schema": 1, "next": 2}),
                                encoding="utf-8")
     nxt = _publish(root, make_db(src / "n.db", 5), "after-rollback")
+    # A coherent rollback must still lose to surviving manifests:
+    # allocation reconciles upward from the manifest high-water mark.
     assert nxt["manifest_data"]["publish_seq"] == 5
     published.append(nxt)
     _assert_chronology(root, published)

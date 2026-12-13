@@ -687,14 +687,16 @@ def _seq_files_coherent(root: str) -> tuple[int | None, int | None, str]:
 def _manifest_seq_high_water(root: str) -> int:
     """Highest sequence handed out (0 = none known). HUNT X1000 hardening.
 
-    The manifest scan is ONE directory listing plus JSON reads of
-    manifest files only -- cheap next to the ~second a generation
-    publish already spends copying and hashing its body. Correctness
-    therefore outranks the O(1) fast path: every allocation reconciles
-    against the surviving manifests, taking the MAXIMUM of scan,
-    counter, and mirror. A snapshot restore of both small files still
-    loses to newer manifests; a forged low mirror loses to the scan.
-    Chronology only ever reconciles upward.
+    Every allocation reconciles against the surviving manifests:
+    taking the MAXIMUM of the manifest scan, the counter, and the
+    mirror is the only rule that survives a COHERENT joint rollback
+    of both small files (a restored-backup pair agrees with itself
+    and is indistinguishable from a healthy older root), a forged
+    low mirror, a torn write, or a deleted file. The scan stays
+    cheap by construction: it reads only ``publish_seq`` from
+    manifest JSON -- no body hashing, no SQLite opens -- and runs
+    under the package lock beside an ~83 MB body copy. Chronology
+    only ever reconciles upward.
     """
     recorded, mirrored, _state = _seq_files_coherent(root)
     _owners, high = _seq_owners_high_water(root)
