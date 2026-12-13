@@ -383,7 +383,12 @@ def note_failure(data_dir: str | None = None, status: str = "",
         except (TypeError, ValueError):
             failures = 0
         failures += 1
-        backoff = min(interval * (1 << (failures - 1)), 3600)
+        # XVI §5: the RESULT is capped at 3600, but the intermediate
+        # must be bounded too -- a corrupt persisted counter like 10**9
+        # would otherwise compute an astronomically wide shift before
+        # min() ever saw it. Any exponent past the cap is equivalent.
+        exponent = min(failures - 1, 12)
+        backoff = min(interval * (1 << exponent), 3600)
         payload.update({
             "last_attempt_utc": moment,
             "last_status": status,

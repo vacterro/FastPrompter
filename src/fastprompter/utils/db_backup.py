@@ -817,29 +817,28 @@ def _manifest_seq_high_water(root: str) -> int:
     under the package lock beside an ~83 MB body copy. Chronology
     only ever reconciles upward.
 
-    XV §2 fail-closed rule: an ``unreadable`` scan (enumeration or a
-    manifest read failed on an existing root) raises
+    XV §2 fail-closed rule, XVI §3 correction: an ``unreadable`` scan
+    (enumeration or a manifest read failed on an existing root) raises
     :class:`ChronologyUnavailable` instead of returning a number
-    derived from incomplete evidence. The one exception is a root
-    whose counter files are present AND coherent: both small files
-    survive, agree with each other, and sit above every sequence the
-    partial scan managed to read -- there the counter pair is itself
-    complete chronology evidence and publication may proceed. A
-    ``new_root`` (nothing on disk) returns 0 and allocates from the
-    floor, as before.
+    derived from incomplete evidence. The XV exception -- "proceed
+    when both counter files are present, coherent, and above every
+    partially-read sequence" -- is REMOVED: agreement between two
+    mutable files proves nothing about freshness. Both files can be
+    restored together to an older coherent state (next=2,
+    high_water=1 while sequence 2 is already issued on disk), and
+    allocating from that pair reissues a live sequence. There is no
+    exception: unreadable evidence fails closed, and allocation
+    recovers on its own once enumeration works again. A ``new_root``
+    (nothing on disk) returns 0 and allocates from the floor, as before.
     """
     recorded, mirrored, _state = _seq_files_coherent(root)
     _owners, high, scan_state = _chronology_scan(root)
     if scan_state == "unreadable":
-        coherent = (recorded is not None and mirrored is not None
-                    and recorded == mirrored
-                    and recorded >= (high or 0))
-        if not coherent:
-            raise ChronologyUnavailable(
-                f"backup root {root!r} could not be enumerated or a "
-                "manifest could not be read; publication chronology "
-                "cannot be established and no sequence will be issued "
-                "from incomplete evidence")
+        raise ChronologyUnavailable(
+            f"backup root {root!r} could not be enumerated or a "
+            "manifest could not be read; publication chronology "
+            "cannot be established and no sequence will be issued "
+            "from incomplete evidence")
     return max(high or 0, recorded or 0, mirrored or 0)
 
 
@@ -5788,7 +5787,21 @@ def prune_incomplete_sets(root: str, cfg: BackupConfig | None = None,
 
     Returns ``{"retired": [...], "kept_incomplete": [...],
     "refusals": [...], "maintenance_state": ...}``. ``retired`` are
-    set ids actually removed (empty under ``dry_run``).
+    set ids actually removed (empty under ``dry_run``);
+    ``would_retire`` lists what a dry run WOULD remove (XVI §7: a plan
+    is never reported as an accomplished retirement).
+
+    XVI §2 (P0 correction of the XV §6 twin dedup): an inventory
+    DOCUMENT named by any surviving set is untouchable. Each set binds
+    its OWN inventory filename and, when bound, its exact bytes
+    (``inventory_binding`` sha256) -- equal recorded members digests
+    do not make separately named documents interchangeable, so the
+    old "drop PARTIAL/FAILED twins" pass corrupted surviving sets
+    (PARTIAL -> CORRUPT), including protected ones. Dedup now removes
+    only documents positively unreferenced by every surviving set
+    (after retirement, a retired set's own inventory is already gone
+    transactionally via ``_retire_units``); documents whose content
+    cannot be proven identical to a kept twin are kept too.
     """
     _admit(root, "incomplete-set maintenance root")
     result: dict = {"retired": [], "kept_incomplete": [], "refusals": [],
@@ -5874,6 +5887,22 @@ def prune_incomplete_sets(root: str, cfg: BackupConfig | None = None,
                     unit["admitted_hashes"] = admitted
                 plan.append(unit)
 
+            # XVI §7: measure the ADMITTED before-state now. After a
+            # committed retirement the component paths no longer exist,
+            # so measuring them afterwards reports a dishonest zero.
+            planned_bytes: dict[str, int] = {}
+            for unit in plan:
+                total = 0
+                try:
+                    for rel in _unit_components(root, unit):
+                        try:
+                            total += os.path.getsize(os.path.join(root, rel))
+                        except OSError:
+                            pass
+                except RuntimeError:
+                    total = 0
+                planned_bytes[unit["id"]] = total
+
             if plan and not dry_run:
                 outcome = _retire_units(root, plan)
                 result["refusals"].extend(outcome["refusals"])
@@ -5881,89 +5910,75 @@ def prune_incomplete_sets(root: str, cfg: BackupConfig | None = None,
                     result["retired"] = [
                         uid[4:] if uid.startswith("set:") else uid
                         for uid in outcome["retired_units"]]
-                    bytes_freed = 0
-                    for unit in plan:
-                        if unit["id"] in outcome["retired_units"]:
-                            for rel in _unit_components(root, unit):
-                                try:
-                                    bytes_freed += os.path.getsize(
-                                        os.path.join(root, rel)) \
-                                        if os.path.exists(
-                                            os.path.join(root, rel)) else 0
-                                except OSError:
-                                    pass
-                    result["bytes_freed_estimate"] = bytes_freed
+                    result["bytes_freed_estimate"] = sum(
+                        planned_bytes.get(uid, 0)
+                        for uid in outcome["retired_units"])
+                else:
+                    # Failed retirement must not report success (XVI §7).
+                    result["maintenance_state"] = "FAILED"
             elif plan:
-                result["retired"] = [
+                result["would_retire"] = [
                     u["id"][4:] if u["id"].startswith("set:") else u["id"]
                     for u in plan]
+                result["bytes_planned"] = sum(planned_bytes.values())
                 result["maintenance_state"] = "DRY_RUN"
 
-            # XV §6 inventoryDocument bound: equivalent failed captures
-            # mint one inventory file per attempt under a fresh set id.
-            # The bodies are already content-addressed (stored once);
-            # the DOCUMENTS are the unbounded part. Group inventories
-            # by canonical members digest + count: keep one whose
-            # owning set still lives (VERIFIED owners always win and
-            # are never touched); drop twins whose owner set is gone
-            # or is PARTIAL/FAILED. A dropped twin's members remain
-            # reachable through the kept identical document, so no
-            # recoverable content is lost -- the kept anchor set
-            # names the same members_digest.
+            # XVI §2/§7 inventoryDocument bound (replaces the unsafe XV
+            # §6 twin pass): a document named by ANY surviving set is
+            # untouchable -- protection and owner state are irrelevant,
+            # because a surviving set's own-reference contract points at
+            # its own filename. A retired set's inventory is already
+            # removed transactionally by _retire_units. What remains
+            # droppable: documents NO surviving set references AND whose
+            # actual content (schema/kind/files/members_digest, bytes
+            # re-read) is identical to a kept referenced twin. Claimed
+            # digests alone never prove equivalence. Removal rides the
+            # package lock held by this pass; a crash mid-pass leaves
+            # only unreferenced docs, which a later pass re-evaluates.
             if not dry_run:
-                live_inv_names = {
-                    os.path.basename(str((s.get("attachments") or {})
-                                         .get("inventory") or ""))
-                    for s in sets if s["id"] not in result["retired"]}
-                groups: dict[tuple, list[str]] = {}
-                for inv_path in _list_inventories(root):
-                    doc = _read_json(inv_path)
-                    if doc.get("kind") != KIND_INVENTORY:
+                retired_ids = set(result["retired"])
+                referenced: dict[str, dict] = {}
+                for s in sets:
+                    if s["id"] in retired_ids:
                         continue
-                    key = (str(doc.get("members_digest") or ""),
-                           doc.get("file_count"))
-                    groups.setdefault(key, []).append(inv_path)
-                # Owner state per inventory name. VERIFIED owners are
-                # untouchable (their set's own-inventory binding is a
-                # recovery contract); PARTIAL/FAILED owners are never
-                # restorable units, and an identical twin kept alive
-                # by any surviving set preserves the member list.
-                owner_state: dict[str, str] = {}
-                for inv_path in _list_inventories(root):
-                    for s in sets:
-                        if os.path.basename(inv_path) == os.path.basename(
-                                str((s.get("attachments") or {})
-                                    .get("inventory") or "")):
-                            owner_state[os.path.basename(inv_path)] = \
-                                s["state"]
-                            break
+                    name = os.path.basename(
+                        str((s.get("attachments") or {}).get("inventory") or ""))
+                    binding = (s.get("manifest") or {}).get("inventory_binding")
+                    bound_name = ""
+                    if isinstance(binding, dict):
+                        bound_name = os.path.basename(
+                            str(binding.get("inventory") or ""))
+                    for ref in (name, bound_name):
+                        if ref:
+                            referenced.setdefault(ref, s)
+                kept_content: dict[tuple, bytes] = {}
+                for name in referenced:
+                    path = os.path.join(root, ATTACH_DIR, name)
+                    try:
+                        with open(path, "rb") as fh:
+                            kept_content[name] = fh.read()
+                    except OSError:
+                        result["refusals"].append(
+                            f"referenced inventory {name} unreadable; "
+                            "left untouched")
                 dropped = 0
-                for paths in groups.values():
-                    if len(paths) <= 1:
+                for inv_path in _list_inventories(root):
+                    name = os.path.basename(inv_path)
+                    if name in referenced:
+                        continue  # XVI §2: never delete a referenced doc
+                    try:
+                        with open(inv_path, "rb") as fh:
+                            raw = fh.read()
+                    except OSError:
                         continue
-                    keep = next(
-                        (p for p in paths
-                         if os.path.basename(p) in live_inv_names), None)
-                    if keep is None:
-                        continue
-                    for p in paths:
-                        if p == keep:
-                            continue
-                        name = os.path.basename(p)
-                        # Never drop a document a VERIFIED set names,
-                        # and never drop the last live twin's owner
-                        # reference: PARTIAL/FAILED twins only.
-                        if owner_state.get(name) == VERIFIED:
-                            continue
-                        if name in live_inv_names and \
-                                owner_state.get(name) not in (PARTIAL, FAILED):
-                            continue
-                        try:
-                            _admit(p, "duplicate attachment inventory")
-                            os.remove(p)
-                            dropped += 1
-                        except OSError:
-                            pass
+                    if raw not in kept_content.values():
+                        continue  # not proven identical to a kept twin
+                    try:
+                        _admit(inv_path, "unreferenced attachment inventory")
+                        os.remove(inv_path)
+                        dropped += 1
+                    except OSError:
+                        pass
                 result["duplicate_inventories_dropped"] = dropped
             return result
     except RestoreBusy as e:
@@ -6920,6 +6935,35 @@ _SCHEDULED_INFLIGHT = False
 #: ``is_due`` ignores it instead of suppressing retries indefinitely.
 _RETRY_HORIZON_SECONDS = 7 * 86400.0
 
+#: XVI §5: the same horizon discipline applies to EVERY persisted
+#: scheduling timestamp, not only ``next_retry_utc``. A corrupt future
+#: ``last_success_utc`` (year 2286) made ``now - last_success`` hugely
+#: negative, suppressing recovery until the corrupt clock caught up.
+#: Stamps more than a generous horizon beyond ``now`` are damage and
+#: are treated as absent for scheduling; stamps inside the horizon
+#: (ordinary clock corrections, e.g. a few minutes of skew) still gate
+#: normally. Scheduling validity never erases the recovery point
+#: itself -- ``last_success_utc`` is only READ here, never rewritten.
+_TIMESTAMP_HORIZON_SECONDS = 7 * 86400.0
+
+
+def _valid_schedule_stamp(value, now: float) -> float:
+    """A persisted scheduling timestamp, or 0.0 when it is corrupt.
+
+    Corrupt = non-numeric, negative, non-finite, or absurdly in the
+    future (beyond the horizon). Ordinary clock corrections inside
+    the horizon are returned unchanged.
+    """
+    try:
+        stamp = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if stamp != stamp or stamp in (float("inf"), float("-inf")) or stamp < 0:
+        return 0.0
+    if stamp > now + _TIMESTAMP_HORIZON_SECONDS:
+        return 0.0
+    return stamp
+
 #: Test harnesses set this to drive the scheduler explicitly instead of having
 #: background threads publish while hundreds of unrelated tests run. It is NOT
 #: a production switch: nothing in the application sets it.
@@ -6945,7 +6989,11 @@ def is_due(cfg: BackupConfig, now: float | None = None) -> bool:
     if not cfg.enabled:
         return False
     now = time.time() if now is None else now
-    next_retry = float(getattr(cfg, "next_retry_utc", 0.0) or 0.0)
+    # XVI §5: validate ALL persisted scheduling stamps. A corrupt
+    # next_retry beyond the horizon is already ignored below; a corrupt
+    # future last_success must likewise not suppress recovery forever.
+    next_retry = _valid_schedule_stamp(getattr(cfg, "next_retry_utc", 0.0), now)
+    last_success = _valid_schedule_stamp(cfg.last_success_utc, now)
     # XV §7 clock discipline: a next_retry absurdly far in the future
     # (corrupt status, or a clock that jumped forward and came back)
     # must not suppress retries until the year 2286. Backoff is capped
@@ -6956,7 +7004,7 @@ def is_due(cfg: BackupConfig, now: float | None = None) -> bool:
     if now < next_retry <= now + _RETRY_HORIZON_SECONDS:
         return False
     interval = max(60, int(cfg.interval_seconds))
-    return (now - float(cfg.last_success_utc or 0.0)) >= interval
+    return (now - last_success) >= interval
 
 
 def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,

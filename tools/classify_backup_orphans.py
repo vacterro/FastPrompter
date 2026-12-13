@@ -155,7 +155,22 @@ def _physical_inventory(root: str) -> dict:
         return result
     blob_root = os.path.join(root, db_backup.ATTACH_DIR,
                              db_backup.BLOBS_SUBDIR)
-    for base, dirs, files in os.walk(root):
+
+    def _on_walk_error(exc: OSError) -> None:
+        # XVI §6: os.walk WITHOUT onerror silently drops a directory it
+        # cannot list -- nested permission failures vanished from the
+        # report and the scan still claimed "scanned". Record every
+        # enumeration failure; inaccessible content is unknown, never
+        # absent, and the final state below becomes "partial".
+        failed = getattr(exc, "filename", None) or root
+        try:
+            where = os.path.relpath(str(failed), root)
+        except ValueError:
+            where = str(failed)
+        result["scan_failures"].append(
+            f"enumeration failed ({type(exc).__name__}): {where}")
+
+    for base, dirs, files in os.walk(root, onerror=_on_walk_error):
         kept = []
         for directory in dirs:
             full = os.path.join(base, directory)
@@ -196,6 +211,11 @@ def _physical_inventory(root: str) -> dict:
                 result["index_bytes"] += size
             else:
                 result["foreign_bytes"] += size
+    # XVI §6: explicit complete/partial outcome. Stat/link failures
+    # recorded above also degrade a nominally complete walk -- the
+    # byte total then describes only what could be seen.
+    if result["scan_failures"]:
+        result["scan_state"] = "partial"
     return result
 
 

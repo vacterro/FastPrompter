@@ -392,20 +392,24 @@ def _incomplete_root(tmp_path, *, ident_bytes_len=10, sets=3):
 
 
 def test_repeated_partial_sets_share_one_inventory(tmp_path):
-    # XV §6: publish-time inventory lending is UNSAFE (a VERIFIED
-    # borrower would fail _read_set's own-inventory binding), so the
-    # dedup lives in maintenance: equivalent failed captures mint one
-    # inventory document per attempt (bodies already stored once),
-    # and prune_incomplete_sets drops the identical twins, keeping
-    # the one an anchor set names.
+    # XVI §2 supersedes the XV §6 premise of this test. The XV version
+    # asserted that maintenance drops identical inventory twins of
+    # PARTIAL sets; that behaviour was the independently reproduced
+    # P0 -- surviving sets kept their manifests but lost the inventory
+    # documents they bind, flipping PARTIAL -> CORRUPT. Under the XVI
+    # contract a document named by any surviving set is untouchable,
+    # so three surviving PARTIAL sets keep three documents.
     root, _data, results = _incomplete_root(tmp_path, sets=3)
     inventories = [os.path.basename(r["attachments"]["inventory"])
                    for r in results if r.get("attachments")]
     assert len(set(inventories)) == 3, inventories  # minted per attempt
     result = db_backup.prune_incomplete_sets(str(root), bc.BackupConfig())
-    assert result["duplicate_inventories_dropped"] == 2, result
+    assert result["duplicate_inventories_dropped"] == 0, result
     remaining = db_backup._list_inventories(str(root))
-    assert len(remaining) == 1, remaining
+    assert len(remaining) == 3, remaining
+    for res in results:
+        verdict = db_backup.verify_set(str(root), res["set_id"])
+        assert verdict["state"] == db_backup.PARTIAL, verdict
 
 
 def test_incomplete_set_retention_is_bounded(tmp_path):
