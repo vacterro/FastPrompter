@@ -33,10 +33,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../t
 
 import classify_backup_orphans as C  # noqa: E402
 import test_publish_seq_recovery_t1606 as T16  # noqa: E402
+
 from fastprompter.core import native_backend  # noqa: E402
 from fastprompter.utils import backup_config as bc  # noqa: E402
 from fastprompter.utils import db_backup  # noqa: E402
-
 
 # --- §2 chronology fail-closed ---------------------------------------------
 
@@ -348,7 +348,7 @@ def test_total_observed_never_below_physical_inventory(tmp_path):
 
 
 def test_shared_generation_bytes_not_multiplied(tmp_path):
-    root, src, published = tmp_path / "b", tmp_path / "src", T16._seed(tmp_path / "b", tmp_path / "src", 1)
+    root, _src, published = tmp_path / "b", tmp_path / "src", T16._seed(tmp_path / "b", tmp_path / "src", 1)
     gname = published[0]["generations"][0]["generation"]
     # Second set referencing the SAME generation body (deep-verified copy
     # of the first set's manifest under a new id is not possible; instead

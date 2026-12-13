@@ -661,9 +661,6 @@ def _locate_native_binary() -> Path | None:
     directory is scanned too; an unreadable virtual origin is therefore not
     mistaken for a missing artifact (V16 Wave B).
     """
-    import importlib.machinery
-    import importlib.util
-
     status, path = _locate_native_binary_result()
     if status == LOCATION_PRESENT:
         return path
