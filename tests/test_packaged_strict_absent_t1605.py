@@ -36,7 +36,9 @@ def backend(monkeypatch):
 
 
 def _absent_import(_name):
-    raise ModuleNotFoundError("No module named 'fastprompter_native'")
+    err = ModuleNotFoundError("No module named 'fastprompter_native'")
+    err.name = "fastprompter_native"
+    raise err
 
 
 def test_packaged_absent_strict_degrades_with_recorded_fallback(backend):
@@ -151,6 +153,65 @@ def test_packaged_submodule_absence_still_raises(backend):
     monkeypatch.setattr(native_backend, "_locate_native_binary",
                         lambda: "fake/fastprompter_native/__init__.py")
     monkeypatch.setattr("importlib.import_module", _sub)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
+
+
+def _mnf(named):
+    def _raise(_name):
+        err = ModuleNotFoundError("missing")
+        err.name = named
+        raise err
+    return _raise
+
+
+def test_packaged_unrelated_dependency_missing_still_raises(backend):
+    # XIV §8: locator absent AND ModuleNotFoundError for ANOTHER module.
+    # The name check must refuse: this is not native-module absence.
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module", _mnf("another_dependency"))
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
+    report = native_backend.status()
+    assert "another_dependency" not in json.dumps(report)
+
+
+def test_packaged_mnf_without_name_still_raises(backend):
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module", _mnf(None))
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
+
+
+def test_packaged_genuine_top_level_absence_still_degrades(backend):
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", lambda: None)
+    monkeypatch.setattr("importlib.import_module",
+                        _mnf("fastprompter_native"))
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    assert hashtags.extract_tags("#todo") == ["todo"]
+    report = native_backend.status()
+    assert report["receipts"]["hashtags.extract_tags"].get(
+        "fallback_missing") == 1
+
+
+def test_locator_exception_is_not_absence(backend):
+    def _locator_boom():
+        raise PermissionError("denied")
+
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary", _locator_boom)
+    monkeypatch.setattr("importlib.import_module",
+                        _mnf("fastprompter_native"))
     monkeypatch.setenv(native_backend.ENV, "strict_rust")
     with pytest.raises(native_backend.NativeBackendUnavailable):
         hashtags.extract_tags("#todo")

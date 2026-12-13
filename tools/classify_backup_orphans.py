@@ -1,26 +1,29 @@
-"""Stage-A orphan classification (XIII §4): READ-ONLY, non-destructive.
+"""Stage-A orphan classification (XIII/XIV): READ-ONLY, layered, truthful.
 
-The archived T-1600 verdict left 866 set manifests against 20 database
-bodies and 859 refusals with zero bytes reclaimed. Before anyone may
-authorize destroying unverifiable history, every orphan must be
-positively classified. This tool only ever reads: it proves no ownership
-to delete anything, it plans no retirement, it moves nothing.
+Layers per generation component (never conflated):
+  presence      file exists on disk
+  ownership     manifest proves this producer owns the file
+                (_generation_identity: kind/schema/name/hashshape/size)
+  size_match    manifest size == disk size
+  content       canonical verify_generation verdict (deep only):
+                VERIFIED / CORRUPT / STRUCTURAL_OK / STALE / ...
+  protected     generation-level protection marker (independent of set)
 
-For every set manifest it reports: missing vs present-but-corrupt
-generation bodies, deep-verification state, protection, shared-component
-references, attachment inventory presence, uniquely reclaimable bytes
-(bytes no other surviving set references), and a reasoned class:
+Layers per set:
+  structural    all components present+owned (quick mode ceiling)
+  historical    manifest state label (never current proof)
+  deep          current verify_set verdict (deep mode only)
+  class         derived ONLY from the layers above; quick mode can
+                never manufacture corruption from an absent verdict:
+                a healthy quick set is STRUCTURALLY_PRESENT, and only
+                deep mode may say recoverable/corrupt_body.
 
-  recoverable        deep-verifies today -- a live recovery point
-  partial_recoverable some generations verify; exportable survivors exist
-  corrupt_body       bodies present but fail deep verification
-  missing_bodies     generation bodies absent (which ones, exactly)
-  protected          operator-protected (never a retirement candidate)
-  ambiguous          chronology/content claims conflict; preserved whole
-
-Plus the foreign/unowned file census. Stage B (authorized retirement)
-is a separate, operator-approved operation; this handoff is not that
-permission.
+Storage is reported in explicit scopes (XIV §5) -- total observed,
+manifest bytes, inventory bytes, generation bytes, sidecar bytes,
+exclusively-referenced bytes, shared bytes, potentially reclaimable
+(uniquely referenced by missing/corrupt sets), authorized (always 0
+in Stage A), actually reclaimed (always 0 in Stage A). Unique
+reference is NOT disposable proof; Stage B needs its own authorization.
 
 Usage:
     uv run python tools/classify_backup_orphans.py [--root PATH]
@@ -43,21 +46,52 @@ DEFAULT_ROOT = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "data", "backups", "db"))
 
 
-def _gen_presence(root: str, name: str) -> tuple[str, int]:
+def _component_layers(root: str, name: str, deep: bool,
+                      evidence: dict | None) -> dict:
+    """The six independent facts about one named generation component."""
     path = os.path.join(root, name)
+    alarms: list[str] = []
     if not os.path.isfile(path):
-        return "missing", 0
+        return {"name": name, "presence": "missing", "ownership": None,
+                "size_match": None, "content": None, "recoverable": False,
+                "protected": False, "bytes": 0, "alarms": alarms}
     try:
         size = os.path.getsize(path)
-    except OSError:
-        return "missing", 0
-    if db_backup._generation_identity(path) is None:
-        return "corrupt", size
-    return "present", size
+    except OSError as exc:
+        return {"name": name, "presence": "unreadable", "ownership": None,
+                "size_match": None, "content": None, "recoverable": False,
+                "protected": False, "bytes": 0,
+                "alarms": alarms + [f"stat failed: {type(exc).__name__}"]}
+    manifest = db_backup.read_manifest(path)
+    identity = db_backup._generation_identity(path)
+    owned = identity is not None
+    recorded_size = manifest.get("size") if manifest else None
+    size_match = bool(owned and isinstance(recorded_size, int)
+                      and recorded_size == size)
+    protected = os.path.exists(path + db_backup.PROTECTED_SUFFIX) or \
+        bool(manifest.get("protected")) if manifest else False
+    content = None
+    recoverable = False
+    if deep:
+        try:
+            verdict = db_backup.verify_generation(
+                path, deep=True, use_cache=False)
+            content = verdict["state"]
+            recoverable = content == db_backup.VERIFIED and owned
+            if content == "STALE":
+                alarms.append("file moved during read; verdict is STALE")
+        except Exception as exc:                       # noqa: BLE001
+            content = f"verify_error:{type(exc).__name__}"
+            alarms.append(f"canonical verdict raised {type(exc).__name__}")
+    return {"name": name, "presence": "present",
+            "ownership": "owned" if owned else "unowned",
+            "size_match": size_match, "content": content,
+            "recoverable": recoverable, "protected": bool(protected),
+            "bytes": size, "alarms": alarms}
 
 
 def classify(root: str, deep: bool = True) -> dict:
-    """Read-only classification of every set in ``root``."""
+    """Read-only layered classification of every set in ``root``."""
     root = os.path.abspath(root)
     t0 = time.time()
     sets = db_backup.list_sets(root)
@@ -65,7 +99,6 @@ def classify(root: str, deep: bool = True) -> dict:
     chron = db_backup._chronology_conflicts(root)
     conflicted_owners = set(chron["conflicted_owners"])
 
-    # Reference counts: which generations/inventories other sets share.
     gen_refs: dict[str, set[str]] = {}
     inv_refs: dict[str, set[str]] = {}
     for s in sets:
@@ -77,94 +110,139 @@ def classify(root: str, deep: bool = True) -> dict:
             if inv:
                 inv_refs.setdefault(inv, set()).add(s["id"])
 
-    rows = []
-    reclaimable_metadata = 0
-    # Stage-A optimization (XIII §6): sets with NO owned body present can
-    # never deep-verify -- _set_verdict refuses on missing components
-    # before reading any bytes. Skipping the deep call there changes no
-    # classification (missing_bodies either way) and turns ~860 doomed
-    # inventory re-reads into one structural pass. Sets WITH bodies still
-    # get the full deep verdict.
     evidence = {"stats": {"hashes": 0, "cache_hits": 0, "bytes": 0},
                 "package_pass": True}
+    rows = []
+    storage = {"manifest_bytes": 0, "inventory_bytes": 0,
+               "generation_bytes": 0, "sidecar_bytes": 0,
+               "exclusive_component_bytes": 0, "shared_component_bytes": 0,
+               "potentially_reclaimable_bytes": 0,
+               "authorized_retirement_bytes": 0, "actually_reclaimed_bytes": 0}
     for s in sets:
         sid = s["id"]
         manifest = s.get("manifest") or {}
-        verdict_state = None
-        if deep:
-            _states = [_gen_presence(root, n)[0] for n in s["generations"]]
-            if "missing" in _states:
-                verdict_state = "skipped_missing_bodies"
-            else:
-                try:
-                    verdict_state = db_backup.verify_set(
-                        root, sid, evidence=evidence)["state"]
-                except Exception as exc:                   # noqa: BLE001
-                    verdict_state = f"verify_error:{type(exc).__name__}"
-        missing, corrupt, present_ok = [], [], []
-        unique_bytes = 0
-        for name in s["generations"]:
-            state, size = _gen_presence(root, name)
-            if state == "missing":
-                missing.append(name)
-            elif state == "corrupt":
-                corrupt.append(name)
-            else:
-                present_ok.append(name)
-            if len(gen_refs.get(name, ())) <= 1:
-                unique_bytes += size
+        components = [_component_layers(root, n, deep, evidence)
+                      for n in s["generations"]]
+        missing = [c["name"] for c in components
+                   if c["presence"] == "missing"]
+        unreadable = [c["name"] for c in components
+                      if c["presence"] == "unreadable"]
+        present = [c for c in components if c["presence"] == "present"]
+        owned_ok = [c for c in present if c["ownership"] == "owned"]
+        corrupt_present = [c["name"] for c in present
+                           if deep and c["content"] == "CORRUPT"
+                           or (c["ownership"] == "unowned"
+                               and c["presence"] == "present"
+                               and not c["size_match"])]
+        recoverable_gens = [c["name"] for c in components
+                            if c["recoverable"]]
+        gen_protected = [c["name"] for c in components if c["protected"]]
+
         att = manifest.get("attachments")
         inventory = os.path.basename(str(att.get("inventory") or "")) \
             if att else None
-        inventory_present = bool(inventory) and os.path.isfile(
-            os.path.join(root, db_backup.ATTACH_DIR, inventory))
-        if inventory and not inventory_present:
-            pass
-        elif inventory_present and len(inv_refs.get(inventory, ())) <= 1:
-            try:
-                unique_bytes += os.path.getsize(
-                    os.path.join(root, db_backup.ATTACH_DIR, inventory))
-            except OSError:
-                pass
+        inventory_path = os.path.join(root, db_backup.ATTACH_DIR,
+                                      inventory) if inventory else None
+        inventory_present = bool(inventory_path) and os.path.isfile(
+            inventory_path)
         try:
             manifest_bytes = os.path.getsize(s["path"])
         except OSError:
             manifest_bytes = 0
+        inv_bytes = 0
+        if inventory_present:
+            try:
+                inv_bytes = os.path.getsize(inventory_path)
+            except OSError:
+                inv_bytes = 0
+
+        # --- storage accounting in explicit scopes (XIV §5) ---
+        storage["manifest_bytes"] += manifest_bytes
+        storage["inventory_bytes"] += inv_bytes
+        shared_bytes = 0
+        exclusive_bytes = 0
+        for c in components:
+            name = c["name"]
+            refs = gen_refs.get(name, set())
+            if len(refs) <= 1:
+                storage["generation_bytes"] += c["bytes"]
+                exclusive_bytes += c["bytes"]
+                sidecar = os.path.join(
+                    root, name + db_backup.MANIFEST_SUFFIX)
+                try:
+                    storage["sidecar_bytes"] += os.path.getsize(sidecar)
+                except OSError:
+                    pass
+            else:
+                shared_bytes += c["bytes"]
+        if inventory and len(inv_refs.get(inventory, ())) <= 1:
+            exclusive_bytes += inv_bytes
+        else:
+            shared_bytes += inv_bytes
+        storage["exclusive_component_bytes"] += exclusive_bytes
+        storage["shared_component_bytes"] += shared_bytes
+
+        # --- set-level deep verdict (deep mode, present sets only) ---
+        verdict_state = None
+        if deep and not missing and not unreadable:
+            try:
+                verdict_state = db_backup.verify_set(
+                    root, sid, evidence=evidence)["state"]
+            except Exception as exc:                   # noqa: BLE001
+                verdict_state = f"verify_error:{type(exc).__name__}"
+        elif deep:
+            verdict_state = "skipped_missing_bodies"
+
         ambiguous = sid in conflicted_owners or any(
             n in conflicted_owners for n in s["generations"])
-        if s["protected"]:
-            cls, reason = "protected", "operator-protected set"
+        structurally_complete = bool(components) and not missing \
+            and not unreadable and len(owned_ok) == len(components)
+
+        if s["protected"] or gen_protected:
+            cls, reason = "protected", \
+                "operator-protected (set or generation marker)"
         elif ambiguous:
             cls, reason = "ambiguous", \
                 "duplicate/contradictory publication sequence claim"
-        elif verdict_state == db_backup.VERIFIED:
+        elif deep and verdict_state == db_backup.VERIFIED:
             cls, reason = "recoverable", "deep-verifies today"
-        elif verdict_state == db_backup.PARTIAL and not corrupt:
-            # PARTIAL is a limited-confidence verdict over PRESENT bodies
-            # (e.g. incoherent databases-then-attachments snapshot): the
-            # data survives, the proof is weaker. Not corruption.
-            cls, reason = "partial_recoverable", \
-                "present bodies, limited-confidence deep verdict"
-        elif verdict_state == db_backup.CORRUPT and not missing and corrupt:
+        elif deep and verdict_state == db_backup.CORRUPT and corrupt_present:
             cls, reason = "corrupt_body", \
-                "bodies present but identity/deep verification fails"
-        elif missing and present_ok:
+                "present bodies fail current deep verification"
+        elif missing and recoverable_gens:
             cls, reason = "partial_recoverable", \
-                "surviving generations present; missing ones named"
-        elif missing:
+                "some generations deep-verified; missing ones named"
+        elif missing and present and deep and corrupt_present \
+                and len(corrupt_present) == len(present):
+            cls, reason = "corrupt_body", \
+                "surviving bodies all fail deep verification"
+        elif missing and len(present) == len(components):
+            cls, reason = "missing_bodies", "unreachable"
+        elif missing and not present:
             cls, reason = "missing_bodies", \
                 "all generation bodies absent; only metadata survives"
-        elif verdict_state == db_backup.PARTIAL:
+        elif missing:
             cls, reason = "partial_recoverable", \
-                "structurally sound, limited-confidence evidence"
-        else:
+                "surviving generations present (unverified here); missing named"
+        elif deep and verdict_state == db_backup.PARTIAL:
+            cls, reason = "partial_recoverable", \
+                "present bodies, limited-confidence deep verdict"
+        elif deep:
+            cls, reason = "corrupt_body", f"deep verdict {verdict_state!r}"
+        elif structurally_complete:
+            cls, reason = "structurally_present", \
+                "all components present+owned; NOT deep-verified (quick mode)"
+        elif corrupt_present:
             cls, reason = "corrupt_body", \
-                f"deep verdict {verdict_state!r}"
-        if cls in ("missing_bodies", "corrupt_body") and not s["protected"]:
-            # Metadata-only reclaim estimate: set manifest + exclusively
-            # owned inventory. Bodies already absent reclaim nothing.
-            reclaimable_metadata += manifest_bytes + (
-                unique_bytes if cls == "corrupt_body" else 0)
+                "present but unowned/size-contradictory bodies"
+        else:
+            cls, reason = "structurally_present", \
+                "present; verification layer incomplete (quick mode)"
+
+        if cls in ("missing_bodies", "corrupt_body") and not s["protected"] \
+                and not gen_protected:
+            storage["potentially_reclaimable_bytes"] += \
+                manifest_bytes + exclusive_bytes
         rows.append({
             "set_id": sid,
             "class": cls,
@@ -172,13 +250,17 @@ def classify(root: str, deep: bool = True) -> dict:
             "deep_state": verdict_state,
             "manifest_state": manifest.get("state"),
             "protected": bool(s["protected"]),
+            "generation_protected": gen_protected,
             "publish_seq": s.get("publish_seq"),
             "created_utc": manifest.get("created_utc"),
+            "components": components,
             "generations": {
                 "total": len(s["generations"]),
-                "present_owned": present_ok,
+                "present_owned": [c["name"] for c in owned_ok],
                 "missing": missing,
-                "present_but_corrupt": corrupt,
+                "unreadable": unreadable,
+                "present_but_corrupt": corrupt_present,
+                "deep_verified": recoverable_gens,
             },
             "shared_generations": sorted(
                 n for n in s["generations"] if len(gen_refs.get(n, ())) > 1),
@@ -188,8 +270,10 @@ def classify(root: str, deep: bool = True) -> dict:
                 "inventory_shared_with": sorted(
                     inv_refs.get(inventory or "", ())),
             },
-            "uniquely_reclaimable_bytes_estimate": unique_bytes,
+            "uniquely_referenced_bytes": exclusive_bytes,
+            "shared_bytes": shared_bytes,
             "manifest_bytes": manifest_bytes,
+            "structurally_complete": structurally_complete,
         })
 
     unowned = [g["id"] for g in gens if not g["owned"]]
@@ -198,22 +282,25 @@ def classify(root: str, deep: bool = True) -> dict:
     known = {g["id"] for g in gens}
     known |= {os.path.basename(p) for p in db_backup._set_paths(root)}
     try:
-        for name in os.listdir(root):
-            if name in known or name in (db_backup.SEQ_NAME,
-                                         db_backup.SEQ_HW_NAME):
-                continue
-            if name.endswith(db_backup.MANIFEST_SUFFIX) and \
-                    name[:-len(db_backup.MANIFEST_SUFFIX)] in known:
-                continue
-            foreign.append(name)
+        root_names = os.listdir(root)
     except OSError:
-        pass
+        root_names = []
+    for name in root_names:
+        if name in known or name in (db_backup.SEQ_NAME,
+                                     db_backup.SEQ_HW_NAME):
+            continue
+        if name.endswith(db_backup.MANIFEST_SUFFIX) and \
+                name[:-len(db_backup.MANIFEST_SUFFIX)] in known:
+            continue
+        foreign.append(name)
+    foreign_total = len(foreign)
+    foreign = foreign[:200]
 
     by_class: dict[str, int] = {}
     for r in rows:
         by_class[r["class"]] = by_class.get(r["class"], 0) + 1
     return {
-        "schema": "fastprompter-orphan-classification/1",
+        "schema": "fastprompter-orphan-classification/2",
         "ts_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "root": root,
         "deep": deep,
@@ -225,8 +312,13 @@ def classify(root: str, deep: bool = True) -> dict:
         "inventories_total": len(inventories),
         "inventories_referenced": len(inv_refs),
         "chronology_conflicts": chron,
-        "reclaimable_metadata_estimate_bytes": reclaimable_metadata,
-        "foreign_or_unowned_files": foreign[:200],
+        "storage": storage,
+        "total_observed_bytes": sum(storage[k] for k in (
+            "manifest_bytes", "inventory_bytes", "generation_bytes",
+            "sidecar_bytes")),
+        "foreign_or_unowned_files": foreign,
+        "foreign_or_unowned_total": foreign_total,
+        "foreign_or_unowned_truncated": foreign_total > len(foreign),
         "sets": rows,
     }
 
@@ -237,7 +329,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=None,
                         help="write JSON here (default: stdout)")
     parser.add_argument("--quick", action="store_true",
-                        help="skip deep verification (structural only)")
+                        help="structural layers only; never claims corruption "
+                             "or recoverability")
     args = parser.parse_args(argv)
     report = classify(args.root, deep=not args.quick)
     text = json.dumps(report, indent=1, ensure_ascii=False)
@@ -250,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         "schema", "ts_utc", "root", "deep", "elapsed_s", "sets_total",
         "by_class", "generations_total", "generations_unowned",
         "inventories_total", "inventories_referenced",
-        "reclaimable_metadata_estimate_bytes")}, indent=1))
+        "storage", "total_observed_bytes")}, indent=1))
     return 0
 
 

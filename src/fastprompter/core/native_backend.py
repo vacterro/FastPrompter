@@ -340,10 +340,18 @@ def _failure(category: str, exc: BaseException | None = None,
     Only the exception TYPE is retained. The message, its length and even a
     digest of it are deliberately absent: a short message digest is a partial
     oracle over exactly the text this record exists to keep out of exports.
+    XIV §8: for ModuleNotFoundError exactly one derived boolean may be
+    retained -- whether ``exc.name`` IS the top-level native module.
+    The name itself (which may be an unrelated dependency) is never
+    stored: the comparison happens here, the boolean is the only
+    survivor.
     """
     record: dict = {"category": category}
     if exc is not None:
         record["exception"] = _safe_exception_name(exc)
+        if isinstance(exc, ModuleNotFoundError):
+            record["names_native_module"] = (
+                getattr(exc, "name", None) == NATIVE_MODULE)
     record.update(fields)
     return record
 
@@ -908,12 +916,16 @@ def _is_top_level_module_absence(error: dict) -> bool:
         return False
     if error.get("exception") != "ModuleNotFoundError":
         return False
-    # ModuleNotFoundError also fires for a missing SUBmodule/dependency of
-    # a present top-level package ("No module named 'fastprompter_native
-    # ._core'"). That is a broken present artifact, not absence. The
-    # retained record deliberately drops exception text, so absence is
-    # proven only conjunctively with the locator: no locatable binary at
-    # all (checked by the caller). A wrapper package directory without a
+    # XIV §8: the name check is load-bearing. A ModuleNotFoundError for
+    # an unrelated dependency (or a submodule of a present package)
+    # previously degraded exactly like genuine absence whenever the
+    # locator ALSO returned None. Only the derived boolean survives in
+    # the record (see _failure): names_native_module must be True --
+    # recorded records predating the field (None) refuse, fail-closed.
+    if error.get("names_native_module") is not True:
+        return False
+    # Conjunctively with the locator (checked by the caller): no
+    # locatable binary at all. A wrapper package directory without a
     # leaf binary still locates as a directory spec -- treat a located
     # PATH (file or directory) as present, None as absent.
     return True

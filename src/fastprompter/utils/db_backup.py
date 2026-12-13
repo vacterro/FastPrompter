@@ -644,14 +644,28 @@ def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
     owner -- sharing is resolved by :func:`_chronology_conflicts`, not here.
     Foreign/unowned files still count toward the high-water mark: their
     sequences were handed out and must never be reissued.
+
+    XIV §2: a generation MANIFEST SIDECAR is chronology evidence even
+    when its body is gone. Scanning only bodies missed surviving
+    sidecars, so deleting the newest body plus both counter files
+    reused its sequence. Sidecars are read independently of body
+    presence and deduplicated against body-derived owners (same
+    filename, same owner set). Sidecar evidence proves chronology
+    only -- never deletion ownership (_generation_identity still
+    governs that). A sidecar whose ``generation`` field disagrees
+    with its filename is contradictory evidence: counted toward the
+    high-water mark (the sequence WAS handed out) and left for
+    conflict reporting, never silently dropped.
     """
     owners: dict[int, set[str]] = {}
     try:
         names = os.listdir(root)
     except OSError:
         return owners, None
+    bodies = set()
     for name in names:
         if GEN_RE.match(name):
+            bodies.add(name)
             seq = _valid_seq(read_manifest(os.path.join(root, name))
                              .get("publish_seq"))
             if seq is not None:
@@ -662,6 +676,16 @@ def _seq_owners_high_water(root: str) -> tuple[dict, dict | None]:
             if seq is not None:
                 owner = manifest.get("set_id") or name
                 owners.setdefault(seq, set()).add(str(owner))
+    for name in names:
+        if not name.endswith(MANIFEST_SUFFIX):
+            continue
+        gen_name = name[:-len(MANIFEST_SUFFIX)]
+        if gen_name in bodies or not GEN_RE.match(gen_name):
+            continue
+        manifest = _read_json(os.path.join(root, name))
+        seq = _valid_seq(manifest.get("publish_seq"))
+        if seq is not None:
+            owners.setdefault(seq, set()).add(gen_name)
     return owners, (max(owners) if owners else None)
 
 
@@ -6142,6 +6166,13 @@ def free_space(path: str) -> int | None:
 def latest_good(root: str, verify_each: bool = False) -> dict | None:
     """Newest generation that carries a VALID manifest, optionally re-verified.
 
+    CONTRACT (XIV §9): with ``verify_each=False`` (the default) this is
+    the newest STRUCTURALLY OWNED generation -- producer identity
+    proven, content NOT currently verified. Safe for status display
+    and protective marking (never deletes anything); it must never be
+    quoted as a currently verified recovery point. Destructive
+    admission and restore claims use ``verify_each=True`` or the prune
+    anchors, which deep-verify independently.
     ``verify_each=True`` demands the recorded content hash AND SQLite
     integrity: a manifest-bearing file whose bytes changed is not good.
     """
@@ -6160,7 +6191,9 @@ def latest_good(root: str, verify_each: bool = False) -> dict | None:
 
 
 def latest_good_by_profile(root: str) -> dict[str, dict]:
-    """Newest owned generation for every stable profile id (last-good map)."""
+    """Newest STRUCTURALLY OWNED generation per profile (XIV §9 contract:
+    same caveat as latest_good -- ownership proven, content not currently
+    verified; status/protection use only, never destructive admission)."""
     out: dict[str, dict] = {}
     for gen in list_generations(root):
         if not gen["owned"]:
@@ -6468,10 +6501,20 @@ def auto_disabled() -> bool:
 
 
 def is_due(cfg: BackupConfig, now: float | None = None) -> bool:
-    """True when an automatic generation is owed under the operator's policy."""
+    """True when an automatic generation is owed under the operator's policy.
+
+    Two gates (XIV §6): the ordinary success interval, AND the retry
+    backoff left by consecutive failures. ``last_success_utc`` alone
+    made every autosave re-attempt a persistently failing capture the
+    moment the previous worker exited -- unbounded PARTIAL accumulation
+    under continuous editing. Failures never advance last_success (that
+    would fake a recovery point); they arm ``next_retry_utc`` instead.
+    """
     if not cfg.enabled:
         return False
     now = time.time() if now is None else now
+    if float(getattr(cfg, "next_retry_utc", 0.0) or 0.0) > now:
+        return False
     interval = max(60, int(cfg.interval_seconds))
     return (now - float(cfg.last_success_utc or 0.0)) >= interval
 
@@ -6501,8 +6544,8 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
                 f"profile {f['profile_id']}: {f['error']}"
                 for f in info["failures"]) or \
                 "the backup set did not verify (" + info["state"] + ")"
-            backup_config.update_status(last_status=info["state"],
-                                        last_error=error)
+            backup_config.note_failure(status=info["state"], error=error,
+                                       interval_seconds=cfg.interval_seconds)
             return {"error": error, "state": info["state"],
                     "failures": info["failures"]}
         if not info.get("manifest_data", {}).get("deep_verified"):
@@ -6513,8 +6556,8 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
             if verdict["state"] != VERIFIED:
                 error = ("the published set has no current deep verification "
                          f"({verdict['state']})")
-                backup_config.update_status(last_status=PARTIAL,
-                                            last_error=error)
+                backup_config.note_failure(status=PARTIAL, error=error,
+                                           interval_seconds=cfg.interval_seconds)
                 return {"error": error, "state": PARTIAL,
                         "failures": info.get("failures") or []}
             info["manifest_data"]["deep_verified"] = True
@@ -6530,7 +6573,8 @@ def publish_scheduled(db_path: str, cfg: BackupConfig | None = None,
         return info
     except Exception as e:                                # noqa: BLE001
         from fastprompter.utils import backup_config
-        backup_config.update_status(last_status=FAILED, last_error=str(e))
+        backup_config.note_failure(status=FAILED, error=str(e),
+                                   interval_seconds=cfg.interval_seconds)
         return {"error": str(e), "state": FAILED}
 
 
