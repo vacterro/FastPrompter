@@ -102,6 +102,9 @@ def read_manifest(root: Path) -> list[str]:
                 + "; ".join(bad))
         rel = canonical_identity(stripped)
         if Path(rel).suffix.lower() not in AUDIO_SUFFIXES:
+            # Manifest breadth is authoritative (cycle-5): main manifests
+            # WAV only; the full-library lineage also manifests mp3/ogg.
+            # The gate must accept the manifest its own tree declares.
             raise SystemExit(
                 f"manifest line {number} is not audio: {rel}")
         key = comparison_key(rel)
