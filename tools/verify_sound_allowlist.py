@@ -157,27 +157,37 @@ def _walk_files(root: Path) -> list[Path]:
     return found
 
 
-def shipped_wavs(root: Path) -> list[str]:
-    """Manifest-eligible WAVs: everything shipped except the vault.
+def shipped_wavs(root: Path, manifest: set[str] | None = None) -> list[str]:
+    """Manifest-eligible WAVs actually present under the sound folder.
 
-    ``_vault/`` is the operator's private addon library living inside
-    the sound folder tree (info.txt, stage_release SOUND02). It is
-    never shipped and never manifested, so counting it as shipped made
-    the gate permanently red on the operator machine while CI (fresh
-    checkout, no vault) stayed green -- a gate that only fails where
-    the operator works. Vault payload is still policed separately:
-    it must never be git-published (stray_audio / AUDAPACK membership)
-    and never staged (stage_release refuses it).
+    Two manifest shapes exist in the wild (cycle-3 finding): main lists
+    only generated redistributable WAVs and treats ``_vault/`` as the
+    operator's private addon library (never shipped, never manifested);
+    the integration lineage manifests the FULL library including vault
+    packs. The rule that satisfies both WITHOUT weakening either:
+    a vault file is shipped-eligible only when the manifest names it.
+    Unmanifested vault files are the operator's addon library -- the
+    gate must not call them shipped (that made it permanently red on
+    the operator machine while CI, vault-free, stayed green). Vault
+    payload remains policed at its real boundaries: git-publish
+    (stray_audio), staging (stage_release refuses unmanifested vault),
+    AUDAPACK privacy contract.
     """
     sounds = root / SOUNDS_REL
     if not sounds.is_dir():
         raise SystemExit(f"shipped sound folder missing: {sounds}")
-    return sorted(
-        path.relative_to(sounds).as_posix().lower()
-        for path in _walk_files(sounds)
-if path.suffix.lower() in AUDIO_SUFFIXES
-        and not path.relative_to(sounds).parts[:1] == ("_vault",)
-    )
+    if manifest is None:
+        manifest = read_manifest(root)
+    names = {name.casefold() for name in manifest}
+    out = []
+    for path in _walk_files(sounds):
+        if path.suffix.lower() not in AUDIO_SUFFIXES:
+            continue
+        rel = path.relative_to(sounds).as_posix().lower()
+        if rel.split("/", 1)[0] == "_vault" and rel not in names:
+            continue
+        out.append(rel)
+    return sorted(out)
 
 
 def stray_audio(root: Path) -> list[str]:
@@ -286,10 +296,12 @@ def _sound_payload_problems(root: Path) -> list[str]:
     problems: list[str] = []
     sounds = root / SOUNDS_REL
     seen: dict[str, str] = {}
+    manifested = {name.casefold() for name in read_manifest(root)}
     for path in _walk_files(sounds):
-        if path.relative_to(sounds).parts[:1] == ("_vault",):
-            continue
         rel = path.relative_to(sounds).as_posix()
+        if rel.split("/", 1)[0] == "_vault" \
+                and rel.casefold() not in manifested:
+            continue
         bad = identity_problems(rel)
         if bad:
             problems.append(
@@ -319,7 +331,7 @@ def verify_sound_allowlist(root: Path | str = ".") -> int:
     """Return 0 when the shipped folder is exactly the manifest, else raise."""
     root = Path(root).resolve()
     manifest = read_manifest(root)
-    shipped = set(shipped_wavs(root))
+    shipped = set(shipped_wavs(root, manifest))
 
     extra = sorted(shipped - {name.casefold() for name in manifest})
     missing = sorted(name.casefold() for name in manifest
