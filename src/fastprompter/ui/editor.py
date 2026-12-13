@@ -1995,41 +1995,6 @@ class VaultTextEdit(QTextEdit):
 
     # ---- prompt queue (Alt+C) ---------------------------------------------
 
-    def queue_current_line(self):
-        """Alt+C: hand the current line (or the selection) to the queue.
-
-        Returns (text, block) for the caller to enqueue, or (None, None) when
-        there is nothing worth queuing. The block is what the queue anchors
-        to - see block_data(): line NUMBERS shift under any edit above, so
-        they cannot be the anchor.
-        """
-        cursor = self.textCursor()
-        if cursor.hasSelection():
-            text = cursor.selectedText().replace("\u2029", " ").strip()
-            block = self.document().findBlock(cursor.selectionStart())
-        else:
-            block = cursor.block()
-            text = block.text().strip()
-
-        if not text:
-            return None, None            # an empty line is not a prompt
-
-        # the payload itself is created by set_queue_anchor once the caller
-        # has an item id to put in it
-        state = max(0, block.userState())
-        block.setUserState(state | QUEUED_BIT)
-
-        # to the next line, so ten follow-ups are ten keystrokes
-        move = QTextCursor(block)
-        move.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        if block.next().isValid():
-            move = QTextCursor(block.next())
-        else:
-            move.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        self.setTextCursor(move)
-        self.line_number_area.update()
-        return text, block
-
     def set_queue_anchor(self, block, item_id):
         """Tie a queued item to the block it came from.
 
@@ -2071,40 +2036,6 @@ class VaultTextEdit(QTextEdit):
                 return block
             block = block.next()
         return None
-
-    def blocks_for_queue_items(self, item_ids):
-        """Find the blocks for multiple queue items in one pass.
-
-        PERF-004: consult the index first; fall back to a full scan only
-        for any remaining items the index did not resolve."""
-        if not item_ids:
-            return {}
-        ids = set(item_ids)
-        result = {}
-        idx = getattr(self, "_queue_anchor_index", None)
-        if idx is not None:
-            for item_id in list(ids):
-                block = idx.get(item_id)
-                if block is not None and block.isValid() and block.blockNumber() >= 0:
-                    data = block.userData()
-                    if getattr(data, "queue_id", "") == item_id:
-                        result[item_id] = block
-                        ids.discard(item_id)
-                        continue
-                if item_id in idx:
-                    del idx[item_id]  # stale
-            if not ids:
-                return result
-        doc = self.document()
-        block = doc.begin()
-        while block.isValid() and ids:
-            data = block.userData()
-            qid = getattr(data, "queue_id", "")
-            if qid in ids:
-                result[qid] = block
-                ids.discard(qid)
-            block = block.next()
-        return result
 
     def mark_queue_sent(self, item_id):
         """Tick the gutter for a line whose prompt has gone out."""

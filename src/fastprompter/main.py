@@ -3959,9 +3959,6 @@ class FastPrompter(
     def _sync_active_queue_lines(self):
         pass
 
-    def queue_current_line(self):
-        return None
-
     def silo_queue_label(self, slot):
         """A silo's name for the master view: its first non-empty line.
 
@@ -3979,113 +3976,6 @@ class FastPrompter(
             first = first.lstrip("#").lstrip()
         return first[:48] or f"Silo {index + 1}"
 
-    def silo_queue_labels(self):
-        return {slot: self.silo_queue_label(slot) for slot in self.prompt_queues}
-
-    def queue_items_live_text(self, slot, items):
-        """The text these items would send right now, resolved in a single batch.
-        Returns {item: (text, detached)}."""
-        result = {}
-        active = (str(slot) == self._queue_slot_key())
-        
-        if active:
-            blocks = self.text_area.blocks_for_queue_items([item.id for item in items])
-            for item in items:
-                block = blocks.get(item.id)
-                if block is not None:
-                    text = block.text().strip()
-                    result[item] = (text or item.text, False)
-                else:
-                    # A snapshot item (line 0, e.g. one moved in from another silo)
-                    # owns its text even with no anchor in the document; only a
-                    # source-referenced item whose block is gone is detached (T-756).
-                    result[item] = (item.text, bool(item.line))
-            return result
-
-        presets = self.data.get(
-            "archive_temp_presets" if str(slot).startswith("a") else "temp_presets") or []
-        index = int(str(slot).lstrip("a") or 0)
-        raw = ""
-        if 0 <= index < len(presets):
-            raw = presets[index] or ""
-        # PERF-001: never materialize the full splitlines() of an unchanged
-        # inactive silo on every 900ms Watcher tick. Cache per (slot, raw-id)
-        # the exact requested line numbers, extracted by a sequential scan
-        # that stops after the highest requested line.
-        # PERF-004: the cache key must describe what it actually holds — the
-        # requested-line COVERAGE, not just the raw object identity. When the
-        # requested set changes while the raw text is unchanged, missing lines
-        # are extracted now (fill coverage) instead of being misread as
-        # detached source lines.
-        if not hasattr(self, "_queue_live_line_cache"):
-            self._queue_live_line_cache = {}
-        wanted = sorted({item.line for item in items if item.line})
-        if not wanted:
-            lines_map = {}
-        else:
-            cache = self._queue_live_line_cache
-            entry = cache.get(str(slot))
-            if entry is None or entry[0] != id(raw):
-                lines_map = self._extract_requested_lines(raw, set(wanted))
-                cache[str(slot)] = (id(raw), lines_map, set(wanted))
-            else:
-                _, cached_lines, covered = entry
-                missing = set(wanted) - covered
-                if missing:
-                    # coverage-aware: fill only the uncached lines from the
-                    # SAME unchanged raw text
-                    new_map = self._extract_requested_lines(raw, missing)
-                    new_map.update(cached_lines)
-                    lines_map = new_map
-                    cache[str(slot)] = (id(raw), new_map, covered | missing)
-                else:
-                    lines_map = cached_lines
-
-        for item in items:
-            if item.line and item.line in lines_map:
-                text = lines_map[item.line].strip()
-                if text:
-                    result[item] = (text, False)
-                    continue
-            # Nothing to read it from. A source-referenced item (line > 0) that
-            # cannot be resolved is DETACHED — a stale snapshot is not live and
-            # must not be sent as if it were (T-756). A snapshot item (line 0,
-            # usually moved in from elsewhere) has no source, so it survives.
-            result[item] = (item.text, bool(item.line))
-            
-        return result
-
-    @staticmethod
-    def _extract_requested_lines(raw, wanted):
-        """Extract only ``wanted`` 1-based line numbers without building the
-        full splitlines() list. Stops after the highest requested line."""
-        if not wanted:
-            return {}
-        max_line = max(wanted)
-        wanted = set(wanted)
-        out = {}
-        line_no = 1
-        i = 0
-        n = len(raw)
-        while i < n and line_no <= max_line:
-            j = raw.find("\n", i)
-            if j < 0:
-                j = n
-            if line_no in wanted:
-                out[line_no] = raw[i:j]
-            i = j + 1
-            line_no += 1
-        return out
-
-    def queue_item_live_text(self, slot, item):
-        """The text this item would send right now."""
-        return self.queue_items_live_text(slot, [item])[item]
-
-    def open_queue_dialog(self, master=False):
-        pass
-
-    def open_queue_master(self):
-        pass
 
     def open_conflict_review_dialog(self):
         """In-window review of durable pending Silo conflicts (T-1499/T-1503).

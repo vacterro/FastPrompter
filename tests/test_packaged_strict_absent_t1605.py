@@ -136,3 +136,21 @@ def test_dev_strict_missing_still_raises(backend):
     monkeypatch.setenv(native_backend.ENV, "strict_rust")
     with pytest.raises(native_backend.NativeBackendUnavailable):
         hashtags.extract_tags("#todo")
+
+
+def test_packaged_submodule_absence_still_raises(backend):
+    # HUNT hostile case: top-level package EXISTS (locator finds it) but a
+    # submodule is missing inside it. ModuleNotFoundError fires, yet this
+    # is a broken present artifact -- strict must refuse, not degrade.
+    def _sub(_name):
+        raise ModuleNotFoundError(
+            "No module named 'fastprompter_native._core'")
+
+    monkeypatch = backend
+    monkeypatch.setattr(native_backend, "_is_packaged", lambda: True)
+    monkeypatch.setattr(native_backend, "_locate_native_binary",
+                        lambda: "fake/fastprompter_native/__init__.py")
+    monkeypatch.setattr("importlib.import_module", _sub)
+    monkeypatch.setenv(native_backend.ENV, "strict_rust")
+    with pytest.raises(native_backend.NativeBackendUnavailable):
+        hashtags.extract_tags("#todo")
