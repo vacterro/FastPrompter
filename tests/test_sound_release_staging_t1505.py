@@ -55,7 +55,9 @@ from stage_release import (  # noqa: E402
     stage_release_tree,
 )
 from verify_sound_allowlist import (  # noqa: E402
+    MANIFEST_REL,
     read_manifest,
+    shipped_wavs,
     verify_sound_allowlist,
 )
 
@@ -349,3 +351,29 @@ def test_staging_refuses_a_source_rewrite_during_the_copy(tmp_path, monkeypatch)
     with pytest.raises(SystemExit) as excinfo:
         stage_release_tree(root, tmp_path / "stage")
     assert "source release input changed" in str(excinfo.value)
+
+
+def test_vault_tree_does_not_break_the_allowlist_gate(tmp_path):
+    """Cycle-3: the operator's private _vault library inside the sound
+    tree must not make verify_sound_allowlist permanently red on the
+    operator machine (CI never sees the vault). Vault files are still
+    refused by staging (SOUND02 above) -- only the gate's shipped-set
+    definition changes."""
+    root = tmp_path / "tree"
+    (root / SOUNDS_REL / "_vault" / "fvox").mkdir(parents=True)
+    (root / SOUNDS_REL / "_vault" / "fvox" / "alert.wav").write_bytes(b"RIFF")
+    (root / SOUNDS_REL / "info.txt").write_text("addon folder", encoding="utf-8")
+    for name in ("Click.wav",):
+        (root / SOUNDS_REL / name).write_bytes(b"RIFF")
+    (root / MANIFEST_REL).write_text(
+        (ROOT / MANIFEST_REL).read_text(encoding="utf-8"), encoding="utf-8")
+    # Seed the manifested files so only the vault delta is under test.
+    for rel in (ROOT / MANIFEST_REL).read_text(encoding="utf-8").splitlines():
+        rel = rel.strip()
+        if rel and not rel.startswith("#"):
+            target = root / SOUNDS_REL / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.is_file():
+                target.write_bytes(b"RIFF")
+    assert "vault" not in " ".join(shipped_wavs(root))
+    assert verify_sound_allowlist(root) == 0
