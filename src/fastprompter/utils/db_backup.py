@@ -831,7 +831,6 @@ def _manifest_seq_high_water(root: str) -> int:
     recorded, mirrored, _state = _seq_files_coherent(root)
     _owners, high, scan_state = _chronology_scan(root)
     if scan_state == "unreadable":
-        pair = [v for v in (recorded, mirrored) if v is not None]
         coherent = (recorded is not None and mirrored is not None
                     and recorded == mirrored
                     and recorded >= (high or 0))
