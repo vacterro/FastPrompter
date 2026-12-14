@@ -17275,6 +17275,44 @@ class FastPrompter(
             from fastprompter.core.logging import logger
             logger.exception("Failed to save undo state.")
 
+    def stop_undo_writer(self, timeout_s=2.0):
+        """Ask the persistent undo writer to retire; True when it is gone.
+
+        T-1627: ``_wait_for_undo_saves`` is the CLEAN shutdown drain — it
+        force-flushes the debounce and reports whether history was published.
+        A window that is merely being DISCARDED (test teardown, a profile
+        rebuild, a crash-path retire) never calls it, so its writer thread
+        stayed parked in ``cv.wait()`` for the life of the process. Measuring
+        the XIX suite found twelve of them alive after the tests had finished.
+
+        This is the discard path, and it deliberately does not claim a clean
+        drain: it drops any queued snapshot (the window is going away and a
+        best-effort write is not the caller's promise) and waits bounded for
+        the thread to leave. The undo file is secondary data by design
+        (see ``_dispatch_undo_save``), so discarding is the documented
+        trade here, not a silent data loss.
+        """
+        writer = getattr(self, "_undo_save_writer", None)
+        cv = getattr(self, "_undo_save_cv", None)
+        if writer is None or cv is None:
+            return True
+        with cv:
+            self._undo_save_backlog.clear()
+            self._undo_save_quit = True
+            cv.notify_all()
+        if writer.is_alive():
+            writer.join(max(0.0, float(timeout_s)))
+        if writer.is_alive():
+            return False
+        threads = getattr(self, "_undo_save_threads", None)
+        if threads is not None:
+            threads.discard(writer)
+        self._undo_save_writer = None
+        jobs = getattr(self, "_undo_save_jobs", None)
+        if jobs is not None:
+            jobs.pop(writer, None)
+        return True
+
     def _wait_for_undo_saves(self, timeout_s=2.0):
         """Force the newest pending undo snapshot out, then wait bounded
         time for every tracked undo-file writer to retire.

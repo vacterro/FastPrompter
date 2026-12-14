@@ -23,6 +23,13 @@ def retire(*objects):
 
     Children go with their parent, so passing the top of a tree is enough.
     Already-destroyed objects are skipped instead of raising.
+
+    T-1627: a main window owns a persistent ``fastprompter-undo-write``
+    thread that only the clean-shutdown drain stops. Retiring the window
+    without telling the thread leaves it parked in ``cv.wait()`` for the rest
+    of the process — twelve were measured alive at the end of one full suite.
+    ``stop_undo_writer`` is the discard path (bounded, best-effort) and is
+    called here so a retired window owns nothing that outlives it.
     """
     for obj in objects:
         if obj is None:
@@ -30,6 +37,12 @@ def retire(*objects):
         try:
             if sip.isdeleted(obj):
                 continue
+            stop = getattr(obj, "stop_undo_writer", None)
+            if callable(stop):
+                try:
+                    stop(timeout_s=2.0)
+                except Exception:                       # noqa: BLE001
+                    pass
             obj.deleteLater()
             QApplication.sendPostedEvents(obj, QEvent.Type.DeferredDelete)
         except (RuntimeError, TypeError):

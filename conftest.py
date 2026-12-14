@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -161,6 +162,10 @@ def live_data_dir(_private_data_dir):
 # receiver-specific DeferredDelete helper the suite already owns; nothing
 # process-wide is flushed and production code is untouched.
 _BOUNDARY_CLEANED = {"done": False}
+#: Restore costs at or above this are logged; the list is bounded by
+#: the floor itself (a healthy suite appends nothing).
+_SLOW_RESTORE_FLOOR_S = 1.0
+_slow_restores: list[float] = []
 
 
 def _purge_unit_widget_residue():
@@ -295,7 +300,22 @@ def _restore_app_typography():
     if app.font() != font:
         app.setFont(font)
     if app.styleSheet() != sheet:
+        # T-1627: ``setStyleSheet`` re-polishes EVERY widget the process still
+        # owns, so its cost tracks the process's live widget count rather than
+        # the string (measured: 0.7 ms with 0 live widgets, 401 ms with 6,000).
+        # A slow restore is therefore evidence about leaked widgets; record it
+        # as a number so the next full-suite run names the culprit's cost
+        # instead of ending in an unexplained pytest-timeout thread dump.
+        started = time.perf_counter()
         app.setStyleSheet(sheet)
+        elapsed = time.perf_counter() - started
+        if elapsed >= _SLOW_RESTORE_FLOOR_S:
+            _slow_restores.append(elapsed)
+            sys.stderr.write(
+                f"FP-TYPOGRAPHY-RESTORE {elapsed:.2f}s "
+                f"(#{len(_slow_restores)}) repolish cost is live widget "
+                "history\n")
+            sys.stderr.flush()
 
 
 @pytest.fixture(autouse=True, scope="session")
