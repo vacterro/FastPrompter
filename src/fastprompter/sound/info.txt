@@ -1,0 +1,23 @@
+FastPrompter addon sounds
+=========================
+
+Drop your own .wav files into THIS folder (subfolders are allowed).
+
+Every .wav found here is offered in the sound pickers of Sound Settings, the
+Sound Hub and Problip, alongside the sounds that ship with the app. It is
+stored as an "addon:" reference, so a mapping keeps pointing at your file and
+never at a copy inside the app.
+
+Rules
+-----
+* Only .wav files are used. Other formats are ignored.
+* A folder whose name starts with "_" is skipped (private, like the shipped
+  _vault).
+* A file whose name starts with "_" is skipped as well.
+* Files that are not readable PCM WAV are ignored when they are played; they
+  never crash the app.
+* Nothing here is ever copied into, or deleted from, the sounds that ship
+  with FastPrompter.
+* Nothing here is executed. A .wav is data: no scripts, no plugins.
+
+This file is created once and never overwritten, so you may edit it freely.
