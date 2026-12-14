@@ -353,7 +353,7 @@ def _write_archive(selected: list[tuple[str, pathlib.Path]],
 
 
 def build(root: pathlib.Path, out: pathlib.Path,
-          allow_nonanocanonical: bool = False) -> dict:
+          allow_noncanonical: bool = False) -> dict:
     contract = load_rules(root)
     if contract.problems:
         raise RuntimeError(
@@ -381,7 +381,7 @@ def build(root: pathlib.Path, out: pathlib.Path,
         root, fingerprint=fingerprint, members=len(member_digests))
     pointer = read_pointer(root)
     mismatches = subject_problems(current_subject, pointer)
-    if mismatches and not allow_nonanocanonical:
+    if mismatches and not allow_noncanonical:
         temporary.unlink(missing_ok=True)
         raise RuntimeError(
             "verification subject does not match the recorded canonical "
@@ -407,7 +407,7 @@ def build(root: pathlib.Path, out: pathlib.Path,
     payload["canonical"] = {
         "pointer": read_pointer(root),
         "matched": not mismatches,
-        "override_used": bool(mismatches and allow_nonanocanonical),
+        "override_used": bool(mismatches and allow_noncanonical),
     }
     payload["archive"]["members"] = len(members)
     from audit_privacy_membership import _payload_membership_problems
@@ -456,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
     receipt = args.receipt or (EVIDENCE_DIR / "AUDIT_EXPORT_RECEIPT.json")
     try:
         payload = build(root, out,
-                        allow_nonanocanonical=args.allow_nonanocanonical)
+                        allow_noncanonical=args.allow_noncanonical)
     except Exception as exc:                            # noqa: BLE001
         payload = {
             "schema": 1,
