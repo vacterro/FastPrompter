@@ -1,10 +1,10 @@
 {
   "allow_descendants": true,
   "branch": "main",
-  "head": "d7cf37119ac782246564ab66dfcc60d4757016da",
+  "head": "3d8693df6186daf98db62bcdd3799013863cfe2b",
   "kind": "fastprompter-canonical-subject",
   "lineage_policy": "descendants",
-  "recorded_utc": "2026-12-14T15:51:10Z",
+  "recorded_utc": "2026-12-14T15:56:02Z",
   "schema": 1,
   "version": "0.8.76",
   "worktree": "V:\\___VAC\\__K\\__CODE\\_PY\\_FastPrompter"
