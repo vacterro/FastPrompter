@@ -18,6 +18,7 @@ from contextlib import contextmanager
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+from _isolated_run import ISOLATED_CHILD, run_isolated  # noqa: E402
 from _qt_retire import retire  # noqa: E402
 from PyQt6 import sip  # noqa: E402
 from PyQt6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
@@ -400,6 +401,11 @@ def test_ownership_timer_dialog(host, action):
 @pytest.mark.stress
 def test_repetition_ai_limits_50_cycles(host):
     """Group B: 50 cycles of open_limit_settings_dialog demonstrate ZERO retained growth."""
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_repetition_ai_limits_50_cycles")
+        return
     before_count = len(host.children())
     with auto_finish_dialog("accept"):
         for _ in range(50):
@@ -416,6 +422,11 @@ def test_repetition_ai_limits_50_cycles(host):
 @pytest.mark.stress
 def test_repetition_lightweight_dialogs_20_cycles(host):
     """Group B: 20 cycles each of representative dialog routes demonstrate 0 growth."""
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_repetition_lightweight_dialogs_20_cycles")
+        return
     before_count = len(host.children())
 
     # Silo settings (20 cycles)
@@ -882,6 +893,11 @@ def test_functional_hashtag_navigation(host):
 @pytest.mark.stress
 def test_real_qt_repetition_ai_limits_50_cycles(host):
     """Wave 5: 50 real Qt modal loops of open_limit_settings_dialog demonstrate 0 leak."""
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_real_qt_repetition_ai_limits_50_cycles")
+        return
     before_count = len(host.children())
     for _ in range(50):
         dismiss_active_modal("accept")
@@ -898,6 +914,11 @@ def test_real_qt_repetition_ai_limits_50_cycles(host):
 @pytest.mark.stress
 def test_real_qt_repetition_context_menus_20_cycles(host, monkeypatch):
     """Wave 5: 20 real Qt popup cycles for each context menu route demonstrate 0 leak."""
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_real_qt_repetition_context_menus_20_cycles")
+        return
     initial_menus = [c for c in host.children() if isinstance(c, QMenu)]
     monkeypatch.setattr(host, "_overflow_hidden_buttons", lambda: [("btn_help", host.btn_help)])
 
@@ -926,6 +947,11 @@ def test_real_qt_repetition_context_menus_20_cycles(host, monkeypatch):
 @pytest.mark.stress
 def test_real_qt_repetition_lightweight_dialogs_20_cycles(host):
     """Wave 5: 20 real Qt modal loops for representative dialogs demonstrate 0 leak."""
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_real_qt_repetition_lightweight_dialogs_20_cycles")
+        return
     before_count = len(host.children())
 
     # Silo settings (20 cycles, alternating accept and reject)
