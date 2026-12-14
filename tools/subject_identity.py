@@ -145,6 +145,24 @@ def dirty_state(root: pathlib.Path) -> dict:
     }
 
 
+def publication_state(root: pathlib.Path) -> dict:
+    """Whether the candidate is on a remote, derived from git -- never assumed.
+
+    A receipt that says "ready to publish" while nothing was pushed is the
+    kind of claim this campaign exists to remove.
+    """
+    remotes = _git(root, "branch", "-r", "--contains", "HEAD")
+    remote_branches = sorted(line.strip(" *") for line in remotes.splitlines()
+                             if line.strip())
+    tags = _git(root, "tag", "--points-at", "HEAD")
+    tag_names = sorted(name for name in tags.splitlines() if name.strip())
+    return {
+        "state": "PUBLISHED" if remote_branches or tag_names else "UNPUBLISHED",
+        "remote_branches_containing_head": remote_branches,
+        "tags_pointing_at_head": tag_names,
+    }
+
+
 def native_identity(root: pathlib.Path) -> dict:
     """The native extension that would be loaded from this tree, if present."""
     candidates: list[pathlib.Path] = []
@@ -272,6 +290,7 @@ def subject(root: pathlib.Path, *, fingerprint: str | None = None,
                                "--git-common-dir"),
         },
         "dirty": dirty_state(root),
+        "publication": publication_state(root),
         "versions": versions,
         "fingerprint": {"sha256": fingerprint, "members": members,
                         "algorithm": "sha256(rel\\0content_sha256\\n, sorted)"},

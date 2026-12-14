@@ -147,6 +147,26 @@ def test_an_unreadable_pointer_is_not_treated_as_absent(tmp_path):
     assert any("unreadable" in problem for problem in problems)
 
 
+def test_publication_state_is_derived_not_assumed(tmp_path):
+    """A local-only head must read UNPUBLISHED."""
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True,
+                       capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "audit@example.invalid")
+    git("config", "user.name", "audit")
+    _versions(tmp_path)
+    git("add", "-A")
+    git("commit", "-q", "-m", "candidate")
+
+    assert SI.publication_state(tmp_path)["state"] == "UNPUBLISHED"
+    git("tag", "v0.8.76")
+    published = SI.publication_state(tmp_path)
+    assert published["state"] == "PUBLISHED"
+    assert published["tags_pointing_at_head"] == ["v0.8.76"]
+
+
 def test_fingerprint_is_order_independent_and_content_bound():
     first = [("src/a.py", "a" * 64), ("src/b.py", "b" * 64)]
     reversed_members = list(reversed(first))
