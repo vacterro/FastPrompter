@@ -24,14 +24,15 @@ def _write(root, rel, text):
 
 
 def _versions(root, version="0.8.76", *, pyproject=None, cargo=None,
-              package=None):
+              product=None):
     _write(root, "VERSION", version + "\n")
     _write(root, "pyproject.toml",
            f'[project]\nname = "fastprompter"\nversion = "{pyproject or version}"\n')
     _write(root, "rust/Cargo.toml",
            f'[package]\nname = "fastprompter_native"\nversion = "{cargo or version}"\n')
-    _write(root, "src/fastprompter/__init__.py",
-           f'version = "{package or version}"\n')
+    _write(root, "FastPrompter.pyw",
+           f"# nuitka-project: --product-version={product or version}\n")
+    _write(root, "src/fastprompter/__init__.py", "")
 
 
 def test_agreeing_version_surfaces_are_accepted(tmp_path):
@@ -56,6 +57,16 @@ def test_a_stale_version_surface_fails_the_subject(tmp_path):
          "versions": metadata},
         {"worktree": str(tmp_path), "head": "a" * 40, "version": "0.8.76"})
     assert any("version surfaces disagree" in problem for problem in problems)
+
+
+def test_the_windows_product_version_is_a_required_surface(tmp_path):
+    """0.8.75 in the launcher beside 0.8.76 elsewhere is the measured drift."""
+    _versions(tmp_path, "0.8.76", product="0.8.75")
+
+    metadata = SI.version_metadata(tmp_path)
+
+    assert metadata["surfaces"]["FastPrompter.pyw"] == "0.8.75"
+    assert metadata["agrees"] is False
 
 
 def test_an_unrecorded_subject_fails_closed(tmp_path):

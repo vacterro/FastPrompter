@@ -70,7 +70,14 @@ def _first_version(text: str) -> str | None:
 
 
 def version_metadata(root: pathlib.Path) -> dict:
-    """Every surface that states a product version, plus their agreement."""
+    """Every build surface that states a product version, and their agreement.
+
+    ``FastPrompter.pyw`` carries the Nuitka ``--product-version``, which is what
+    Windows shows in the EXE properties; it drifted to 0.8.75 while VERSION,
+    pyproject and Cargo said 0.8.76, so it is a required surface here.  The
+    package ``__init__`` is optional: this project states its version in file
+    surfaces, and an absent declaration must not read as a disagreement.
+    """
     surfaces: dict[str, str | None] = {}
     version_file = root / "VERSION"
     surfaces["VERSION"] = (version_file.read_text(encoding="utf-8").strip()
@@ -88,18 +95,31 @@ def version_metadata(root: pathlib.Path) -> dict:
                 pyproject.read_text(encoding="utf-8", errors="replace"))
     else:
         surfaces["pyproject.toml"] = None
-    for label, rel in (("rust/Cargo.toml", "rust/Cargo.toml"),
-                       ("src/fastprompter/__init__.py",
-                        "src/fastprompter/__init__.py")):
-        path = root / rel
-        surfaces[label] = (_first_version(
-            path.read_text(encoding="utf-8", errors="replace"))
-            if path.is_file() else None)
+    cargo = root / "rust/Cargo.toml"
+    surfaces["rust/Cargo.toml"] = (_first_version(
+        cargo.read_text(encoding="utf-8", errors="replace"))
+        if cargo.is_file() else None)
+    launcher = root / "FastPrompter.pyw"
+    product = None
+    if launcher.is_file():
+        match = re.search(r"--product-version=([^\s]+)",
+                          launcher.read_text(encoding="utf-8", errors="replace"))
+        product = match.group(1) if match else None
+    surfaces["FastPrompter.pyw"] = product
+    package = root / "src" / "fastprompter" / "__init__.py"
+    if package.is_file():
+        declared_in_package = _first_version(
+            package.read_text(encoding="utf-8", errors="replace"))
+        if declared_in_package:
+            surfaces["src/fastprompter/__init__.py"] = declared_in_package
+    required = ("VERSION", "pyproject.toml", "rust/Cargo.toml",
+                "FastPrompter.pyw")
     declared = {value for value in surfaces.values() if value}
     return {
         "surfaces": surfaces,
         "declared": sorted(declared),
-        "agrees": len(declared) == 1 and all(surfaces.values()),
+        "agrees": (len(declared) == 1
+                   and all(surfaces.get(name) for name in required)),
     }
 
 
