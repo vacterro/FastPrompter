@@ -80,7 +80,7 @@
           "status": "PASS"
         },
         "native_identity_verified": {
-          "detail": "b0aae5c2 strict_rust execution proven",
+          "detail": "b0aae5c2 strict_rust proven",
           "status": "PASS"
         },
         "native_parity": {
@@ -176,10 +176,10 @@
     "canonical_pointer": {
       "allow_descendants": true,
       "branch": "main",
-      "head": "d7cf37119ac782246564ab66dfcc60d4757016da",
+      "head": "ba679db17eacc030d22506cb0bb379637a20233f",
       "kind": "fastprompter-canonical-subject",
       "lineage_policy": "descendants",
-      "recorded_utc": "2026-12-14T15:51:10Z",
+      "recorded_utc": "2026-12-14T15:59:55Z",
       "schema": 1,
       "version": "0.8.76",
       "worktree": "V:\\___VAC\\__K\\__CODE\\_PY\\_FastPrompter"
@@ -188,13 +188,13 @@
       "digest_agrees": true,
       "export_path": ".saipen\\evidence\\t1622\\export\\FastPrompter_XIX.zip",
       "export_present": true,
-      "export_sha256": "98f886fd8eb1728281bb5fa0f43000e3a84cd213c7ca77d5b2f396d547ddfc6d",
-      "members": 10962,
+      "export_sha256": "c862c2fdf6de01dbfe87f871b31c5e31d4b9d16e63fa5e75bd3c93b72a1d4b14",
+      "members": 10960,
       "receipt_path": ".saipen\\evidence\\t1622\\export\\AUDIT_EXPORT_RECEIPT.json",
-      "receipt_sha256": "bae1e3628211a95ba06a7a7066cbe5957aaf91f39249bcab2af93334b16dff83",
-      "recorded_archive_sha256": "98f886fd8eb1728281bb5fa0f43000e3a84cd213c7ca77d5b2f396d547ddfc6d",
+      "receipt_sha256": "2df91316422051bc032e663f19a549fcea0c71c20564129eef9c2687d04cf282",
+      "recorded_archive_sha256": "c862c2fdf6de01dbfe87f871b31c5e31d4b9d16e63fa5e75bd3c93b72a1d4b14",
       "source_review_ready": true,
-      "subject_fingerprint": "b2a4b27fc6beee58e3742b0835baa2b7ab474720961c533ba4b3b604169fb6d3",
+      "subject_fingerprint": "ca1cc5b278bfcc2464c5621105c39dec2f70835e98569170d2cb2e5d122083c5",
       "verdict": "PASS"
     },
     "subject": {
@@ -222,10 +222,10 @@
         "source_head": null
       },
       "dirty": {
-        "has_uncommitted_changes": false,
-        "state": "DIRTY_UNTRACKED",
-        "tracked_changes": 0,
-        "untracked_entries": 2602
+        "has_uncommitted_changes": true,
+        "state": "MIXED",
+        "tracked_changes": 1,
+        "untracked_entries": 2599
       },
       "fingerprint": {
         "algorithm": "sha256(rel\\0content_sha256\\n, sorted)",
@@ -237,8 +237,8 @@
         "branch": "main",
         "common_dir": "V:/___VAC/__K/__CODE/_PY/_FastPrompter/.git",
         "failures": {},
-        "head": "89586d3c714157818978eb6f9e62922373baae14",
-        "head_short": "89586d3"
+        "head": "5ea4e21fe2a3fa1356576234dbbe10b0f77d30b4",
+        "head_short": "5ea4e21"
       },
       "identity_problems": [],
       "native": {
@@ -294,7 +294,7 @@
         "state": "UNPUBLISHED",
         "tags_pointing_at_head": []
       },
-      "recorded_utc": "2026-12-14T15:55:04Z",
+      "recorded_utc": "2026-12-14T16:06:24Z",
       "saipen": {
         "last_event": "7338",
         "phase": "DONE",
@@ -318,7 +318,7 @@
       "worktree": "V:\\___VAC\\__K\\__CODE\\_PY\\_FastPrompter"
     }
   },
-  "generated_utc": "2026-12-14T15:55:05Z",
+  "generated_utc": "2026-12-14T16:06:24Z",
   "kind": "fastprompter-release-receipt",
   "schema": 1,
   "ticket": "T-1622",
