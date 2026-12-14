@@ -34,3 +34,9 @@ src/fastprompter/sound.zip
 # campaign contract forbids.
 .saipen/evidence/t1613-xviii/stale-exe/*.exe
 .saipen/evidence/t1619-night/release/*.exe
+# Recovery preserve bundles are LOCAL preservation copies: a bare git mirror
+# and the worktree tar it came from. They are the same historical-evidence
+# class as the executables above -- recoverable on this machine, never an
+# audit payload. Their inventory and checksums stay exported.
+.saipen/recovery/**/*.git
+.saipen/recovery/**/*.tar
