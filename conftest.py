@@ -302,19 +302,24 @@ def _restore_app_typography():
     if app.styleSheet() != sheet:
         # T-1627: ``setStyleSheet`` re-polishes EVERY widget the process still
         # owns, so its cost tracks the process's live widget count rather than
-        # the string (measured: 0.7 ms with 0 live widgets, 401 ms with 6,000).
-        # A slow restore is therefore evidence about leaked widgets; record it
-        # as a number so the next full-suite run names the culprit's cost
-        # instead of ending in an unexplained pytest-timeout thread dump.
+        # the string. Measured on this tree: 563 widgets -> 510 ms, 1,122 ->
+        # 1,561 ms, 1,681 -> 3,007 ms (superlinear), and 0 widgets -> 0.7 ms.
+        # A slow restore is therefore evidence about accumulated widgets;
+        # record the count BEFORE the call so the next run names the real
+        # culprit instead of ending in an unexplained thread dump.
         started = time.perf_counter()
+        try:
+            live_widgets = len(QApplication.allWidgets())
+        except (RuntimeError, AttributeError):
+            live_widgets = -1
         app.setStyleSheet(sheet)
         elapsed = time.perf_counter() - started
         if elapsed >= _SLOW_RESTORE_FLOOR_S:
             _slow_restores.append(elapsed)
             sys.stderr.write(
                 f"FP-TYPOGRAPHY-RESTORE {elapsed:.2f}s "
-                f"(#{len(_slow_restores)}) repolish cost is live widget "
-                "history\n")
+                f"(#{len(_slow_restores)}, widgets={live_widgets}) "
+                "repolish cost is live widget history\n")
             sys.stderr.flush()
 
 

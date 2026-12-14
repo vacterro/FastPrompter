@@ -16,6 +16,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from _isolated_run import ISOLATED_CHILD, run_isolated
 from PyQt6.QtGui import QFontInfo, QFontMetrics
 from PyQt6.QtWidgets import QApplication
 
@@ -166,7 +167,17 @@ def test_vs06_font_change_does_not_mutate_ui_scale(win):
 
 
 def test_vs07_ui_scale_change_does_not_mutate_editor_font(win):
-    """VS07: scaling UI must not rewrite the editor font preference."""
+    """VS07: scaling UI must not rewrite the editor font preference.
+
+    T-1628: ``_set_unified_scale`` calls ``apply_font`` -> ``setStyleSheet``,
+    which repolishes every widget the process owns. Five scales at 80 % of the
+    full suite is the same unbounded cost that killed the run in VS04.
+    """
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_visual_scale_silo_click_regression.py::"
+            "test_vs07_ui_scale_change_does_not_mutate_editor_font")
+        return
     win.change_font_size(17)
     _APP.processEvents()
     before = _assert_settled(win, "before scale")
@@ -181,7 +192,15 @@ def test_vs07_ui_scale_change_does_not_mutate_editor_font(win):
 
 
 def test_vs15_deferred_events_after_theme_cannot_undo_typography(win):
-    """VS15: deferred Qt events after a theme must not undo the font."""
+    """VS15: deferred Qt events after a theme must not undo the font.
+
+    T-1628: ``change_theme`` repolishes the process; isolated like VS04/VS07.
+    """
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_visual_scale_silo_click_regression.py::"
+            "test_vs15_deferred_events_after_theme_cannot_undo_typography")
+        return
     win.change_font_size(17)
     win.change_theme("Golden Default")
     from PyQt6.QtCore import QCoreApplication, QEvent
