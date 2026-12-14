@@ -292,10 +292,21 @@ def apply_ui_state(main_win, preset) -> None:
             size = int(float(want_font))
         except (TypeError, ValueError):
             size = None
-        if size is not None and not _font_already(main_win, size):
-            change = getattr(main_win, "change_font_size", None)
-            if callable(change):
-                change(size)
+        if size is not None:
+            # T-1626: the runtime value is canonical int; a preset round-trip
+            # stores it as text (`_snapshot_ui_state` stringifies), so a
+            # geometry-only apply left "17" in data and every later comparison
+            # read the font as changed. Normalise FIRST, then decide whether
+            # the control needs re-syncing.
+            try:
+                if not isinstance(main_win.data.get("font_size"), int):
+                    main_win.data["font_size"] = size
+            except (AttributeError, TypeError, RuntimeError):
+                pass
+            if not _font_already(main_win, size):
+                change = getattr(main_win, "change_font_size", None)
+                if callable(change):
+                    change(size)
 
     want_scale = state["ui_scale"]
     if want_scale:

@@ -404,7 +404,17 @@ def _py_generate_custom_theme(c, font_px=DEFAULT_STYLESHEET_FONT_PX):
 
     return {
         "stylesheet": f"""
-QWidget {{ background-color: {c['bg_main']}; color: {c['text_main']}; font-size: {font_px}px; }}
+QWidget {{ background-color: {c['bg_main']}; color: {c['text_main']}; }}
+# T-1626: the font size lives on the CHROME, never on the base QWidget
+# rule. A base-rule pixel size also landed on QTextEdit/QPlainTextEdit and
+# Qt prefers it over the widget's own QFont, so the editor stopped
+# reporting the user's chosen point size (measured: pointSize() == -1).
+# Naming the surfaces that never set a font gives the same app-wide
+# scaling without touching any text surface.
+QLabel, QPushButton, QCheckBox, QRadioButton, QGroupBox, QTabBar::tab,
+QMenu, QMenuBar, QStatusBar, QToolTip, QComboBox, QLineEdit, QTreeView,
+QTableView, QHeaderView, QListWidget, QListView, QSpinBox, QDoubleSpinBox
+{{ font-size: {font_px}px; }}
 QMainWindow {{ background-color: {c['bg_main']}; border: 1px solid {c['border_dark']}; }}
 QTextEdit {{ background-color: {c['bg_text']}; color: {c['text_main']}; border: 1px solid {c['border_dark']}; padding: 2px; }}
 QPushButton {{ background-color: {c['btn_bg']}; color: {c['btn_text']}; border: 1px solid {c['border_dark']}; padding: 2px 4px; }}
