@@ -1,10 +1,11 @@
 {
   "allow_descendants": true,
-  "branch": "integrate/0.8.76",
-  "head": "caf36e6f8fd3ca87d93aab3bcb4973effde84bb9",
+  "branch": "main",
+  "head": "5fbdbe90f4cc5f81942edc985786024c9134db8e",
   "kind": "fastprompter-canonical-subject",
-  "recorded_utc": "2026-12-14T08:01:06Z",
+  "lineage_policy": "descendants",
+  "recorded_utc": "2026-12-14T11:25:29Z",
   "schema": 1,
   "version": "0.8.76",
-  "worktree": "V:\\_TEMP_\\fp-integrate-0876-t1618"
+  "worktree": "V:\\___VAC\\__K\\__CODE\\_PY\\_FastPrompter"
 }

@@ -42,18 +42,30 @@ import subprocess
 import time
 
 POINTER_REL = ".saipen/CANONICAL.json"
+POINTER_KIND = "fastprompter-canonical-subject"
 _VERSION_RE = re.compile(r'^\s*version\s*=\s*"([^"]+)"', re.MULTILINE)
+_HEAD_RE = re.compile(r"^[0-9a-f]{40,64}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _git(root: pathlib.Path, *args: str) -> str:
+def _git_result(root: pathlib.Path, *args: str) -> dict:
+    """Run git and keep the failure: an empty string must never read as CLEAN."""
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), *args],
             capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return proc.stdout.strip() if proc.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "stdout": "", "stderr": "",
+                "returncode": None, "error": f"{type(exc).__name__}: {exc}"}
+    return {"ok": proc.returncode == 0, "stdout": proc.stdout.strip(),
+            "stderr": (proc.stderr or "").strip(),
+            "returncode": proc.returncode, "error": None}
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    result = _git_result(root, *args)
+    return result["stdout"] if result["ok"] else ""
 
 
 def _sha256_file(path: pathlib.Path) -> str:
@@ -124,9 +136,23 @@ def version_metadata(root: pathlib.Path) -> dict:
 
 
 def dirty_state(root: pathlib.Path) -> dict:
-    """Classify local changes without touching them."""
-    status = _git(root, "status", "--porcelain")
-    lines = [line for line in status.splitlines() if line.strip()]
+    """Classify local changes without touching them.
+
+    A failed ``git status`` is UNKNOWN, never CLEAN: an empty stdout from a
+    non-repository or a missing git binary proves nothing about the tree.
+    """
+    result = _git_result(root, "status", "--porcelain")
+    if not result["ok"]:
+        return {
+            "state": "UNKNOWN",
+            "tracked_changes": 0,
+            "untracked_entries": 0,
+            "has_uncommitted_changes": False,
+            "git_error": {"returncode": result["returncode"],
+                          "stderr": result["stderr"],
+                          "error": result["error"]},
+        }
+    lines = [line for line in result["stdout"].splitlines() if line.strip()]
     tracked = [line for line in lines if not line.startswith("??")]
     untracked = [line for line in lines if line.startswith("??")]
     if not lines:
@@ -218,14 +244,27 @@ def artifact_identity(root: pathlib.Path) -> dict:
             "receipt": report_path.relative_to(root).as_posix(),
             "recorded_at": report.get("recorded_at"),
             "native_backend": report.get("native_backend"),
+            "product_version": report.get("product_version")
+            or report.get("exe_product_version"),
+            "source_head": report.get("source_head")
+            or report.get("git_head") or report.get("head"),
+            "recorded": {"path": exe.get("path"), "size": exe.get("size"),
+                         "sha256": exe.get("sha256")},
+            "observed": None,
             "exe": {"path": exe.get("path"), "size": exe.get("size"),
                     "sha256": exe.get("sha256")},
         }
         exe_path = root / "build" / "FastPrompter.exe"
         if exe_path.is_file():
+            observed_size = exe_path.stat().st_size
+            observed_sha = _sha256_file(exe_path)
             artifact["present_in_tree"] = True
-            artifact["exe"]["size"] = exe_path.stat().st_size
-            artifact["exe"]["sha256"] = _sha256_file(exe_path)
+            artifact["observed"] = {"path": "build/FastPrompter.exe",
+                                    "size": observed_size,
+                                    "sha256": observed_sha}
+            # ``exe`` stays the RECORDED claim; ``observed`` is what is on
+            # disk now. Overwriting the claim kept historical receipt
+            # metadata beside a current hash -- the P0-B3 mismatch shape.
     return artifact
 
 
@@ -288,6 +327,28 @@ def read_pointer(root: pathlib.Path) -> dict | None:
     return payload if isinstance(payload, dict) else {"_unreadable": True}
 
 
+def git_identity(root: pathlib.Path) -> dict:
+    """Git identity with failure preserved (no empty-string-as-success)."""
+    head = _git_result(root, "rev-parse", "HEAD")
+    branch = _git_result(root, "rev-parse", "--abbrev-ref", "HEAD")
+    short = _git_result(root, "rev-parse", "--short", "HEAD")
+    common = _git_result(root, "rev-parse", "--path-format=absolute",
+                         "--git-common-dir")
+    failures = {name: {"returncode": res["returncode"],
+                       "stderr": res["stderr"], "error": res["error"]}
+                for name, res in (("head", head), ("branch", branch),
+                                  ("head_short", short),
+                                  ("common_dir", common)) if not res["ok"]}
+    return {
+        "branch": branch["stdout"] if branch["ok"] else "",
+        "head": head["stdout"] if head["ok"] else "",
+        "head_short": short["stdout"] if short["ok"] else "",
+        "common_dir": common["stdout"] if common["ok"] else "",
+        "available": head["ok"],
+        "failures": failures,
+    }
+
+
 def subject(root: pathlib.Path, *, fingerprint: str | None = None,
             members: int | None = None) -> dict:
     """The complete verification subject of ``root``."""
@@ -296,13 +357,7 @@ def subject(root: pathlib.Path, *, fingerprint: str | None = None,
     return {
         "schema": 1,
         "worktree": str(root),
-        "git": {
-            "branch": _git(root, "rev-parse", "--abbrev-ref", "HEAD"),
-            "head": _git(root, "rev-parse", "HEAD"),
-            "head_short": _git(root, "rev-parse", "--short", "HEAD"),
-            "common_dir": _git(root, "rev-parse", "--path-format=absolute",
-                               "--git-common-dir"),
-        },
+        "git": git_identity(root),
         "dirty": dirty_state(root),
         "publication": publication_state(root),
         "versions": versions,
@@ -316,26 +371,131 @@ def subject(root: pathlib.Path, *, fingerprint: str | None = None,
     }
 
 
-def identity_problems(current: dict, pointer: dict | None) -> list[str]:
-    """Reasons ``current`` is not the recorded canonical subject (empty = ok)."""
+def pointer_problems(pointer: dict | None) -> list[str]:
+    """Strict schema for the canonical pointer (XVIII P0-B1).
+
+    An empty or partial dict is not a pointer: without a worktree, a valid
+    HEAD and a version there is nothing to bind a subject to, and silently
+    accepting ``{}`` admitted any tree.  ``lineage_policy`` makes the
+    descendant rule explicit instead of a bare boolean guess.
+    """
     if pointer is None:
-        return ["no canonical subject recorded (.saipen/CANONICAL.json absent)"]
+        return [f"no canonical subject recorded ({POINTER_REL} absent)"]
     if pointer.get("_unreadable"):
         return [f"canonical subject is unreadable: {POINTER_REL}"]
     problems: list[str] = []
-    recorded_root = pointer.get("worktree")
-    if recorded_root and os.path.normcase(os.path.realpath(recorded_root)) != \
+    if pointer.get("schema") != 1:
+        problems.append(
+            f"canonical pointer schema must be 1, got {pointer.get('schema')!r}")
+    if pointer.get("kind") != POINTER_KIND:
+        problems.append(
+            f"canonical pointer kind must be {POINTER_KIND!r}, "
+            f"got {pointer.get('kind')!r}")
+    worktree = pointer.get("worktree")
+    if not isinstance(worktree, str) or not worktree.strip():
+        problems.append("canonical pointer worktree is missing or empty")
+    elif not pathlib.Path(worktree).is_absolute():
+        problems.append(
+            f"canonical pointer worktree is not absolute: {worktree!r}")
+    head = pointer.get("head")
+    if not isinstance(head, str) or not _HEAD_RE.match(head or ""):
+        problems.append(
+            f"canonical pointer head is missing or not a commit id: {head!r}")
+    version = pointer.get("version")
+    if not isinstance(version, str) or not version.strip():
+        problems.append("canonical pointer version is missing or empty")
+    policy = pointer.get("lineage_policy")
+    if policy is None and "allow_descendants" in pointer:
+        policy = "descendants" if pointer.get("allow_descendants") else "exact"
+    if policy not in ("exact", "descendants"):
+        problems.append(
+            "canonical pointer lineage_policy must be 'exact' or "
+            f"'descendants', got {pointer.get('lineage_policy')!r}")
+    return problems
+
+
+def artifact_probe_problems(current: dict) -> list[str]:
+    """Bind recorded artifact, observed EXE and probe to ONE identity (P0-B3)."""
+    problems: list[str] = []
+    artifact = current.get("artifact") or {}
+    observed = artifact.get("observed")
+    recorded = artifact.get("recorded") or artifact.get("exe") or {}
+    recorded_sha = recorded.get("sha256")
+    if artifact.get("receipt") is not None:
+        if not isinstance(recorded_sha, str) or not _SHA256_RE.match(recorded_sha):
+            problems.append(
+                "artifact receipt exe sha256 is missing or malformed: "
+                f"{recorded_sha!r}")
+        if observed is not None:
+            if observed.get("sha256") != recorded_sha:
+                problems.append(
+                    "observed EXE sha256 does not match the recorded "
+                    "artifact receipt (claimed "
+                    f"{str(recorded_sha)[:12]}, observed "
+                    f"{str(observed.get('sha256'))[:12]})")
+            if (isinstance(observed.get("size"), int)
+                    and isinstance(recorded.get("size"), int)
+                    and observed["size"] != recorded["size"]):
+                problems.append(
+                    "observed EXE size does not match the recorded "
+                    "artifact receipt")
+    probe = current.get("probe") or {}
+    if probe.get("present") and probe.get("receipt") is not None:
+        probe_sha = probe.get("exe_sha256")
+        if not isinstance(probe_sha, str) or not _SHA256_RE.match(probe_sha):
+            problems.append(
+                f"probe exe_sha256 is missing or malformed: {probe_sha!r}")
+        else:
+            bound = None
+            if observed is not None:
+                bound = observed.get("sha256")
+            elif isinstance(recorded_sha, str) and _SHA256_RE.match(recorded_sha):
+                bound = recorded_sha
+            if bound is not None and probe_sha != bound:
+                problems.append(
+                    "probe exe_sha256 does not match the artifact EXE "
+                    f"(probe {probe_sha[:12]}, artifact {str(bound)[:12]})")
+        if probe.get("ok") is not True:
+            problems.append("probe receipt does not report ok=true")
+    return problems
+
+
+def identity_problems(current: dict, pointer: dict | None) -> list[str]:
+    """Reasons ``current`` is not the recorded canonical subject (empty = ok)."""
+    problems = pointer_problems(pointer)
+    if problems:
+        return problems
+    assert pointer is not None  # for type checkers; schema already validated
+    recorded_root = pointer["worktree"]
+    if os.path.normcase(os.path.realpath(recorded_root)) != \
             os.path.normcase(os.path.realpath(current["worktree"])):
         problems.append(
             f"worktree mismatch: current {current['worktree']!r} "
             f"is not recorded {recorded_root!r}")
-    recorded_head = pointer.get("head")
-    current_head = current["git"]["head"]
-    if recorded_head and current_head and recorded_head != current_head:
-        # A descendant of the recorded candidate is a newer candidate: that is
-        # the documented convergence target, not a different subject.  A head
-        # outside that lineage is a different tree history and fails closed.
-        descendant = bool(pointer.get("allow_descendants")) and _is_ancestor(
+    # P0-B2: missing Git identity fails closed.  ``head`` empty because git
+    # failed (or the tree is not a repository) admits nothing canonical.
+    if not current["git"].get("available", bool(current["git"].get("head"))):
+        detail = json.dumps(current["git"].get("failures") or {},
+                            sort_keys=True)
+        problems.append(
+            "git identity unavailable (HEAD cannot be resolved); "
+            f"{detail}")
+    if current.get("dirty", {}).get("state") == "UNKNOWN":
+        problems.append(
+            "dirty state is UNKNOWN (git status failed); "
+            + json.dumps(current["dirty"].get("git_error") or {},
+                         sort_keys=True))
+    recorded_head = pointer["head"]
+    current_head = current["git"].get("head") or ""
+    if not current_head:
+        problems.append("current HEAD is empty; cannot admit as canonical")
+    elif recorded_head != current_head:
+        # A descendant of the recorded candidate is a newer candidate only
+        # when the pointer's lineage policy says so.  Any other head --
+        # including one outside the lineage -- fails closed.
+        policy = pointer.get("lineage_policy") or (
+            "descendants" if pointer.get("allow_descendants") else "exact")
+        descendant = policy == "descendants" and _is_ancestor(
             pathlib.Path(current["worktree"]), recorded_head, current_head)
         if not descendant:
             problems.append(
@@ -346,12 +506,13 @@ def identity_problems(current: dict, pointer: dict | None) -> list[str]:
         problems.append(
             "version surfaces disagree: "
             + json.dumps(current["versions"]["surfaces"], sort_keys=True))
-    recorded_version = pointer.get("version")
+    recorded_version = pointer["version"]
     declared = current["versions"]["declared"]
-    if recorded_version and declared and recorded_version not in declared:
+    if recorded_version not in declared:
         problems.append(
             f"version mismatch: current {declared} "
             f"is not recorded {recorded_version}")
+    problems.extend(artifact_probe_problems(current))
     return problems
 
 
@@ -368,22 +529,43 @@ def _is_ancestor(root: pathlib.Path, ancestor: str, descendant: str) -> bool:
 
 
 def record(root: pathlib.Path, *, branch: str | None = None) -> dict:
-    """Write the pointer for ``root``. Returns the written payload."""
+    """Write the pointer for ``root`` atomically. Returns the written payload.
+
+    Refuses to record a tree with no resolvable HEAD or disagreeing version
+    surfaces: the pointer it writes must itself pass the strict schema.
+    """
     payload = subject(root)
+    if not payload["git"].get("available") or not payload["git"].get("head"):
+        raise ValueError(
+            "cannot record a canonical pointer without a resolvable HEAD: "
+            + json.dumps(payload["git"].get("failures") or {}, sort_keys=True))
+    if not payload["versions"]["agrees"]:
+        raise ValueError(
+            "cannot record a canonical pointer while version surfaces "
+            "disagree: "
+            + json.dumps(payload["versions"]["surfaces"], sort_keys=True))
     pointer = {
         "schema": 1,
-        "kind": "fastprompter-canonical-subject",
+        "kind": POINTER_KIND,
         "worktree": payload["worktree"],
         "branch": branch or payload["git"]["branch"],
         "head": payload["git"]["head"],
+        "lineage_policy": "descendants",
         "allow_descendants": True,
         "version": (payload["versions"]["declared"] or [None])[0],
         "recorded_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+    problems = pointer_problems(pointer)
+    if problems:
+        raise ValueError(
+            "refusing to write an invalid canonical pointer: "
+            + "; ".join(problems))
     path = root / POINTER_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(pointer, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8")
+    temporary = path.with_name(path.name + ".partial")
+    temporary.write_text(json.dumps(pointer, indent=2, sort_keys=True) + "\n",
+                         encoding="utf-8")
+    os.replace(temporary, path)
     return pointer
 
 

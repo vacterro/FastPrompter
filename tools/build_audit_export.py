@@ -59,6 +59,7 @@ except ImportError:  # imported as a package module from a test or tool
 from path_identity import canonical_identity, identity_problems
 
 try:
+    import subject_identity as subject_identity_module
     from subject_identity import (
         identity_problems as subject_problems,
     )
@@ -70,6 +71,7 @@ try:
         subject as subject_identity,
     )
 except ImportError:  # imported as a package module from a test or tool
+    from tools import subject_identity as subject_identity_module  # type: ignore[no-redef]
     from tools.subject_identity import (  # type: ignore[no-redef]
         identity_problems as subject_problems,
     )
@@ -417,6 +419,20 @@ def build(root: pathlib.Path, out: pathlib.Path,
         "matched": not mismatches,
         "override_used": bool(mismatches and allow_noncanonical),
     }
+    # XVIII P1-B4: separate status domains.  A diagnostic export proves the
+    # archive is sound; it never proves the subject is canonical or that a
+    # release is ready.  The old single verdict conflated all three.
+    payload["status_domains"] = {
+        "archive_integrity": "FAIL" if problems or final_problems else "PASS",
+        "privacy_membership": "FAIL" if private_hits or missing
+        or final_problems else "PASS",
+        "canonical_identity": "PASS" if not mismatches else "FAIL",
+        "verification_subject": "PASS" if not mismatches else "FAIL",
+        "artifact_identity": "PASS"
+        if not subject_identity_module.artifact_probe_problems(
+            current_subject) else "FAIL",
+        "release_readiness": "FAIL",
+    }
     payload["archive"]["members"] = len(members)
     from audit_privacy_membership import _payload_membership_problems
     _payload_problems, payload_counts = _payload_membership_problems(
@@ -441,7 +457,14 @@ def build(root: pathlib.Path, out: pathlib.Path,
     }
     if final_problems:
         payload["verdict"] = "REJECTED"
+        payload["source_review_ready"] = False
         out.unlink(missing_ok=True)
+    elif mismatches:
+        # Diagnostic export (P1-B4): the archive itself is sound and valid
+        # for examination, but it is NOT canonical verification and NOT
+        # release readiness.  Say so in the verdict, not only in a flag.
+        payload["verdict"] = "DIAGNOSTIC_NONCANONICAL"
+        payload["source_review_ready"] = False
     else:
         payload["verdict"] = "PASS"
         payload["source_review_ready"] = True

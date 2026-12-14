@@ -23,6 +23,27 @@ def _write(root, rel, text):
     return path
 
 
+def _git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True,
+                   capture_output=True)
+
+
+def _init_repo(root, version="0.8.76"):
+    """A committed tree: record() refuses a HEAD-less subject (XVIII P0-B1)."""
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "audit@example.invalid")
+    _git(root, "config", "user.name", "audit")
+    _versions(root, version)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "candidate")
+
+
+def _strict_pointer(root, head, version="0.8.76"):
+    return {"schema": 1, "kind": SI.POINTER_KIND,
+            "worktree": str(root.resolve()), "head": head,
+            "version": version, "lineage_policy": "descendants"}
+
+
 def _versions(root, version="0.8.76", *, pyproject=None, cargo=None,
               product=None):
     _write(root, "VERSION", version + "\n")
@@ -52,10 +73,14 @@ def test_a_stale_version_surface_fails_the_subject(tmp_path):
 
     assert metadata["agrees"] is False
     assert metadata["surfaces"]["pyproject.toml"] == "0.8.73"
+    pointer = _strict_pointer(tmp_path, "a" * 40)
     problems = SI.identity_problems(
-        {"worktree": str(tmp_path), "git": {"head": "a" * 40},
-         "versions": metadata},
-        {"worktree": str(tmp_path), "head": "a" * 40, "version": "0.8.76"})
+        {"worktree": str(tmp_path.resolve()),
+         "git": {"head": "a" * 40, "available": True, "failures": {}},
+         "dirty": {"state": "CLEAN"}, "versions": metadata,
+         "artifact": {"present_in_tree": False, "receipt": None},
+         "probe": {"present": False}},
+        pointer)
     assert any("version surfaces disagree" in problem for problem in problems)
 
 
@@ -82,8 +107,10 @@ def test_an_unrecorded_subject_fails_closed(tmp_path):
 def test_a_different_worktree_fails_closed(tmp_path):
     recorded_root = tmp_path / "integrate"
     other_root = tmp_path / "main"
-    _versions(recorded_root)
-    _versions(other_root, "0.8.73")
+    recorded_root.mkdir()
+    other_root.mkdir()
+    _init_repo(recorded_root, "0.8.76")
+    _init_repo(other_root, "0.8.73")
 
     pointer = SI.record(recorded_root)
     other = SI.subject(other_root)
@@ -95,9 +122,9 @@ def test_a_different_worktree_fails_closed(tmp_path):
 def test_a_head_outside_the_recorded_lineage_fails_closed(tmp_path):
     _versions(tmp_path)
     current = SI.subject(tmp_path)
-    current["git"]["head"] = "f" * 40
-    pointer = {"worktree": str(tmp_path.resolve()), "head": "a" * 40,
-               "allow_descendants": True, "version": "0.8.76"}
+    current["git"] = {"head": "f" * 40, "available": True, "failures": {}}
+    current["dirty"] = {"state": "CLEAN"}
+    pointer = _strict_pointer(tmp_path, "a" * 40)
 
     problems = SI.identity_problems(current, pointer)
 
@@ -126,7 +153,7 @@ def test_a_descendant_of_the_recorded_candidate_is_still_that_candidate(tmp_path
 
 
 def test_the_recorded_candidate_matches_itself(tmp_path):
-    _versions(tmp_path)
+    _init_repo(tmp_path)
 
     pointer = SI.record(tmp_path)
     current = SI.subject(tmp_path)
