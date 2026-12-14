@@ -131,13 +131,27 @@ def test_vs03_switch_silo_a_b_a_keeps_typography(win):
         assert after["ui_scale"] == base["ui_scale"]
 
 
-def test_vs04_theme_repolish_keeps_typography_without_click(win):
-    """VS04: stylesheet repolish must not undo canonical font."""
-    win.change_theme("Golden Vintage")
-    _APP.processEvents()
-    for _ in range(3):
-        _APP.processEvents()
-    _assert_settled(win, "theme repolish")
+def test_vs04_theme_repolish_keeps_typography_without_click():
+    """VS04: a stylesheet repolish must not undo the canonical font.
+
+    T-1628: this test runs in a CHILD PROCESS. ``change_theme`` ->
+    ``apply_theme`` calls ``QApplication.setStyleSheet``, which repolishes every
+    widget the process has ever created: ~0.9 s standalone, but past the 300 s
+    timeout at 80 % of the full suite, where it killed two runs. Standing in a
+    fresh interpreter measures the contract instead of the process's widget
+    history. Every assertion moved with it, and the child also runs a negative
+    control so a comparator that stopped noticing drift fails here.
+    """
+    import subprocess
+    import sys
+
+    child = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "_vs04_theme_child.py")
+    proc = subprocess.run([sys.executable, child], capture_output=True,
+                          text=True, timeout=300)
+    detail = (proc.stdout or "") + (proc.stderr or "")
+    assert proc.returncode == 0, detail[-2000:]
+    assert "VS04_OK" in detail
 
 
 def test_vs06_font_change_does_not_mutate_ui_scale(win):
