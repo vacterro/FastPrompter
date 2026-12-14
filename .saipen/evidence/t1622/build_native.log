@@ -1,0 +1,7 @@
+Toolchain: Python 3.12.13, Nuitka 4.2.1, PyQt6 6.11.0, UPX off
+Starting Nuitka build for FastPrompter...
+Running: V:\___VAC\__K\__CODE\_PY\_FastPrompter\.venv\Scripts\python.exe -m nuitka --include-package-data=tzdata FastPrompter.pyw --include-module=fastprompter.core.hashtags --include-module=fastprompter.core.native_backend --include-package=fastprompter_native --include-data-file=V:\___VAC\__K\__CODE\_PY\_FastPrompter\build\_native_build_identity.json=fastprompter/_native_build_identity.json
+
+[SUCCESS] Build complete: FastPrompter.exe (68.8 MB, sha256 b4bed79798c9a032...)
+artifact gate PASS: 1295 audio entries match the source tree (b4bed79798c9a032...)
+Build report: V:\___VAC\__K\__CODE\_PY\_FastPrompter\build\build_report.json

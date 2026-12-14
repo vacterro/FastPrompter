@@ -6,39 +6,39 @@
     "silos": 50
   },
   "direct_median_ms": {
-    "direct_native.collect_all_50_silos": 17.714,
-    "direct_native.extract_tags_1MB": 15.805,
-    "direct_native.tags_in_line_x20000": 28.538,
-    "direct_python.collect_all_50_silos": 66.086,
-    "direct_python.extract_tags_1MB": 53.837,
-    "direct_python.tags_in_line_x20000": 59.894
+    "direct_native.collect_all_50_silos": 18.584,
+    "direct_native.extract_tags_1MB": 17.614,
+    "direct_native.tags_in_line_x20000": 52.974,
+    "direct_python.collect_all_50_silos": 73.024,
+    "direct_python.extract_tags_1MB": 60.312,
+    "direct_python.tags_in_line_x20000": 70.753
   },
   "median_ms": {
     "python": {
-      "public.collect_all_50_silos": 45.792,
-      "public.extract_tags_1MB": 35.515,
-      "public.find_occurrences_50_silos": 53.278,
-      "public.tag_at_x20000": 88.409,
-      "public.tags_in_line_x20000": 91.06
+      "public.collect_all_50_silos": 73.644,
+      "public.extract_tags_1MB": 60.191,
+      "public.find_occurrences_50_silos": 80.092,
+      "public.tag_at_x20000": 130.226,
+      "public.tags_in_line_x20000": 134.725
     },
     "rust": {
-      "public.collect_all_50_silos": 18.292,
-      "public.extract_tags_1MB": 11.91,
-      "public.find_occurrences_50_silos": 17.479,
-      "public.tag_at_x20000": 94.958,
-      "public.tags_in_line_x20000": 88.712
+      "public.collect_all_50_silos": 18.982,
+      "public.extract_tags_1MB": 17.621,
+      "public.find_occurrences_50_silos": 17.418,
+      "public.tag_at_x20000": 98.029,
+      "public.tags_in_line_x20000": 113.216
     }
   },
   "module": "fastprompter.core.hashtags",
-  "native_version": "0.8.73",
+  "native_version": "0.8.76",
   "output_signatures_match": true,
   "program": "RUST-001",
   "public_speedup_rust_vs_python": {
-    "collect_all_50_silos": 2.503,
-    "extract_tags_1MB": 2.982,
-    "find_occurrences_50_silos": 3.048,
-    "tag_at_x20000": 0.931,
-    "tags_in_line_x20000": 1.026
+    "collect_all_50_silos": 3.88,
+    "extract_tags_1MB": 3.416,
+    "find_occurrences_50_silos": 4.598,
+    "tag_at_x20000": 1.328,
+    "tags_in_line_x20000": 1.19
   },
   "repeat": 7,
   "schema_version": 1

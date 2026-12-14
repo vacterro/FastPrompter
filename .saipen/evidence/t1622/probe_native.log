@@ -1,0 +1,17 @@
+PASS [mutex free before start]
+PASS [starts and stays alive]
+PASS [app owns the writer mutex]
+PASS [second instance hands off and exits]
+PASS [portable data root + database created]
+PASS [database opens at the current schema]
+PASS [graceful shutdown releases the process]
+PASS [mutex released after graceful close]
+PASS [marker persisted through graceful close]
+PASS [all adopted native families executed under strict mode]
+PASS [relaunch acquires the mutex]
+PASS [second graceful shutdown]
+PASS [mutex released after relaunch close]
+PASS [persisted marker survives restart]
+PASS [packaged native receipt survives restart]
+
+All release-probe checks passed. Result: V:\___VAC\__K\__CODE\_PY\_FastPrompter\build\probe_release_result.json

@@ -39,6 +39,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import time
 
 POINTER_REL = ".saipen/CANONICAL.json"
@@ -189,37 +190,386 @@ def publication_state(root: pathlib.Path) -> dict:
     }
 
 
-def native_identity(root: pathlib.Path) -> dict:
-    """The native extension that would be loaded from this tree, if present."""
-    candidates: list[pathlib.Path] = []
-    for pattern in ("src/fastprompter/fastprompter_native*.*",
-                    "src/fastprompter/*_native.*",
-                    "fastprompter_native*.*"):
-        candidates.extend(root.glob(pattern))
-    files = sorted({path for path in candidates
-                    if path.is_file() and path.suffix in (".pyd", ".so", ".dll")})
-    installed: dict = {"found": False}
+# --- native identity -------------------------------------------------------
+#
+# XIX P1-B1: ``find_spec(...).origin`` is a file -- a 159-byte package wrapper
+# included.  Treating it as proof of a native extension made a foreign
+# ``fastprompter_native/__init__.py`` read as ``present=true`` with an
+# ``installed`` record that named the wrapper.  The identity below separates
+# the MODULE ORIGIN (where import would look) from the EXTENSION ARTIFACT
+# (the loadable binary behind it), and promotes nothing to ``verified``
+# without a runtime probe that actually executed native code under
+# ``strict_rust``.  Absence may be stated only when the locator positively
+# returned none; every failure keeps its own state.
+
+NATIVE_STATES = ("absent", "present_unverified", "verified", "mismatch",
+                 "locator_error")
+_EXTENSION_SUFFIXES = (".pyd", ".so", ".dylib")
+_PROBE_MARKER = "FP-NATIVE-PROBE "
+_PROBE_TIMEOUT_SECONDS = 120
+_PROBE_REASON_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+_PROBE_SCRIPT = r"""
+import json
+import os
+import pathlib
+import sys
+
+
+def emit(payload):
+    print("FP-NATIVE-PROBE " + json.dumps(payload, sort_keys=True))
+    raise SystemExit(0)
+
+
+root = pathlib.Path(os.environ.get("FASTPROMPTER_SUBJECT_ROOT", ".")).resolve()
+try:
+    import fastprompter
+except Exception as exc:                                   # noqa: BLE001
+    emit({"state": "mismatch", "reason": "import_failure",
+          "exception": type(exc).__name__})
+try:
+    pathlib.Path(fastprompter.__file__).resolve().relative_to(root)
+except (OSError, ValueError):
+    emit({"state": "mismatch", "reason": "foreign_source"})
+
+try:
+    from fastprompter.core import hashtags, native_backend
+except Exception as exc:                                   # noqa: BLE001
+    emit({"state": "mismatch", "reason": "import_failure",
+          "exception": type(exc).__name__})
+
+module = native_backend.load_native()
+report = native_backend.status(provenance=True)
+admission = report.get("admission") or {}
+base = {
+    "admission": admission,
+    "load_state": report.get("load_state"),
+    "load_error": (report.get("load_error") or {}).get("category"),
+    "native_file": (report.get("provenance") or {}).get("native_file"),
+    "sha256": (report.get("provenance") or {}).get("native_file_sha256"),
+}
+if module is None:
+    base.update({"state": "mismatch",
+                 "reason": base.get("load_error") or "admission_failed"})
+    emit(base)
+try:
+    hashtags.extract_tags("#fp-native-probe #alpha")
+except Exception as exc:                                   # noqa: BLE001
+    base.update({"state": "mismatch", "reason": "strict_execution_failed",
+                 "exception": type(exc).__name__})
+    emit(base)
+base.update({
+    "state": "verified",
+    "strict_execution":
+        native_backend.native_execution_count("hashtags.extract_tags") >= 1,
+    "native_calls": native_backend.native_execution_count(),
+})
+emit(base)
+"""
+
+
+def _locate_installed_native() -> tuple[str, str | None]:
+    """Where ``import fastprompter_native`` would look, without importing it.
+
+    Returns ``(status, origin)``: ``present`` (a module origin exists),
+    ``absent`` (find_spec returned None), ``ambiguous`` (a spec without any
+    file or directory), or ``error`` (the locator itself failed).  Only
+    ``absent`` may be reported as absence.
+    """
     try:
         import importlib.util
 
         spec = importlib.util.find_spec("fastprompter_native")
-    except (ImportError, ValueError, AttributeError):
-        spec = None
-    origin = getattr(spec, "origin", None) if spec is not None else None
-    if origin and pathlib.Path(origin).is_file():
-        installed = {
-            "found": True,
-            "path": str(origin),
-            "bytes": pathlib.Path(origin).stat().st_size,
-            "sha256": _sha256_file(pathlib.Path(origin)),
-        }
-    return {
-        "present": bool(files) or installed["found"],
-        "files": [{"path": path.relative_to(root).as_posix(),
-                   "bytes": path.stat().st_size,
-                   "sha256": _sha256_file(path)} for path in files],
+    except Exception:                                    # noqa: BLE001
+        return "error", None
+    if spec is None:
+        return "absent", None
+    origin = getattr(spec, "origin", None)
+    if origin:
+        return "present", str(origin)
+    locations = list(getattr(spec, "submodule_search_locations", None) or [])
+    if locations:
+        return "present", str(locations[0])
+    return "ambiguous", None
+
+
+def _resolve_extension(origin: str | None) -> pathlib.Path | None:
+    """The loadable binary behind a module origin, or None.
+
+    A package wrapper resolves to its ``__init__.py``; the extension is the
+    leaf module beside it.  The wrapper is never executed to find out.
+    """
+    if not origin:
+        return None
+    path = pathlib.Path(origin)
+    if path.suffix in _EXTENSION_SUFFIXES and path.is_file():
+        return path
+    directories = []
+    if path.is_dir():
+        directories.append(path)
+    elif path.is_file():
+        directories.append(path.parent)
+    leaf = "fastprompter_native"
+    try:
+        import importlib.machinery
+
+        suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES)
+    except Exception:                                    # noqa: BLE001
+        suffixes = ()
+    for directory in directories:
+        for suffix in suffixes + _EXTENSION_SUFFIXES:
+            candidate = directory / f"{leaf}{suffix}"
+            if candidate.is_file():
+                return candidate
+        try:
+            for candidate in sorted(directory.glob(f"{leaf}.*")):
+                if candidate.suffix in _EXTENSION_SUFFIXES:
+                    return candidate
+        except OSError:
+            continue
+    return None
+
+
+def _probe_reason(value) -> str:
+    """A reason code from the probe, or a fixed refusal.
+
+    The probe is a child process; its output is data, not an instruction, and
+    a raw exception string must never reach a receipt.
+    """
+    text = value.strip() if isinstance(value, str) else ""
+    return text if _PROBE_REASON_RE.match(text) else "probe_rejected"
+
+
+def _bounded_text(value, limit: int = 120) -> str | None:
+    if type(value) is not str:
+        return None
+    return value if 0 < len(value) <= limit and value.isprintable() else None
+
+
+def _native_runtime_probe(root: pathlib.Path,
+                          expected_sha: str | None = None) -> dict:
+    """Run the canonical backend in an isolated interpreter, under strict mode.
+
+    This is the only step that says ``verified``: the child imports the
+    module through ``fastprompter.core.native_backend`` (the same admission
+    contract the application enforces), dispatches a pure function under
+    ``FASTPROMPTER_RUST_BACKEND=strict_rust``, and must report a native
+    execution.  The digest of the file the loader used is compared with the
+    one this process resolved before the child ran, so a swap between the two
+    reads is a mismatch, not a pass.
+    """
+    env = {key: value for key, value in os.environ.items()
+           if key != "FASTPROMPTER_RUST_BACKEND"}
+    env["FASTPROMPTER_RUST_BACKEND"] = "strict_rust"
+    env["FASTPROMPTER_SUBJECT_ROOT"] = str(pathlib.Path(root).resolve())
+    source = str(pathlib.Path(root).resolve() / "src")
+    env["PYTHONPATH"] = source + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _PROBE_SCRIPT],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", env=env, cwd=str(pathlib.Path(root).resolve()),
+            timeout=_PROBE_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("native probe could not be executed") from None
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith(_PROBE_MARKER):
+            try:
+                payload = json.loads(line[len(_PROBE_MARKER):])
+            except ValueError:
+                break
+            if isinstance(payload, dict):
+                if expected_sha and payload.get("sha256") != expected_sha:
+                    payload["state"] = "mismatch"
+                    payload["reason"] = "digest_disagreement"
+                return payload
+    return {"state": "mismatch", "reason": "probe_unreadable"}
+
+
+def _native_probe_problems(payload) -> dict | None:
+    """Validate the child's report; return a mismatch record or None."""
+    if not isinstance(payload, dict):
+        return {"reason": "probe_unreadable"}
+    state = payload.get("state")
+    if state != "verified":
+        return {"reason": _probe_reason(payload.get("reason"))}
+    if payload.get("strict_execution") is not True:
+        return {"reason": "native_not_executed"}
+    if _bounded_text(payload.get("sha256"), 64) is None:
+        return {"reason": "probe_digest_missing"}
+    return None
+
+
+def _native_admission_binding(payload: dict) -> dict:
+    """The closed subset of admission facts a receipt may carry."""
+    admission = payload.get("admission")
+    if not isinstance(admission, dict):
+        return {}
+    fields = ("packaged", "app_version", "native_version", "backend_api",
+              "unicode_data_version", "native_abi", "target_arch",
+              "target_os", "build_profile", "build_identity",
+              "artifact_identity")
+    binding = {}
+    for field in fields:
+        value = admission.get(field)
+        if type(value) in (int, bool) or value is None:
+            binding[field] = value
+        elif type(value) is str and _bounded_text(value, 256) is not None:
+            binding[field] = value
+    return binding
+
+
+def _inside_tree(root: pathlib.Path, path: pathlib.Path) -> bool:
+    try:
+        path.resolve().relative_to(pathlib.Path(root).resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def native_identity(root: pathlib.Path) -> dict:
+    """What the native backend of THIS tree would actually execute.
+
+    ``state`` is one of ``absent``, ``present_unverified``, ``verified``,
+    ``mismatch`` or ``locator_error``.  Presence of a wrapper package or a
+    tree-local ``.pyd`` is reported, never promoted: only a runtime probe that
+    imported the extension through the canonical admission contract and
+    executed it reports ``verified``.
+    """
+    root = pathlib.Path(root)
+    files: list[dict] = []
+    if root.is_dir():
+        candidates: list[pathlib.Path] = []
+        for pattern in ("src/fastprompter/fastprompter_native*.*",
+                        "src/fastprompter/*_native.*",
+                        "fastprompter_native*.*"):
+            candidates.extend(root.glob(pattern))
+        seen: set[pathlib.Path] = set()
+        for path in sorted(candidates):
+            if path in seen or not path.is_file():
+                continue
+            if path.suffix not in _EXTENSION_SUFFIXES:
+                continue
+            seen.add(path)
+            files.append({"path": path.relative_to(root).as_posix(),
+                          "bytes": path.stat().st_size,
+                          "sha256": _sha256_file(path)})
+
+    status, origin = _locate_installed_native()
+    extension = _resolve_extension(origin)
+    installed: dict = {"found": status in ("present", "ambiguous"),
+                       "path": origin}
+    payload: dict = {
+        "state": "absent",
+        "present": False,
+        "files": files,
         "installed": installed,
+        "extension": None,
+        "runtime": None,
+        "mismatch": None,
+        "verified": False,
+        "inside_tree": None,
     }
+    if status == "error":
+        payload.update({"state": "locator_error", "present": None,
+                        "error": "locator_error"})
+        return payload
+    if status == "ambiguous":
+        payload.update({"state": "present_unverified", "present": True,
+                        "error": "locator_ambiguous"})
+        return payload
+    if status == "absent" and not files:
+        return payload
+    if status == "absent":
+        # A tree-local binary exists but nothing installs it: present,
+        # unverified -- the same class as a wrapper without leaves.
+        payload.update({"state": "present_unverified", "present": True})
+        return payload
+
+    installed["extension_resolved"] = extension is not None
+    if extension is not None:
+        installed["sha256"] = _sha256_file(extension)
+        inside = _inside_tree(root, extension)
+        payload["inside_tree"] = inside
+        payload["extension"] = {
+            "path": str(extension),
+            "filename": extension.name,
+            "bytes": extension.stat().st_size,
+            "sha256": installed["sha256"],
+            "inside_tree": inside,
+        }
+    if extension is None:
+        payload.update({"state": "present_unverified", "present": True})
+        return payload
+
+    try:
+        probe = _native_runtime_probe(root, expected_sha=installed["sha256"])
+    except Exception:                                    # noqa: BLE001
+        probe = None
+    if probe is None:
+        payload.update({"state": "present_unverified", "present": True,
+                        "error": "probe_failed"})
+        return payload
+    # The probe runs in another process between two reads of the artifact, so
+    # the digest agreement is enforced HERE as well as inside the probe: a
+    # report about a different file is not a report about this one.
+    reported_sha = probe.get("sha256")
+    if probe.get("state") == "verified" and reported_sha != installed["sha256"]:
+        probe = dict(probe, state="mismatch", reason="digest_disagreement")
+    payload["runtime"] = {
+        "state": probe.get("state") if probe.get("state") in
+        ("verified", "mismatch") else "mismatch",
+        "strict_execution": probe.get("strict_execution") is True,
+        "native_calls": (probe.get("native_calls")
+                         if type(probe.get("native_calls")) is int
+                         and 0 <= probe.get("native_calls") <= 10 ** 9
+                         else None),
+        "admission": _native_admission_binding(probe),
+    }
+    problem = _native_probe_problems(probe)
+    if problem is None:
+        # Development admission tolerates a patch/minor drift inside one
+        # line; a RECEIPT may not.  In a source tree the extension must name
+        # the tree's own version, or the subject would describe a native
+        # artifact from another candidate (0.8.73 pyd in a 0.8.76 tree).
+        tree_version = None
+        version_file = root / "VERSION"
+        if version_file.is_file():
+            tree_version = version_file.read_text(
+                encoding="utf-8", errors="replace").strip() or None
+        admission = _native_admission_binding(probe)
+        native_version = admission.get("native_version")
+        if tree_version and native_version != tree_version:
+            problem = {"reason": "stale_native_version",
+                       "tree_version": tree_version,
+                       "native_version": native_version}
+    if problem is None and not payload["inside_tree"]:
+        problem = {"reason": "foreign_installation"}
+    if problem is not None:
+        payload.update({"state": "mismatch", "present": True,
+                        "mismatch": problem})
+        return payload
+    payload.update({"state": "verified", "present": True, "verified": True})
+    return payload
+
+
+def native_problems(current: dict) -> list[str]:
+    """Native identity facts that must fail canonical admission.
+
+    Absence is not a defect of a source tree and unverified presence is a
+    legitimate ``RUST-001`` deployment choice; a *proven* mismatch (stale
+    version, foreign installation, digest disagreement) or an unreadable
+    locator is.  Silence here was how a foreign wrapper became ``present``.
+    """
+    native = current.get("native") or {}
+    state = native.get("state")
+    if state in (None, "absent", "present_unverified", "verified"):
+        return []
+    if state == "locator_error":
+        return ["native locator failed; absence cannot be claimed"]
+    reason = (native.get("mismatch") or {}).get("reason") or "unknown"
+    return [f"native extension is not the tree's own build: {reason}"]
 
 
 def _newest(root: pathlib.Path, pattern: str) -> pathlib.Path | None:

@@ -8447,16 +8447,26 @@ class FastPrompter(
                 self,
                 lambda window: window._deferred_silo_refresh(attempts - 1)))
     def _update_visible_silo_count(self):
-        if hasattr(self, "silos_widget") and self.silos_widget.height() > 0:
+        widget = getattr(self, "silos_widget", None)
+        if widget is not None and widget.height() > 0:
+            # T-1624: the SAME widget renders the sidebar (a column) and the
+            # tab strip (a row). Reading only the height made the tab strip —
+            # 21 px tall by design — report capacity 1, so the strip showed a
+            # single tab and every drag looked like it did nothing.
+            horizontal = bool(getattr(widget, "horizontal", False))
+            extent = widget.width() if horizontal else widget.height()
+            spacing = 2
             estimate = int(24 * getattr(self, "_ui_scale", 0.5))
             for btn in getattr(self, "silo_buttons", []):
-                bh = btn.height() if btn.isVisible() else btn.sizeHint().height()
+                if horizontal:
+                    bh = btn.width() if btn.isVisible() else btn.sizeHint().width()
+                else:
+                    bh = btn.height() if btn.isVisible() else btn.sizeHint().height()
                 if bh > 0:
                     estimate = bh
                     break
-            spacing = 2
             self._visible_silos = max(
-                1, (self.silos_widget.height() + spacing) // (estimate + spacing)
+                1, (extent + spacing) // (estimate + spacing)
             )
         else:
             self._visible_silos = getattr(self, "_visible_silos", 10)
@@ -26303,6 +26313,20 @@ class FastPrompter(
             shortcut.activated.connect(slot)
             self._app_shortcuts.append(shortcut)
 
+        # T-1626: font zoom used to live ONLY in VaultTextEdit.keyPressEvent,
+        # so Ctrl+Plus/Minus did nothing whenever the editor was not focused.
+        # These are application-wide so one chord works from any widget; the
+        # editor keeps its own handler (it also plays the zoom cue), and the
+        # two never double-fire because a QShortcut is consumed before the
+        # focused widget sees the key.
+        add_fixed("Ctrl+=", lambda: self.adjust_font_size(1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl++", lambda: self.adjust_font_size(1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+-", lambda: self.adjust_font_size(-1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+_", lambda: self.adjust_font_size(-1),
+                  Qt.ShortcutContext.ApplicationShortcut)
         add_fixed("Ctrl+Shift+Z", self._smart_redo)
         # Ctrl+Y was text-only (handled inside the editor), so a data undo had
         # exactly one redo key and you had to know which one.

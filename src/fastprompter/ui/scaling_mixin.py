@@ -254,11 +254,34 @@ class ScalingMixin:
             self.setMinimumSize(max(320, int(480 * value)), max(240, int(320 * value)))
 
     def adjust_font_size(self, step):
-        """Adjust font size by step, clamped within font_spin range."""
-        base = int(self.font_spin.value())
-        new_size = max(self.font_spin.minimum(), min(self.font_spin.maximum(), base + step))
-        if new_size != base:
-            self.font_spin.setValue(new_size)
+        """Change the app-wide font size by ``step`` points (Ctrl+/-).
+
+        T-1626: the persisted ``data["font_size"]`` is the authority. The
+        settings spin box is only a VIEW of it: it can be missing before the
+        panel is built, and reading it first made a zoom land on the spin
+        box's own initial value (measured: 11 -> 12 instead of 11 -> 13).
+        """
+        try:
+            base = int(float(self.data.get("font_size", 11)))
+        except (TypeError, ValueError, AttributeError):
+            base = 11
+        low, high = 8, 48
+        spin = getattr(self, "font_spin", None)
+        if spin is not None and not _is_deleted(spin):
+            try:
+                low = max(low, int(spin.minimum()))
+                high = max(low, int(spin.maximum()))
+            except (RuntimeError, TypeError, ValueError):
+                pass
+        new_size = max(low, min(high, base + step))
+        if new_size == base:
+            return
+        change = getattr(self, "change_font_size", None)
+        if callable(change):
+            change(new_size)
+        else:
+            self.data["font_size"] = new_size
+            self.apply_font()
 
     def adjust_ui_scale(self, delta):
         """Fine-adjust the unified scale (Ctrl+plus / Ctrl+minus)."""

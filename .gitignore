@@ -110,6 +110,17 @@ src/fastprompter/_extract.txt
 .saipen/recovery/settled/
 .saipen/recovery/conformance/*_FAIL.json
 .saipen/recovery/manual-state-repair/
+# Recovery snapshots are local preservation copies: whole-tree archives there
+# carry the operator's audio and databases, and one such .tar sat untracked
+# where `git add -A` would have published it.  The containers stay on disk,
+# never in a push (T-1622).
+.saipen/recovery/**/*.tar
+.saipen/recovery/**/*.zip
+.saipen/recovery/**/*.7z
+.saipen/recovery/**/*.rar
+.saipen/recovery/**/*.gz
+.saipen/recovery/**/*.xz
+.saipen/recovery/**/*.bz2
 .saipen/scratch/
 
 # saipen machine-local in-flight state (T-1241): OS writer locks, liveness

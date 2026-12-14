@@ -1,0 +1,49 @@
+{
+  "extension": {
+    "bytes": 2910362,
+    "filename": "fastprompter_native.pyd",
+    "inside_tree": true,
+    "path": "V:\\___VAC\\__K\\__CODE\\_PY\\_FastPrompter\\.venv\\Lib\\site-packages\\fastprompter_native\\fastprompter_native.pyd",
+    "sha256": "b0aae5c28c472e2b2ed097f3dffaa7c797bf604db8a6aeac3105af8a1cc22cac"
+  },
+  "git_head": "645021c5003586ad07b4b74177bf97c0d943cf71",
+  "kind": "fastprompter-native-identity-receipt",
+  "manifest": {
+    "backend_api": 1,
+    "build_profile": "release",
+    "cargo_lock_sha256": "42b8d419f8aa5f7cdbf6a0c3c27430107ee656417bd12a4e78a6a3669569b7ab",
+    "native_abi": "abi3-py312",
+    "native_artifact_sha256": "b0aae5c28c472e2b2ed097f3dffaa7c797bf604db8a6aeac3105af8a1cc22cac",
+    "native_version": "0.8.76",
+    "product_version": "0.8.76",
+    "rust_sources_sha256": "7e7b9b6aaec481b96cbb3cd3bd12b3c13ccae69f4c6344c7e820fbe93590ddcc",
+    "target_arch": "x86_64",
+    "target_os": "windows",
+    "toolchain_id": "1.97.1|8bab26f4f68e0e26f0bb7960be334d5b520ea452|x86_64-pc-windows-gnu|stable",
+    "unicode_data_version": "15.0.0"
+  },
+  "recorded_utc": "2026-12-14T13:01:33Z",
+  "runtime": {
+    "admission": {
+      "app_version": "0.8.76",
+      "artifact_identity": "development",
+      "backend_api": 1,
+      "build_identity": "fastprompter-native/0.8.76/api1/u15.0.0/x86_64-windows/release",
+      "build_profile": "release",
+      "native_abi": "abi3-py312",
+      "native_version": "0.8.76",
+      "packaged": false,
+      "target_arch": "x86_64",
+      "target_os": "windows",
+      "unicode_data_version": "15.0.0"
+    },
+    "native_calls": 1,
+    "state": "verified",
+    "strict_execution": true
+  },
+  "schema": 1,
+  "state": "verified",
+  "ticket": "T-1622",
+  "verified": true,
+  "version": "0.8.76"
+}

@@ -3283,3 +3283,4 @@
 - 13.12.26 04:04 [E-7335] [parent: E-7334] [T-1609] [agent: saipen-cli] [op: transition-8b5fa9d342fd4051a294a1765a407a76] RUN: transition to REVIEW -- post-verify gates
 - 13.12.26 04:04 [E-7336] [parent: E-7335] [T-1609] [agent: saipen-cli] [op: transition-8ab737e7ca6d4729942999737185829c] RUN: transition to SHIP -- post-verify gates
 - 13.12.26 04:04 [E-7337] [parent: E-7336] [T-1609] [agent: saipen-cli] [op: finish-da15890b79f74adf94b6f9c4327d7026] DEC: ticket finished via SAIOPS -- completion (from SHIP); publication_state pending; release route: saipen cohort ship <C-###> (a released batch names this ticket, flipping the state to published)
+- 14.12.26 11:46 [E-7338] [parent: E-7337] [agent: saipen-cli] [op: checkpoint-f41e6a57b6f04006bd88b0771689adf8] RUN: XVIII Waves A-F: merge 5fbdbe9 main=canonical 0.8.76, strict subject gate, AUDAPACK a9cfd91 central pointer, fresh export PASS 9697d9a6, battery 103pass; Wave H full-suite/native pending

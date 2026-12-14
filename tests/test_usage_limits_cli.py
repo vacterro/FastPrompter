@@ -498,8 +498,8 @@ class TestQuotaReadsAreFree:
 
     def test_claude_provider_surfaces_cli_error_over_generic_bridge_hint(
             self, tmp_path, monkeypatch):
-        from fastprompter.core.usage_limits.providers.claude import ClaudeProvider
         from fastprompter.core.usage_limits.providers import claude as claude_mod
+        from fastprompter.core.usage_limits.providers.claude import ClaudeProvider
         home = tmp_path / ".claude"
         home.mkdir()
         (home / "settings.json").write_text("{}", encoding="utf-8")

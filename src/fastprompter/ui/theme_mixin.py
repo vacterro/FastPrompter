@@ -147,6 +147,13 @@ class ThemeMixin:
         self._refresh_theme_cache()
         self.apply_theme()
 
+    def _stylesheet_font_px(self) -> int:
+        """The persisted font size as a QSS pixel value (T-1626)."""
+        try:
+            return max(8, min(48, int(float(self.data.get("font_size", 11)))))
+        except (TypeError, ValueError, AttributeError):
+            return 11
+
     def apply_theme(self):
         """Apply the active theme stylesheet to all themed widgets."""
         self._refresh_theme_cache()
@@ -157,7 +164,8 @@ class ThemeMixin:
                 theme_name = "Default"
                 theme = THEMES["Default"]
             else:
-                theme = generate_custom_theme(c)
+                theme = generate_custom_theme(
+                    c, font_px=self._stylesheet_font_px())
             # Update cache so _theme_val() and other consumers get the correct
             # custom theme instead of the Default fallback from _refresh_theme_cache().
             self._theme_cache = theme
@@ -166,6 +174,13 @@ class ThemeMixin:
                 theme_name = "Default"
             self._refresh_theme_cache()
             theme = self._theme_cache
+            # T-1626: built-in themes carry a literal 11px in their global
+            # QWidget rule, which beats QApplication.setFont. Rebuild the
+            # same palette with the configured size so one setting scales
+            # every widget instead of only the editor.
+            palette = theme.get("raw_colors") or {}
+            theme = generate_custom_theme(
+                palette, font_px=self._stylesheet_font_px())
 
         # Suppress the native dotted focus-rect Qt draws on buttons after a
         # click — every theme is a solid chrome-less skin, so that rectangle

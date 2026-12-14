@@ -331,10 +331,26 @@ CUSTOM_COLOR_DEFAULTS = {
     "notif_btn_pressed": "#434343",
 }
 
-def _py_generate_custom_theme(c):
+#: The global QSS font size the themes shipped with. It is a FLOOR/default,
+#: not a constant: ``font_px`` lets the one persisted font-size setting drive
+#: every widget, which a literal in the global ``QWidget`` rule blocked.
+DEFAULT_STYLESHEET_FONT_PX = 11
+
+
+def _safe_font_px(value, default: int = DEFAULT_STYLESHEET_FONT_PX) -> int:
+    """A usable QSS pixel size, clamped to what the font control offers."""
+    try:
+        size = int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+    return max(8, min(48, size))
+
+
+def _py_generate_custom_theme(c, font_px=DEFAULT_STYLESHEET_FONT_PX):
     # copy first: this used to c.setdefault() straight into the caller's dict,
     # silently mutating shared config references
     c = dict(c or {})
+    font_px = _safe_font_px(font_px)
     
     # 1. Base tokens defaults (only those that notification tokens might derive from)
     for k in ["bg_main", "bg_text", "text_main", "border_light", "border_dark", "btn_bg", "btn_text", "btn_pressed", "accent"]:
@@ -388,7 +404,7 @@ def _py_generate_custom_theme(c):
 
     return {
         "stylesheet": f"""
-QWidget {{ background-color: {c['bg_main']}; color: {c['text_main']}; font-size: 11px; }}
+QWidget {{ background-color: {c['bg_main']}; color: {c['text_main']}; font-size: {font_px}px; }}
 QMainWindow {{ background-color: {c['bg_main']}; border: 1px solid {c['border_dark']}; }}
 QTextEdit {{ background-color: {c['bg_text']}; color: {c['text_main']}; border: 1px solid {c['border_dark']}; padding: 2px; }}
 QPushButton {{ background-color: {c['btn_bg']}; color: {c['btn_text']}; border: 1px solid {c['border_dark']}; padding: 2px 4px; }}
@@ -415,8 +431,8 @@ QDockWidget::title {{ padding: 1px; border: 1px solid {c['border_dark']}; backgr
         "active_temp_color": c['btn_bg'],
         "inactive_temp_color": c['bg_main'],
         "tray_color": c['accent'],
-        "btn_new": f"background-color: {c['btn_bg']}; color: {c['text_main']}; font-weight: bold; font-size: 11px; padding: 4px; border: 1px solid {c['border_dark']};",
-        "btn_save": f"background-color: {c['btn_bg']}; color: {c['text_main']}; font-weight: bold; font-size: 11px; padding: 4px; border: 1px solid {c['border_dark']};",
+        "btn_new": f"background-color: {c['btn_bg']}; color: {c['text_main']}; font-weight: bold; font-size: {font_px}px; padding: 4px; border: 1px solid {c['border_dark']};",
+        "btn_save": f"background-color: {c['btn_bg']}; color: {c['text_main']}; font-weight: bold; font-size: {font_px}px; padding: 4px; border: 1px solid {c['border_dark']};",
         "lbl_help": f"font-size: 12px; color: {c['text_main']};",
         "lbl_title": f"font-weight: bold; color: {c['text_main']};",
         "mini_settings": f"QFrame {{ background-color: {c['bg_main']}; border: 1px solid {c['border_dark']}; padding: 0px; }}",
@@ -813,7 +829,8 @@ def control_surfaces_qss(raw_colors):
         unsupported_reason=reason)
 
 
-def generate_custom_theme(c):
+def generate_custom_theme(c, font_px=DEFAULT_STYLESHEET_FONT_PX):
+    font_px = _safe_font_px(font_px)
     reason = None
     if c is not None and not isinstance(c, dict):
         reason = "themes.generate_custom_theme_input"
@@ -829,7 +846,7 @@ def generate_custom_theme(c):
     healed = _healed_items(c) if reason is None else {}
 
     def _python_result():
-        return _py_generate_custom_theme(healed)
+        return _py_generate_custom_theme(healed, font_px=font_px)
 
     # Adoption Policy 2.0 (T-1598): measured 0.765x / 0.700x
     # (themes_bench.json) — healing mirrors + row extraction + flat-dict

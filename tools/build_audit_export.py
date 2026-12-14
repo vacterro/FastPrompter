@@ -56,7 +56,13 @@ except ImportError:  # imported as a package module from a test or tool
         scan_candidates,
     )
 
-from path_identity import canonical_identity, identity_problems
+try:
+    from path_identity import canonical_identity, identity_problems
+except ImportError:  # imported as a package module from a test or tool
+    from tools.path_identity import (  # type: ignore[no-redef]
+        canonical_identity,
+        identity_problems,
+    )
 
 try:
     import subject_identity as subject_identity_module
@@ -281,7 +287,7 @@ def _selection(root: pathlib.Path, contract: Contract) -> tuple[
 def _manifest_payload(root: pathlib.Path, contract: Contract,
                       selected: list[tuple[str, pathlib.Path]],
                       counts: dict, archive_path: pathlib.Path,
-                      archive_sha256: str) -> dict:
+                      archive_sha256: str, subject: dict | None = None) -> dict:
     policy = {}
     for rel in POLICY_INPUTS:
         path = root / rel
@@ -293,12 +299,21 @@ def _manifest_payload(root: pathlib.Path, contract: Contract,
             "reason": ("policy input contains the private path inventory; "
                        "identity is bound by hash, contents stay local"),
         }
-    git_head = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "HEAD"],
-        capture_output=True, text=True, timeout=30).stdout.strip()
-    git_dirty = bool(subprocess.run(
-        ["git", "-C", str(root), "status", "--porcelain"],
-        capture_output=True, text=True, timeout=120).stdout.strip())
+    # XIX P1-C1: the git facts below are READ FROM THE SUBJECT, not sampled
+    # again.  A second `git rev-parse` here could name a commit that is not
+    # the one the subject (and therefore the receipt) describes.
+    if subject is not None:
+        git_head = (subject.get("git") or {}).get("head") or None
+        git_dirty = (subject.get("dirty") or {}).get("state") != "CLEAN"
+        git_source = "subject"
+    else:                                               # diagnostic callers only
+        git_head = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        git_dirty = bool(subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=120).stdout.strip())
+        git_source = "direct"
     required = _required_paths(contract)
     included = {rel for rel, _path in selected}
     return {
@@ -309,6 +324,7 @@ def _manifest_payload(root: pathlib.Path, contract: Contract,
             "root": str(root),
             "git_head": git_head,
             "git_dirty": git_dirty,
+            "git_facts_from": git_source,
         },
         "policy": {
             "inputs": policy,
@@ -331,14 +347,23 @@ def _manifest_payload(root: pathlib.Path, contract: Contract,
 
 
 def _write_archive(selected: list[tuple[str, pathlib.Path]],
-                   destination: pathlib.Path) -> list[tuple[str, str]]:
+                   destination: pathlib.Path,
+                   barrier=None) -> list[tuple[str, str]]:
     """Write the archive and hash each member in the same read pass.
 
     Returns ``(member identity, sha256)`` pairs so the subject fingerprint
     describes the bytes actually archived, not a second scan of the tree that
     may have changed between passes.
+
+    XIX P1-C1: the pairs describe the SOURCE BYTES at the instant they were
+    read, but the archive's own subject fields (HEAD, dirty class, version
+    surfaces, native identity) are sampled in another pass.  A source mutation
+    during the write would otherwise let a receipt claim a coherent snapshot
+    that never existed.  ``barrier`` is the deterministic test seam: it runs
+    between the member write and the post-write re-read, so a control can
+    mutate the tree at exactly that point without sleeping.
     """
-    members: list[tuple[str, str]] = []
+    members: list[tuple[str, str, int]] = []
     with zipfile.ZipFile(destination, "w", allowZip64=True) as bundle:
         for rel, path in selected:
             info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
@@ -346,23 +371,125 @@ def _write_archive(selected: list[tuple[str, pathlib.Path]],
             info.create_system = 3
             info.external_attr = (stat.S_IFREG | 0o644) << 16
             digest = hashlib.sha256()
+            size = 0
             with path.open("rb") as source, bundle.open(info, "w") as target:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
                     digest.update(chunk)
                     target.write(chunk)
-            members.append((rel, digest.hexdigest()))
-    return members
+                    size += len(chunk)
+            members.append((rel, digest.hexdigest(), size))
+    if barrier is not None:
+        barrier("after_write")
+    # Re-read every member: identical bytes mean the archive and the tree
+    # still describe one state.  A changed byte, size, or vanished file is a
+    # mutation during the write and the caller must refuse, not "retry".
+    changed: list[str] = []
+    for rel, sha, size in members:
+        path = next(item for identity, item in selected if identity == rel)
+        try:
+            current_size = path.stat().st_size
+            current_sha = _sha256_file(path)
+        except OSError:
+            changed.append(f"{rel} (unreadable after archive write)")
+            continue
+        if current_size != size or current_sha != sha:
+            changed.append(f"{rel} (changed during archive write)")
+    if changed:
+        destination.unlink(missing_ok=True)
+        raise RuntimeError(
+            "the source tree changed while the archive was being written; "
+            "the exported bytes do not describe one coherent snapshot: "
+            + "; ".join(changed[:8])
+            + (" ..." if len(changed) > 8 else ""))
+    if barrier is not None:
+        barrier("after_verify")
+    return [(rel, sha) for rel, sha, _size in members]
+
+
+def _coherent_subject(root: pathlib.Path, fingerprint: str, members: int,
+                      archive: pathlib.Path) -> dict:
+    """The subject of the archived bytes, proven coherent with the tree now.
+
+    XIX P1-C1: the historical order was archive-then-sample, which is fine
+    only if the tree is immutable in between.  It is not.  Two properties are
+    enforced here:
+
+    1. the SUBJECT is sampled first so HEAD, dirty class and version surfaces
+       describe the state the archive was written from;
+    2. the archive's own member digests are recomputed from the finished ZIP
+       and must equal the recorded fingerprint, and the tree's selected files
+       must still carry those same bytes.
+
+    If either check disagrees, ``build`` refuses with a named reason.  A
+    coherent immutable retry is the operator's call, not a silent re-export,
+    because a silent retry can hide a writer that keeps mutating the tree.
+    """
+    current = subject_identity(root, fingerprint=fingerprint,
+                               members=members)
+    recorded = (current.get("fingerprint") or {}).get("sha256")
+    if recorded != fingerprint:
+        raise RuntimeError(
+            "subject fingerprint does not describe the archived members")
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            archived: list[tuple[str, str]] = []
+            for info in bundle.infolist():
+                if info.is_dir():
+                    continue
+                digest = hashlib.sha256()
+                with bundle.open(info) as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                archived.append((info.filename, digest.hexdigest()))
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise RuntimeError(
+            "the written archive cannot be re-read for subject binding: "
+            f"{type(exc).__name__}") from None
+    if source_fingerprint(archived) != fingerprint:
+        raise RuntimeError(
+            "the archive bytes are not the members the subject fingerprint "
+            "names; the export is not one coherent snapshot")
+    return current
+
+
+def _snapshot_drift(before: dict, after: dict) -> list[str]:
+    """Facts that must not differ between the two subject samples.
+
+    The fingerprint is intentionally absent: ``before`` cannot know it.  Git
+    identity, version surfaces, publication state, project memory and native
+    identity must be identical, because the archive was written between the
+    two samples.  Untracked churn is the sanctioned case -- the exporter
+    writes evidence beside its own run and the policy inputs are untracked by
+    design -- so only TRACKED changes make the dirty class drift.
+    """
+    drift: list[str] = []
+    for field in ("git", "versions", "publication", "saipen", "native"):
+        if before.get(field) != after.get(field):
+            drift.append(field)
+    before_dirty = before.get("dirty") or {}
+    after_dirty = after.get("dirty") or {}
+    if (bool(before_dirty.get("has_uncommitted_changes"))
+            != bool(after_dirty.get("has_uncommitted_changes"))):
+        drift.append("dirty.tracked")
+    elif (before_dirty.get("tracked_changes")
+          != after_dirty.get("tracked_changes")):
+        drift.append("dirty.tracked")
+    return drift
 
 
 def build(root: pathlib.Path, out: pathlib.Path,
-          allow_noncanonical: bool = False) -> dict:
+          allow_noncanonical: bool = False,
+          barrier=None) -> dict:
     contract = load_rules(root)
     if contract.problems:
         raise RuntimeError(
             "privacy contract is not loadable: " + "; ".join(contract.problems))
     candidates = scan_candidates(root)
     selection_problems = []
-    from audit_privacy_membership import rule_problems
+    try:
+        from audit_privacy_membership import rule_problems
+    except ImportError:
+        from tools.audit_privacy_membership import rule_problems
     selection_problems.extend(rule_problems(contract, candidates))
     if selection_problems:
         raise RuntimeError(
@@ -373,14 +500,27 @@ def build(root: pathlib.Path, out: pathlib.Path,
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_name(out.name + ".partial")
     temporary.unlink(missing_ok=True)
-    member_digests = _write_archive(selected, temporary)
+
+    # XIX P1-C1: the subject is sampled BEFORE the archive is written and
+    # re-sampled after it, and the two snapshots must agree on every fact the
+    # receipt will claim.  A writer touching the tree between the passes makes
+    # the export incoherent; it is refused with a named reason instead of
+    # being published as one candidate.
+    before = subject_identity(root)
+    member_digests = _write_archive(selected, temporary, barrier=barrier)
 
     # Fail closed: an archive may only claim the recorded candidate.  A green
     # log from another worktree, or a 0.8.73 tree behind a 0.8.76 label, must
     # never become a PASS receipt for this one.
     fingerprint = source_fingerprint(member_digests)
-    current_subject = subject_identity(
-        root, fingerprint=fingerprint, members=len(member_digests))
+    current_subject = _coherent_subject(
+        root, fingerprint, len(member_digests), temporary)
+    drift = _snapshot_drift(before, current_subject)
+    if drift:
+        temporary.unlink(missing_ok=True)
+        raise RuntimeError(
+            "the subject changed while the export was running, so the "
+            "receipt cannot describe one snapshot: " + "; ".join(drift))
     pointer = read_pointer(root)
     mismatches = subject_problems(current_subject, pointer)
     # Untracked-only means the private policy inputs this repository keeps out of
@@ -391,6 +531,10 @@ def build(root: pathlib.Path, out: pathlib.Path,
             "tree has uncommitted tracked changes: "
             f"{current_subject['dirty']['tracked_changes']} file(s); commit "
             "them so the archive names a candidate")
+    # XIX P1-B1: a proven native mismatch is not a release-candidate subject.
+    # Absence and unverified presence stay admitted (RUST-001 keeps Python
+    # canonical); a stale or foreign extension does not.
+    mismatches.extend(subject_identity_module.native_problems(current_subject))
     if mismatches and not allow_noncanonical:
         temporary.unlink(missing_ok=True)
         raise RuntimeError(
@@ -411,7 +555,8 @@ def build(root: pathlib.Path, out: pathlib.Path,
     final_problems, members, private_hits, missing = archive_problems(
         out, contract, deep=True)
     payload = _manifest_payload(
-        root, contract, selected, counts, out, _sha256_file(out))
+        root, contract, selected, counts, out, _sha256_file(out),
+        subject=current_subject)
     payload["subject"] = current_subject
     payload["subject_problems"] = mismatches
     payload["canonical"] = {
@@ -434,7 +579,10 @@ def build(root: pathlib.Path, out: pathlib.Path,
         "release_readiness": "FAIL",
     }
     payload["archive"]["members"] = len(members)
-    from audit_privacy_membership import _payload_membership_problems
+    try:
+        from audit_privacy_membership import _payload_membership_problems
+    except ImportError:
+        from tools.audit_privacy_membership import _payload_membership_problems
     _payload_problems, payload_counts = _payload_membership_problems(
         members, root)
     payload["verification"] = {
