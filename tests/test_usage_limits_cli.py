@@ -468,9 +468,53 @@ class TestQuotaReadsAreFree:
         argv = seen["argv"]
         assert "-p" in argv and "/usage" in argv
         assert "--session-id" in argv       # so the transcript can be removed
+        assert "--no-session-persistence" in argv
+        assert "--safe-mode" in argv
+        assert "--strict-mcp-config" in argv
         # Nothing that could start a turn: only the read-only slash command.
         assert not any(a.startswith("Write") or a == "--dangerously-skip-permissions"
                        for a in argv)
+
+    def test_claude_falls_back_when_older_cli_rejects_isolation_flags(
+            self, monkeypatch):
+        calls = []
+
+        def _capture(argv, deadline, **kw):
+            calls.append(list(argv))
+            if "--safe-mode" in argv:
+                return {"ok": False, "stdout": "", "error": "error: unknown option '--safe-mode'"}
+            return {"ok": True, "error": "", "stdout": json.dumps(
+                {"is_error": False, "result": CLAUDE_USAGE_TEXT})}
+
+        monkeypatch.setattr(_claude_cli, "resolve_binary", lambda key: "claude")
+        monkeypatch.setattr(_claude_cli, "run_cli", _capture)
+        monkeypatch.setattr(_claude_cli, "_drop_transcript", lambda *a, **k: None)
+        reading = _claude_cli.read_usage(time.monotonic() + 5)
+        assert len(calls) == 2
+        assert "--safe-mode" in calls[0]
+        assert "--safe-mode" not in calls[1]
+        assert set(reading["windows"]) == {"five_hour", "weekly"}
+        assert reading["degraded_mode"] is True
+
+    def test_claude_provider_surfaces_cli_error_over_generic_bridge_hint(
+            self, tmp_path, monkeypatch):
+        from fastprompter.core.usage_limits.providers.claude import ClaudeProvider
+        from fastprompter.core.usage_limits.providers import claude as claude_mod
+        home = tmp_path / ".claude"
+        home.mkdir()
+        (home / "settings.json").write_text("{}", encoding="utf-8")
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(claude_mod, "desktop_history_path",
+                            lambda: str(tmp_path / "missing-desktop.json"))
+        monkeypatch.setattr(_claude_cli, "read_usage",
+                            lambda *a, **k: {"error": ("cli_failed", "claude /usage: Not logged in")})
+        provider = ClaudeProvider(use_cli=True)
+        account = provider.discover_accounts()[0]
+        snap = provider.probe(account, deadline=time.monotonic() + 10)
+        assert snap.status == "UNAVAILABLE"
+        assert "Not logged in" in snap.error_summary
+        assert "connect Claude Code" not in snap.error_summary
 
     def test_antigravity_is_asked_for_structured_output(self, monkeypatch):
         seen = {}

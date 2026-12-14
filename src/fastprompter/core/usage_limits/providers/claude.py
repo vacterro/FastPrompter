@@ -302,7 +302,7 @@ class ClaudeProvider(UsageProvider):
 
     def _cli_reading(self, deadline: float, now: float,
                      config_dir: str = "") -> dict:
-        """``{window: {...}}`` from ``claude -p "/usage"``, or ``{}``.
+        """``{window: {...}}`` from ``claude -p "/usage"``, or ``{"error": ...}``.
 
         ``config_dir`` names the account to ask; empty is the default one.
         """
@@ -311,7 +311,10 @@ class ClaudeProvider(UsageProvider):
         reading = _claude_cli.read_usage(deadline, binary=self._cli_binary,
                                          now=now, config_dir=config_dir)
         if "error" in reading:
-            return {}
+            err = reading["error"]
+            if isinstance(err, tuple) and err[0] == "cli_not_installed":
+                return {}
+            return {"error": err}
         return {
             "windows": reading["windows"],
             "captured_at": reading["captured_at"],
@@ -466,13 +469,17 @@ class ClaudeProvider(UsageProvider):
 
         readings = [r for r in (cli, bridge, desktop) if r.get("windows")]
         if not readings and not blocks:
-            code, summary = bridge.get(
-                "error", ("missing_rate_limits",
-                          "Claude has not supplied rate limits yet"))
-            if not self._structured_source and _claude_ran_recently(
-                    account, now, inventory):
-                summary = (f"{summary} — Claude Code ran recently but reported "
-                           "no quota data")
+            cli_err = cli.get("error") if isinstance(cli, dict) else None
+            if cli_err:
+                code, summary = cli_err
+            else:
+                code, summary = bridge.get(
+                    "error", ("missing_rate_limits",
+                              "Claude has not supplied rate limits yet"))
+                if not self._structured_source and _claude_ran_recently(
+                        account, now, inventory):
+                    summary = (f"{summary} — Claude Code ran recently but reported "
+                               "no quota data")
             return _unavailable(account, code, summary)
 
         # Freshest percentage source wins; the others only fill gaps, so a

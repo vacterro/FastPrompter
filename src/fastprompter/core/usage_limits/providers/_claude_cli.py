@@ -183,6 +183,41 @@ def _drop_transcript(session_id: str, directory: str,
         pass
 
 
+def _is_unknown_flag_error(text: str) -> bool:
+    """True only for a genuine unsupported-option rejection.
+
+    The fallback this gates runs WITHOUT the isolation flags, so arbitrary
+    output that merely mentions similar words must not trigger it: require
+    the option-error shape (``unknown option '--x'`` / ``invalid option``)
+    rather than any occurrence of "unrecognized" in prose.
+    """
+    low = (text or "").lower()
+    if "unknown option" in low or "invalid option" in low:
+        return True
+    return ("unknown argument" in low or "unrecognized" in low) \
+        and "option" in low
+
+
+def _parse_json_envelope(stdout: str):
+    """Parse a JSON object from stdout (whole payload or trailing JSON line)."""
+    text = (stdout or "").strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError):
+        pass
+    for line in reversed(text.splitlines()):
+        cand = line.strip()
+        if not cand.startswith("{"):
+            continue
+        try:
+            return json.loads(cand)
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
 def read_usage(deadline: float, *, binary: str = "",
                now: float | None = None, config_dir: str = "") -> dict:
     """Run ``claude -p "/usage"`` and return the parsed windows.
@@ -208,16 +243,32 @@ def read_usage(deadline: float, *, binary: str = "",
         # itself and other probes read os.environ concurrently.
         env = dict(os.environ)
         env["CLAUDE_CONFIG_DIR"] = config_dir
-    result = run_cli(
-        [executable, "-p", "/usage", "--output-format", "json",
-         "--session-id", session_id],
-        deadline, cwd=directory, env=env)
+    # Isolate /usage from user hooks and MCP servers (--safe-mode
+    # --strict-mcp-config --no-session-persistence): a bare -p /usage picks
+    # up profile hooks (e.g. SAIPEN guards) or slow MCP servers and fails or
+    # turns into a regular prompt with no subscription limits.  An older CLI
+    # rejects an optional flag: ONE retry with the minimal flag set under
+    # the SAME absolute deadline, classified degraded_mode so no caller can
+    # mistake an unisolated read for an isolated one.
+    isolated_argv = [
+        executable, "-p", "/usage", "--output-format", "json",
+        "--no-session-persistence", "--safe-mode", "--strict-mcp-config",
+        "--session-id", session_id,
+    ]
+    result = run_cli(isolated_argv, deadline, cwd=directory, env=env)
+    degraded_mode = False
+    if not result["ok"] and _is_unknown_flag_error(
+            f"{result.get('error', '')}\n{result.get('stdout', '')}"):
+        degraded_mode = True
+        result = run_cli(
+            [executable, "-p", "/usage", "--output-format", "json",
+             "--session-id", session_id],
+            deadline, cwd=directory, env=env)
     _drop_transcript(session_id, directory, config_dir)
     if not result["ok"]:
         return {"error": ("cli_failed", f"claude /usage: {result['error']}")}
-    try:
-        payload = json.loads(result["stdout"])
-    except (ValueError, TypeError):
+    payload = _parse_json_envelope(result.get("stdout", ""))
+    if payload is None:
         return {"error": ("cli_bad_output",
                           "claude /usage did not return JSON")}
     if not isinstance(payload, dict) or payload.get("is_error"):
@@ -235,6 +286,7 @@ def read_usage(deadline: float, *, binary: str = "",
         "windows": windows,
         "captured_at": time.time() if now is None else now,
         "source": "claude-cli-usage",
+        "degraded_mode": degraded_mode,
         # The full first-party envelope, so the provider's defensive
         # campaign scan (T-1360) can see vendor metadata beyond the parsed
         # windows without this module guessing at schemas.
