@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.8.76 - 2026-12-13
+
+- **Backup maintenance can no longer corrupt surviving sets (XVI §2 P0):**
+  incomplete-set maintenance no longer deletes attachment-inventory
+  documents that surviving PARTIAL/FAILED sets still reference. The XV
+  twin-dedup turned PARTIAL sets CORRUPT; dedup now removes only
+  positively unreferenced, byte-identical documents.
+- **Publication sequences cannot be reissued after a counter rollback
+  (XVI §3):** an unreadable chronology scan fails closed even when
+  both counter files agree — agreement is not freshness.
+- **Scheduler recovers from corrupt timestamps (XVI §5):** persisted
+  scheduling stamps beyond a sane horizon are ignored for admission,
+  and retry backoff arithmetic stays bounded for absurd failure counts.
+- **Storage accounting reports partial scans (XVI §6)** and maintenance
+  receipts distinguish planned, committed and failed retirement (XVI §7).
+- **Incomplete-set lifecycle is wired into the scheduled path (T-1613):**
+  behind the opt-in `keep_incomplete_max` policy (default off), with
+  per-profile recovery anchors; VERIFIED sets are never candidates.
+- **Startup, editor latency, CPU/RAM and native routing re-measured
+  (T-1614..T-1617):** no slower-than-Python native route is activated;
+  the Python default and env rollback are preserved.
+
+## 0.8.75 - 2026-11-20
+
+- **Ambience page teardown crash fixed:** a late controller state change no
+  longer calls into a page whose QLabel has already been deleted ("wrapped
+  C/C++ object of type QLabel has been deleted"). The signal now uses a weak
+  callback and the refresh path guards deleted C++ wrappers.
+
+## 0.8.74 - 2026-11-18
+
+- **File Container Chest persistence repair:** the per-silo chest slot order is
+  stored through a real JSON codec again. Loading old `str(dict)` rows no longer
+  crashes with `silo_chest_order AttributeError`; malformed or wrong-type rows
+  are preserved without overwriting user data.
+- **AI Usage Limits visibility corrected:** accounts with an untouched, fully
+  available quota (0% used, 100% left) are healthy and stay visible. Genuinely
+  exhausted accounts are still hidden. CommandCode GOAT, OpenCode Go,
+  Antigravity and Codex quotas behave correctly under both hide filters, and an
+  unavailable or reset-pending window no longer falsely vetoes its live pool.
+  Offline or unknown telemetry is never presented as usable capacity.
+- **Acceptance and ledger consistency:** retired usage-limit hover acceptance
+  cases were re-pointed to their verified full-detail successors, and the
+  mechanism ledger was regenerated from an authentic full test run.
+- **Shared LIMISAW snapshot:** CommandCode and OpenCode Go accounts are read
+  from the shared snapshot published by LIMISAW, with no second polling loop.
+- **Full local sound library restored:** at the operator's explicit direction
+  the earlier "original synthesis only" policy was reversed. The complete
+  1295-file set, including the `_vault/` GoldSrc VOX/FVOX and cs_style packs,
+  is bundled into the EXE again, replacing the placeholder cues.
+- **AI Limit Settings crash fixed:** a late usage-limit refresh during dialog
+  teardown no longer raises "wrapped C/C++ object of type QScrollArea has been
+  deleted".
+
 ## 0.8.72 - 2026-10-04
 
 - **Pack Silo structured AI-ingestion and bundle engine:** export and package silos

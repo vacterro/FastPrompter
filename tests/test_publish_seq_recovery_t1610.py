@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
 import test_publish_seq_recovery_t1606 as T16  # noqa: E402
+
 from fastprompter.utils import db_backup  # noqa: E402
 
 
@@ -57,7 +57,6 @@ def test_nonexistent_root_is_not_empty_history(tmp_path):
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../tools")))
 import classify_backup_orphans as C  # noqa: E402
-import sqlite3  # noqa: E402
 
 
 def _one_set(tmp_path):

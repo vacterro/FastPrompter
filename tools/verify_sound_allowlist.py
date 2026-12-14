@@ -102,6 +102,9 @@ def read_manifest(root: Path) -> list[str]:
                 + "; ".join(bad))
         rel = canonical_identity(stripped)
         if Path(rel).suffix.lower() not in AUDIO_SUFFIXES:
+            # Manifest breadth is authoritative (cycle-5): main manifests
+            # WAV only; the full-library lineage also manifests mp3/ogg.
+            # The gate must accept the manifest its own tree declares.
             raise SystemExit(
                 f"manifest line {number} is not audio: {rel}")
         key = comparison_key(rel)
@@ -176,7 +179,9 @@ def shipped_wavs(root: Path, manifest: set[str] | None = None) -> list[str]:
     sounds = root / SOUNDS_REL
     if not sounds.is_dir():
         raise SystemExit(f"shipped sound folder missing: {sounds}")
-    names = {name.casefold() for name in (manifest or set())}
+    if manifest is None:
+        manifest = read_manifest(root)
+    names = {name.casefold() for name in manifest}
     out = []
     for path in _walk_files(sounds):
         if path.suffix.lower() not in AUDIO_SUFFIXES:

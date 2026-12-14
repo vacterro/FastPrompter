@@ -374,7 +374,6 @@ def test_two_sets_sharing_one_generation_are_both_ambiguous(tmp_path):
     # ambiguous even when they share a component generation.
     root, src = tmp_path / "b", tmp_path / "src"
     published = _seed(root, src, 3)
-    shared = published[0]["generations"][0]["generation"]
     forged = db_backup.publish_set(str(make_db(src / "fx.db", 4)),
                                    root=str(root), reason="forged-share")
     assert forged["state"] == "VERIFIED", forged

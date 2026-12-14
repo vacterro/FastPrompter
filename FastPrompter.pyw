@@ -5,7 +5,7 @@
 # nuitka-project: --windows-console-mode=disable
 # nuitka-project: --windows-icon-from-ico=_res/fastprompter.ico
 # nuitka-project: --product-name=FastPrompter
-# nuitka-project: --product-version=0.8.73
+# nuitka-project: --product-version=0.8.76
 # nuitka-project: --file-description=FastPrompter portable snippet manager
 # nuitka-project: --python-flag=no_docstrings
 # nuitka-project: --python-flag=no_asserts
@@ -18,15 +18,10 @@
 # Overlay/Stack/Replace, voice phrases and ambience could not work at all.
 # nuitka-project: --include-module=PyQt6.QtMultimedia
 # nuitka-project: --include-data-dir=src/fastprompter/sound=sound
-# T-1238-E1.4 ASSET SAFETY: the private _vault/ namespace holds GoldSrc
-# VOX/FVOX voice material that belongs to its owners, not to this release.
-# It stays fully usable on the developer's own machine and is IMPORTED by
-# each user from their own copy of the game (Audio Hub -> Voice -> Import
-# GoldSrc / AMX...), but it is never bundled into a build.
-# nuitka-project: --noinclude-data-files=sound/_vault/vox/*
-# nuitka-project: --noinclude-data-files=sound/_vault/fvox/*
-# nuitka-project: --noinclude-data-files=sound/_vault/gman/*
-# nuitka-project: --noinclude-data-files=sound/_vault/amx_ultimate/*
+# v0.8.74: the operator explicitly authorized redistribution of the complete
+# local sound library, including the _vault/ GoldSrc VOX/FVOX packs, in the
+# public EXE. The four former --noinclude-data-files exclusions were removed
+# so the whole sound tree rides along in the build.
 # nuitka-project: --include-data-dir=src/fastprompter/presets=presets
 # nuitka-project: --include-data-dir=_res=_res
 
@@ -71,6 +66,24 @@ def _missing_startup_requirements():
     return missing
 
 
+def _detach_inherited_console():
+    """Detach from a console inherited from a launcher or parent process.
+
+    Nuitka builds this as a GUI-subsystem binary (--windows-console-mode=disable),
+    so a direct launch allocates no console. A shortcut or wrapper that starts
+    the EXE from cmd/powershell can still hand it one; on Windows that shows as
+    an empty black window sitting behind the real GUI. GUI mode never writes to
+    stdout, so dropping the inherited handle is safe. The status-line bridge is
+    excluded by its caller because it legitimately reads stdin and writes stdout.
+    """
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.kernel32.FreeConsole()
+    except Exception:
+        pass
+
+
 def _ensure_venv_python():
     """Re-exec under the project venv interpreter when startup dependencies are missing.
 
@@ -106,6 +119,7 @@ if __name__ == "__main__":
         if "--claude-statusline-bridge" in sys.argv:
             from fastprompter.core.usage_limits.claude_statusline import bridge_main
             sys.exit(bridge_main())
+        _detach_inherited_console()
         _ensure_venv_python()
         # Import inside the guard so a broken bundle/env also produces
         from fastprompter.main import main_entry

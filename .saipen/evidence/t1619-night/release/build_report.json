@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "operation": "build_report",
+  "recorded_at": "2026-12-13T23:32:44Z",
+  "result": "BUILD_EXIT 0",
+  "toolchain": {
+    "python": "3.12.13",
+    "nuitka": "4.2.1",
+    "nuitka_pin": "4.2.1",
+    "nuitka_pin_enforced": true,
+    "pyqt6": "6.11.0",
+    "upx_policy": "off",
+    "upx_version": "",
+    "platform": "Windows-11-10.0.26200-SP0"
+  },
+  "exe": {
+    "path": "build/FastPrompter.exe",
+    "size": 71298048,
+    "sha256": "bbc1fb55b7c2dd619b932b3b40bdcb65e691d4c27fc3da7fe595bbe70094204f"
+  },
+  "native_backend": "python-only",
+  "native": null
+}

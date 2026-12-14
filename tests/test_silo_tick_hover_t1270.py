@@ -329,8 +329,15 @@ class TestNoLayoutShift:
         win.data["silo_ticks_enabled"] = "True"
         _refresh(btn)
         assert btn._tick_column_reserved() is True
-        assert btn._btn_tick.isVisible()           # occupied (blank) at rest
+        # NIGHT HUNT 7/10: the reservation is now an inert spacer, not a
+        # blank-but-visible QPushButton (which read as a focusable
+        # control with a tooltip promising a click). Column held, no
+        # button advertised.
+        assert btn._btn_tick.isHidden()
         assert btn._btn_tick.text() == ""
+        spacer = getattr(btn, "_tick_spacer", None)
+        assert spacer is not None and spacer.isVisible()
+        assert spacer.width() == btn._btn_tick.width()
 
     def test_a_row_that_can_never_show_a_tick_keeps_no_gap(self, win, btn):
         win.data["silo_ticks_enabled"] = "False"

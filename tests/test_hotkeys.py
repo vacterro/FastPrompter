@@ -289,6 +289,85 @@ class TestAnUnregistrableSpecIsReported:
         assert ok is False
         assert "no virtual key" in caplog.text
 
+    def test_an_os_refusal_names_the_win32_error(self, caplog, monkeypatch):
+        """NIGHT HUNT 2/10: a refused RegisterHotKey must say WHY.
+
+        The live road showed 'registration FAILED' with no cause while
+        error 1409 (already registered) was retrievable. Without the
+        code the user cannot tell a conflict from a bad binding.
+        """
+        import ctypes
+
+        from fastprompter.ui import hotkey_mixin
+
+        class _Host(hotkey_mixin.HotkeyMixin):
+            def __init__(self):
+                self.data = {}
+                self.registered_hotkeys = []
+                self._current_lang = "EN"
+
+            def winId(self):
+                return 12345
+
+        calls = []
+
+        class _RecordingUser32:
+            def RegisterHotKey(self, hwnd, hk_id, modifiers, vk):
+                calls.append((hk_id, modifiers, vk))
+                return 0
+
+        def fake_windll(name, **kwargs):
+            assert kwargs.get("use_last_error") is True, kwargs
+            return _RecordingUser32()
+
+        monkeypatch.setattr(ctypes, "WinDLL", fake_windll)
+        monkeypatch.setattr(ctypes, "get_last_error", lambda: 1409)
+        host = _Host()
+        with caplog.at_level("ERROR"):
+            ok = host._register_single("Alt+X", 1)
+        assert ok is False
+        assert calls and calls[0][0] == 1
+        assert "1409" in caplog.text
+        assert "already registered" in caplog.text
+
+    def test_an_unregister_refusal_names_the_win32_error(self, caplog, monkeypatch):
+        """NIGHT HUNT 10/10: unregister must name its error too — same
+        last-error blindness the register fix closed in 2/10 lived on
+        in the unregister path (prosecution found it)."""
+        import ctypes
+
+        from fastprompter.ui import hotkey_mixin
+
+        class _Host(hotkey_mixin.HotkeyMixin):
+            def __init__(self):
+                self.data = {}
+                self.registered_hotkeys = [1, 101]
+                self._current_lang = "EN"
+
+            def winId(self):
+                return 12345
+
+        calls = []
+
+        class _RecordingUser32:
+            def UnregisterHotKey(self, hwnd, hk_id):
+                calls.append(hk_id)
+                return 0
+
+        def fake_windll(name, **kwargs):
+            assert kwargs.get("use_last_error") is True, kwargs
+            return _RecordingUser32()
+
+        monkeypatch.setattr(ctypes, "WinDLL", fake_windll)
+        monkeypatch.setattr(ctypes, "get_last_error", lambda: 1409)
+        host = _Host()
+        with caplog.at_level("ERROR"):
+            ok = host.unregister_all_hotkeys()
+        assert ok is False
+        assert calls == [1, 101]
+        assert host.registered_hotkeys == [1, 101]  # retained for retry
+        assert "1409" in caplog.text
+
 
 class TestTheCaptureVocabularyRoundTrips:
     """T-1573: the Settings widget stores Qt's spellings of six keys; the

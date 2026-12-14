@@ -35,6 +35,29 @@ if not os.environ.get(ENV_ROOT):
     # tests that spawn children hand each child a *fresh* sandbox by name.
     os.environ.setdefault("FASTPROMPTER_TEST_SANDBOX", _SANDBOX.root)
 
+# --- verification-subject guard (T-1620) ----------------------------------
+# The project .venv carries an editable-install finder that pins the MAIN
+# worktree.  A pytest run started in a linked worktree (integrate/0.8.76) then
+# executes main's source while its log claims the linked tree -- measured: the
+# same 18 tests read as 13 failed / 5 passed instead of 18 passed.  Results
+# must never be attributed to a tree that did not produce them.
+import pathlib as _pathlib  # noqa: E402
+
+import fastprompter as _fastprompter  # noqa: E402
+
+_TREE_ROOT = _pathlib.Path(__file__).resolve().parent.parent
+
+try:
+    _pathlib.Path(_fastprompter.__file__).resolve().relative_to(_TREE_ROOT)
+except ValueError:
+    raise RuntimeError(
+        "fastprompter resolves to "
+        f"{_fastprompter.__file__}, outside this tree ({_TREE_ROOT}). "
+        "The test run would describe a DIFFERENT worktree; run pytest with "
+        "this tree's src first on sys.path and without the foreign editable "
+        "finder (use this tree's own .venv)."
+    ) from None
+
 # Personal-audio mode is OFF by default so the public behaviour is what a
 # clean install gets. Tests that exercise the operator's personal
 # configuration must set FASTPROMPTER_PERSONAL_AUDIO themselves

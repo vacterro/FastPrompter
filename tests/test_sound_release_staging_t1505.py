@@ -114,31 +114,40 @@ def test_the_staged_sound_folder_is_exactly_the_manifest(staged):
     staged_wavs = {
         path.relative_to(sound).as_posix().casefold()
         for path in sound.rglob("*")
-        if path.is_file() and path.suffix.lower() == ".wav"
+        if path.is_file()
+        and path.suffix.lower() in {".wav", ".mp3", ".ogg", ".flac"}
     }
     assert staged_wavs == staged["manifest"]
     assert verify_sound_allowlist(staged["dest"]) == 0
 
 
 def test_no_vault_assets_reach_the_release(staged):
-    """SOUND02: the bulk private packs are not part of any release."""
+    """SOUND02 (policy updated by f0fbcf1): only MANIFESTED vault assets ship.
+
+    The operator authorized redistribution of the full local library
+    including _vault packs, so staged _vault files must all be manifest
+    entries -- an unlisted vault file is still a leak.
+    """
     sound = staged["dest"] / SOUNDS_REL
-    assert not (sound / "_vault").exists()
+    allowed = staged["manifest"]
     leaked = [
         path for path in _staged_audio(staged["dest"])
         if "_vault" in path.relative_to(staged["dest"]).parts
+        and path.relative_to(sound).as_posix().casefold() not in allowed
     ]
     assert leaked == []
 
 
 def test_no_unlisted_audio_reaches_the_release(staged):
-    """SOUND03: no MP3, no stray WAV, nothing outside the vetted folder."""
+    """SOUND03: no stray audio, nothing outside the vetted folder.
+
+    Manifested MP3/OGG entries ship (f0fbcf1); the contract is the
+    manifest, not the suffix.
+    """
     sound = staged["dest"] / SOUNDS_REL
     allowed = staged["manifest"]
     for path in _staged_audio(staged["dest"]):
         rel = path.relative_to(sound).as_posix().casefold()
-        assert path.suffix.lower() == ".wav", (
-            f"non-WAV audio reached the release: {rel}")
         assert rel in allowed, f"unlisted audio reached the release: {rel}"
 
 

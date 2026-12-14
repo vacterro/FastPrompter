@@ -13,14 +13,14 @@ dependencies = [
 
 [[package]]
 name = "fastprompter-core"
-version = "0.8.73"
+version = "0.8.76"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "fastprompter-native"
-version = "0.8.73"
+version = "0.8.76"
 dependencies = [
  "fastprompter-core",
  "pyo3",

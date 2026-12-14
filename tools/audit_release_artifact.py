@@ -242,8 +242,13 @@ def audit_payload(payload: bytes, root: Path) -> dict:
     for rel in sorted(allowed - set(seen)):
         findings.append({"kind": "SOURCE_SOUND_NOT_IN_PAYLOAD", "entry": rel})
 
+    # A _vault/ entry that the manifest allowlists ships by operator
+    # authorization (f0fbcf1); only UNLISTED private audio is a leak.
+    allowed = allowlisted_names(root)
     private_in_payload = [
-        name for name, _data in audio if is_private_sound(normalise_entry_name(name))]
+        name for name, _data in audio
+        if is_private_sound(normalise_entry_name(name))
+        and normalise_entry_name(name) not in allowed]
     for name in private_in_payload:
         findings.append({"kind": "PRIVATE_SOUND_IN_PAYLOAD", "entry": name})
 
