@@ -172,13 +172,27 @@ def native_identity(root: pathlib.Path) -> dict:
         candidates.extend(root.glob(pattern))
     files = sorted({path for path in candidates
                     if path.is_file() and path.suffix in (".pyd", ".so", ".dll")})
-    if not files:
-        return {"present": False, "files": []}
+    installed: dict = {"found": False}
+    try:
+        import importlib.util
+
+        spec = importlib.util.find_spec("fastprompter_native")
+    except (ImportError, ValueError, AttributeError):
+        spec = None
+    origin = getattr(spec, "origin", None) if spec is not None else None
+    if origin and pathlib.Path(origin).is_file():
+        installed = {
+            "found": True,
+            "path": str(origin),
+            "bytes": pathlib.Path(origin).stat().st_size,
+            "sha256": _sha256_file(pathlib.Path(origin)),
+        }
     return {
-        "present": True,
+        "present": bool(files) or installed["found"],
         "files": [{"path": path.relative_to(root).as_posix(),
                    "bytes": path.stat().st_size,
                    "sha256": _sha256_file(path)} for path in files],
+        "installed": installed,
     }
 
 
