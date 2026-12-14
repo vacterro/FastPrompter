@@ -58,6 +58,29 @@ except ImportError:  # imported as a package module from a test or tool
 
 from path_identity import canonical_identity, identity_problems
 
+try:
+    from subject_identity import (
+        identity_problems as subject_problems,
+    )
+    from subject_identity import (
+        read_pointer,
+        source_fingerprint,
+    )
+    from subject_identity import (
+        subject as subject_identity,
+    )
+except ImportError:  # imported as a package module from a test or tool
+    from tools.subject_identity import (  # type: ignore[no-redef]
+        identity_problems as subject_problems,
+    )
+    from tools.subject_identity import (
+        read_pointer,
+        source_fingerprint,
+    )
+    from tools.subject_identity import (
+        subject as subject_identity,
+    )
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 AUDIT_DIR = pathlib.Path(r"V:/___VAC/__K/__CODE/_AI_STUFF_AGENTIC/__TO_AUDIT")
 EVIDENCE_DIR = REPO_ROOT / ".saipen" / "evidence" / "t1539"
@@ -306,19 +329,31 @@ def _manifest_payload(root: pathlib.Path, contract: Contract,
 
 
 def _write_archive(selected: list[tuple[str, pathlib.Path]],
-                   destination: pathlib.Path) -> None:
+                   destination: pathlib.Path) -> list[tuple[str, str]]:
+    """Write the archive and hash each member in the same read pass.
+
+    Returns ``(member identity, sha256)`` pairs so the subject fingerprint
+    describes the bytes actually archived, not a second scan of the tree that
+    may have changed between passes.
+    """
+    members: list[tuple[str, str]] = []
     with zipfile.ZipFile(destination, "w", allowZip64=True) as bundle:
         for rel, path in selected:
             info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
             info.external_attr = (stat.S_IFREG | 0o644) << 16
+            digest = hashlib.sha256()
             with path.open("rb") as source, bundle.open(info, "w") as target:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
                     target.write(chunk)
+            members.append((rel, digest.hexdigest()))
+    return members
 
 
-def build(root: pathlib.Path, out: pathlib.Path) -> dict:
+def build(root: pathlib.Path, out: pathlib.Path,
+          allow_nonanocanonical: bool = False) -> dict:
     contract = load_rules(root)
     if contract.problems:
         raise RuntimeError(
@@ -336,7 +371,23 @@ def build(root: pathlib.Path, out: pathlib.Path) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_name(out.name + ".partial")
     temporary.unlink(missing_ok=True)
-    _write_archive(selected, temporary)
+    member_digests = _write_archive(selected, temporary)
+
+    # Fail closed: an archive may only claim the recorded candidate.  A green
+    # log from another worktree, or a 0.8.73 tree behind a 0.8.76 label, must
+    # never become a PASS receipt for this one.
+    fingerprint = source_fingerprint(member_digests)
+    current_subject = subject_identity(
+        root, fingerprint=fingerprint, members=len(member_digests))
+    pointer = read_pointer(root)
+    mismatches = subject_problems(current_subject, pointer)
+    if mismatches and not allow_nonanocanonical:
+        temporary.unlink(missing_ok=True)
+        raise RuntimeError(
+            "verification subject does not match the recorded canonical "
+            "candidate: " + "; ".join(mismatches)
+            + " (record it with: python tools/subject_identity.py --root . "
+              "--record, or pass --allow-noncanonical for a diagnostic export)")
 
     problems, members, private_hits, missing = archive_problems(
         temporary, contract, deep=True)
@@ -351,6 +402,13 @@ def build(root: pathlib.Path, out: pathlib.Path) -> dict:
         out, contract, deep=True)
     payload = _manifest_payload(
         root, contract, selected, counts, out, _sha256_file(out))
+    payload["subject"] = current_subject
+    payload["subject_problems"] = mismatches
+    payload["canonical"] = {
+        "pointer": read_pointer(root),
+        "matched": not mismatches,
+        "override_used": bool(mismatches and allow_nonanocanonical),
+    }
     payload["archive"]["members"] = len(members)
     from audit_privacy_membership import _payload_membership_problems
     _payload_problems, payload_counts = _payload_membership_problems(
@@ -387,6 +445,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=pathlib.Path, default=REPO_ROOT)
     parser.add_argument("--out", type=pathlib.Path, default=None)
     parser.add_argument("--receipt", type=pathlib.Path, default=None)
+    parser.add_argument("--allow-noncanonical", action="store_true",
+                        help="diagnostic export even when the subject is not "
+                             "the recorded canonical candidate")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -394,7 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or (AUDIT_DIR / f"FastPrompter_{stamp}_V7-PRIVACY.zip")
     receipt = args.receipt or (EVIDENCE_DIR / "AUDIT_EXPORT_RECEIPT.json")
     try:
-        payload = build(root, out)
+        payload = build(root, out,
+                        allow_nonanocanonical=args.allow_nonanocanonical)
     except Exception as exc:                            # noqa: BLE001
         payload = {
             "schema": 1,
