@@ -1,0 +1,10 @@
+{
+  "allow_descendants": true,
+  "branch": "integrate/0.8.76",
+  "head": "caf36e6f8fd3ca87d93aab3bcb4973effde84bb9",
+  "kind": "fastprompter-canonical-subject",
+  "recorded_utc": "2026-12-14T08:01:06Z",
+  "schema": 1,
+  "version": "0.8.76",
+  "worktree": "V:\\_TEMP_\\fp-integrate-0876-t1618"
+}
