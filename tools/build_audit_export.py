@@ -381,6 +381,14 @@ def build(root: pathlib.Path, out: pathlib.Path,
         root, fingerprint=fingerprint, members=len(member_digests))
     pointer = read_pointer(root)
     mismatches = subject_problems(current_subject, pointer)
+    # Untracked-only means the private policy inputs this repository keeps out of
+    # git; uncommitted TRACKED changes mean the archive describes a state that
+    # no commit names.  The second is how a stale-source archive was produced.
+    if current_subject["dirty"]["has_uncommitted_changes"]:
+        mismatches.append(
+            "tree has uncommitted tracked changes: "
+            f"{current_subject['dirty']['tracked_changes']} file(s); commit "
+            "them so the archive names a candidate")
     if mismatches and not allow_noncanonical:
         temporary.unlink(missing_ok=True)
         raise RuntimeError(
