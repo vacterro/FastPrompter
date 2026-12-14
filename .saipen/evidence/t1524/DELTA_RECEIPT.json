@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "kind": "fastprompter-audit-delta-receipt",
+  "generated_utc": "2026-12-13T21:30:56Z",
+  "head": "263713fcdbfc9956682beca6ee9a254bf4c4d10c",
+  "dirty": true,
+  "worktree_identity": {
+    "status_sha256": "e84166b4842c5ca1136b5d99df8cb28e655ac1e8ee728d7bafd05e0ece7605f2",
+    "changed_path_count": 34
+  },
+  "predecessor": "",
+  "changed_paths": [
+    {
+      "path": "docs/DATA-SAFETY.md",
+      "sha256": "fc806a16daac26ba0f888385b8baddc055ba322c467cf48b683c49cbdacba2aa"
+    },
+    {
+      "path": "docs/audit/ACCEPTANCE.json",
+      "sha256": "87c8837e1ed5f9bb3cfdd64c5078d813a5bf0e0279f072b095780b2e448537d4"
+    },
+    {
+      "path": "docs/audit/EXPORT_REQUIRED_EVIDENCE.json",
+      "sha256": "72a3a211a4f0dccaf3fef4cdd627aec8bd6c07c71568f96c1595e70dc1dd91b8"
+    },
+    {
+      "path": "docs/audit/MECHANISM_COVERAGE.json",
+      "sha256": "4a5d570a109552fec860f62de37f73c490cc923afe4b0d64aaaf9ec0c527791d"
+    },
+    {
+      "path": "docs/audit/MECHANISM_INVENTORY.md",
+      "sha256": "90cb811b5d75aea3e42471d8cdbcc8766ed37e03394dfd7ad5cda5884c365b7f"
+    },
+    {
+      "path": "docs/testing/Test-Cost-Report.md",
+      "sha256": "80ff38943b14620c2b43da2709b6b866a04cc42fcb5ea8f0db2e56e74273932c"
+    },
+    {
+      "path": "docs/testing/Test-Tiers-and-Cost-Policy.md",
+      "sha256": "d1e58d4fa38c2c3295ff3496d95a4016a28baa6a9df786f0a3a4dac92555a9ad"
+    },
+    {
+      "path": "docs/wiki/Architecture-Overview.md",
+      "sha256": "e1589f2f2005fb2cae86867f29554e10c65b5d8fc13f4981198a160c25247ab1"
+    },
+    {
+      "path": "docs/wiki/Configuration.md",
+      "sha256": "57005d73d5eeaf807d3d058cb5aa00189c39479ab80d3325a3348997f3844f2f"
+    },
+    {
+      "path": "docs/wiki/Core-API-and-Classes.md",
+      "sha256": "5002ec3813fb979a6f692b431e5c701e2cefba12554260b7d3731a9b48cd6e6f"
+    },
+    {
+      "path": "docs/wiki/Home.md",
+      "sha256": "ccc8424c6104d94a5bdba88d22fc2ca9e1e3c076c436924b078fe069eafdd250"
+    },
+    {
+      "path": "docs/wiki/Keyboard-Shortcuts-and-Cheatsheet.md",
+      "sha256": "ba14467c54c87234c9959aaedbf8651e7be4870051a3f4cc7090f68eb3afbb8a"
+    },
+    {
+      "path": "docs/wiki/Module-Structure.md",
+      "sha256": "22cb5c52d67b65c6d1a4149932ed1499c84f00306cd3527f31594acc59f431d7"
+    },
+    {
+      "path": "docs/wiki/Plugin-and-Skill-Development.md",
+      "sha256": "4dcaa32377d6af8de63f0374c0a05c0df9ecd233bdf1a90de1982cc75025604b"
+    },
+    {
+      "path": "docs/wiki/README.md",
+      "sha256": "f72565879fe589ecd14f85c87de8700b629a48cc240378af5c7005ef8a1c57f0"
+    },
+    {
+      "path": "docs/wiki/UI-Components.md",
+      "sha256": "47d1283146518f9dcbdb13ab7ed64924e6a97fcd8854299de9c28db1b0c6e6d2"
+    },
+    {
+      "path": "docs/wiki/User-Guide.md",
+      "sha256": "567bf478f37ae75243ab7f4da374e734c617e60d4089e284346fdd0aa948fb93"
+    },
+    {
+      "path": "docs/wiki/_Sidebar.md",
+      "sha256": "a7fa5570f111cead9d85a52ed986fc9bfb8cec9c4cefb36f3f5c4c420cfa7427"
+    },
+    {
+      "path": "src/fastprompter/sound/info.txt",
+      "sha256": "b8dab6be47e700c28af89009328540b07e44406922172938f5459bb446c29d84"
+    },
+    {
+      "path": "src/fastprompter/utils/backup_config.py",
+      "sha256": "16f223bea94b20ad546d1a54cb4ea386d660c1369a0d350d887f5bbdfa981216"
+    },
+    {
+      "path": "src/fastprompter/utils/db_backup.py",
+      "sha256": "7a663802084ff895934ffa1c28f563bb5289b680cb05c56e77cb68838c570296"
+    },
+    {
+      "path": "tests/test_xv_hostile_t1611.py",
+      "sha256": "50e2b85a977449d18888b7ccbe3084341d6d2758eaf571f10781a117743cf78a"
+    },
+    {
+      "path": "tests/test_xvi_hostile_t1612.py",
+      "sha256": "05d53c21d746cf05d99aee00fd33f5e4d47fc4066ebd7119e71da7e4873f72f7"
+    },
+    {
+      "path": "tests_smoke/_theme_matrix_child.py",
+      "sha256": "e5d1f602d14de122f3bad6448095be12ea0648da02a96b1a3a376a3ad39039a9"
+    },
+    {
+      "path": "tests_smoke/conftest.py",
+      "sha256": "aea636d3cba8dafda41f28b10409c987a61f6c78b2fa1b6ca2f91f8b249ee958"
+    },
+    {
+      "path": "tests_smoke/test_app_smoke.py",
+      "sha256": "602e617f25bb090a203eadb3b22c2d0827ce1a2d8c8fcff1a131e183b7216ca2"
+    },
+    {
+      "path": "tests_smoke/test_audit_regressions.py",
+      "sha256": "06cda4eb332551d03f4e8ca2dfe2b6ddf27a8ac11ac02df35e72a7688c049364"
+    },
+    {
+      "path": "tests_smoke/test_audit_visual_pipeline_perf_t1432.py",
+      "sha256": "a869620199fbac64154e2a22a883e5887e4d9d51ddaf64b69099660f0e47cff6"
+    },
+    {
+      "path": "tests_smoke/test_export_silos_atomic.py",
+      "sha256": "6ed39a5125a7de189ad10aa66568db8d234c0510ab48fe4baed5659f98dfc108"
+    },
+    {
+      "path": "tests_smoke/test_kanban_table_widgets.py",
+      "sha256": "847d33d377b914c52277b562e87842bdde3722487cfe73706150cbfa7c67e482"
+    },
+    {
+      "path": "tests_smoke/test_settings_compact.py",
+      "sha256": "9d3eb1547314a082b4b3d4f85d87f52fcda74aaaf688c53a424aba9290d6d6b4"
+    },
+    {
+      "path": "tests_smoke/test_settings_layout.py",
+      "sha256": "497e19001e85c4f92c9f137dad7269377824b8659daa3d5213454235d2449ad7"
+    },
+    {
+      "path": "tests_smoke/test_sync_teardown.py",
+      "sha256": "af0506b36991da62da9b4c22662f285c3df9ee2f674f1e8e9d45fcedb8ca633f"
+    },
+    {
+      "path": "tools/classify_backup_orphans.py",
+      "sha256": "235454f15b3effdaa0d0b31af3280a802c14081c3f20f522cb6d2aa6b8ed4b69"
+    }
+  ],
+  "saipen": {
+    "ticket": "T-1618",
+    "phase": "SCOUT",
+    "last_event": "7374",
+    "next_action": "PHASE SCOUT T-1618",
+    "blocker": "none"
+  },
+  "verification": {},
+  "unresolved_findings": [],
+  "policy": {
+    "publication": "no-publish (no commit, tag, push or public release)",
+    "production_install": "never overwritten by acceptance runs"
+  },
+  "truth_note": "If changed_paths is empty, no project source or test code changed; a repackaged archive is not new implementation."
+}
