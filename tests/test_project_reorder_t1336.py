@@ -61,6 +61,16 @@ def _teardown(w):
     w.close()
     _app.processEvents()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    # T-1628: close() hides a window, it does not destroy it. Without retire()
+    # the 556-widget tree stays alive on the shared QApplication, and every
+    # later theme/font repolish walks it (measured 556 -> 3913 live widgets
+    # over this file alone, with the repolish cost superlinear in that count).
+    try:
+        from _qt_retire import retire
+        retire(w)
+    except Exception:
+        pass
+    _app.processEvents()
     # T-1343: put back what the window's own setup changed on the SHARED
     # QApplication. Without this the process keeps the 10pt font and the
     # global stylesheet for every test that follows, in this file and in
