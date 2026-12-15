@@ -41,9 +41,25 @@ class FlowLayout(QLayout):
         self._h_space = h_spacing
         self._v_space = v_spacing
         self.setContentsMargins(margin, margin, margin, margin)
+        # T-1639: a one-per-line settings flow whose items all have
+        # width-independent heights answers the SAME height at every width.
+        # The settings fitter asks for that height for every candidate
+        # column plan (up to 2*N widths per tab switch); recomputing the
+        # whole control walk each time cost ~200-300 ms per switch. The
+        # cached value is invalidated by invalidate(), addItem/takeAt, and
+        # whenever the empty/hidden state of an item changes.
+        self._fixed_height = None
+        self._fixed_snapshot = None
+
+    def invalidate(self):
+        self._fixed_height = None
+        self._fixed_snapshot = None
+        super().invalidate()
 
     # ---- QLayout plumbing ---------------------------------------------
     def addItem(self, item):
+        self._fixed_height = None
+        self._fixed_snapshot = None
         self._items.append(item)
 
     def count(self):
@@ -55,6 +71,8 @@ class FlowLayout(QLayout):
         return None
 
     def takeAt(self, index):
+        self._fixed_height = None
+        self._fixed_snapshot = None
         if 0 <= index < len(self._items):
             return self._items.pop(index)
         return None
@@ -65,8 +83,35 @@ class FlowLayout(QLayout):
     def hasHeightForWidth(self):
         return True
 
+    def _height_is_width_independent(self, items) -> bool:
+        """True when every visible item has a fixed height at any width.
+
+        A one-per-line flow lays every item on its own line; if none of the
+        items trades width for height (wrapping labels), the total height is
+        the same for every width and can be cached once.
+        """
+        if self._columns or not self._one_per_line:
+            return False
+        for item in items:
+            if item.hasHeightForWidth():
+                widget = item.widget()
+                if isinstance(widget, QLabel) and widget.wordWrap():
+                    return False
+                # Any other height-for-width item (a nested flow, a wrapped
+                # caption) may change height with width; measure it fresh.
+                return False
+        return True
+
     def heightForWidth(self, width):
-        return self._do_layout(QRect(0, 0, width, 0), apply=False)
+        items = [it for it in self._items if not it.isEmpty()]
+        snapshot = tuple(it.isEmpty() for it in self._items)
+        if self._fixed_height is not None and self._fixed_snapshot == snapshot                 and self._height_is_width_independent(items):
+            return self._fixed_height
+        height = self._do_layout(QRect(0, 0, width, 0), apply=False)
+        if self._height_is_width_independent(items):
+            self._fixed_height = height
+            self._fixed_snapshot = snapshot
+        return height
 
     def setGeometry(self, rect):
         super().setGeometry(rect)

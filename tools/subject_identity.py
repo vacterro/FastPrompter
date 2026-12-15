@@ -666,6 +666,117 @@ def source_fingerprint(members) -> str:
     return digest.hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# Wave B (SAIHANDOFF XX): one canonical production/build-input identity.
+#
+# HEAD is a repository fact, not a build fact. Documentation-only and evidence
+# commits move HEAD without changing a single byte the EXE is made of, so a
+# report that binds only HEAD invalidates good evidence or accepts a stale
+# one. The identity below names exactly the inputs that produce the artifact;
+# verification inputs are tracked separately because a test change does not
+# change the shipped bytes.
+# ---------------------------------------------------------------------------
+
+BUILD_INPUT_SCHEME = "build-input-v1"
+VERIFICATION_INPUT_SCHEME = "verification-input-v1"
+
+#: Root files whose bytes reach the artifact or its packaging settings.
+_BUILD_ROOT_FILES = ("FastPrompter.pyw", "VERSION", "pyproject.toml", "uv.lock")
+
+#: Build drivers: changing how the artifact is produced changes the artifact.
+_BUILD_TOOL_FILES = ("tools/build.py", "tools/native_build.py")
+
+#: Nuitka-included trees and the native crate tree. ``rust/target`` is build
+#: output, not input, and is skipped by name below.
+_BUILD_TREES = ("src/fastprompter", "rust/crates", "_res")
+
+#: Rust workspace identity: the lockfile and toolchain pin decide the binary.
+_BUILD_RUST_FILES = (
+    "rust/Cargo.toml",
+    "rust/Cargo.lock",
+    "rust/rust-toolchain.toml",
+)
+
+#: Tests and their configuration decide verification, never the shipped bytes.
+_VERIFICATION_TREES = ("tests", "tests_smoke")
+_VERIFICATION_FILES = ("conftest.py", "pyproject.toml")
+
+_SKIP_DIR_NAMES = frozenset({
+    "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
+    ".git", "target", ".venv", "build",
+})
+
+
+def _walk_tree(root: pathlib.Path, tree: str) -> list[str]:
+    base = root / tree
+    if not base.is_dir():
+        return []
+    found: list[str] = []
+    for path in base.rglob("*"):
+        if not path.is_file():
+            continue
+        if any(part in _SKIP_DIR_NAMES for part in path.relative_to(root).parts):
+            continue
+        found.append(path.relative_to(root).as_posix())
+    return found
+
+
+def _identity_file_set(root: pathlib.Path, files, trees) -> list[str]:
+    present = [name for name in files if (root / name).is_file()]
+    for tree in trees:
+        present.extend(_walk_tree(root, tree))
+    return sorted(set(present))
+
+
+def _fingerprint(root: pathlib.Path, paths: list[str], scheme: str) -> dict:
+    members = []
+    for rel in paths:
+        try:
+            members.append((rel, _sha256_file(root / rel)))
+        except OSError as exc:
+            raise ValueError(f"input {rel} is unreadable: {exc}") from exc
+    return {
+        "scheme": scheme,
+        "fingerprint": f"{scheme}:{source_fingerprint(members)}",
+        "files": len(members),
+        "algorithm": "sha256(rel\\0content_sha256\\n, sorted)",
+    }
+
+
+def build_input_file_set(root: pathlib.Path) -> list[str]:
+    """Every tracked input that can change the produced artifact."""
+    root = pathlib.Path(root)
+    return _identity_file_set(
+        root,
+        _BUILD_ROOT_FILES + _BUILD_TOOL_FILES + _BUILD_RUST_FILES,
+        _BUILD_TREES,
+    )
+
+
+def build_input_identity(root: pathlib.Path) -> dict:
+    """Production-input identity (Wave B): distinct from full repository HEAD."""
+    root = pathlib.Path(root)
+    paths = build_input_file_set(root)
+    payload = _fingerprint(root, paths, BUILD_INPUT_SCHEME)
+    payload["root"] = str(root.resolve())
+    payload["head"] = git_identity(root).get("head") or ""
+    return payload
+
+
+def verification_input_file_set(root: pathlib.Path) -> list[str]:
+    """Every input that can change what the test gates measure."""
+    root = pathlib.Path(root)
+    return _identity_file_set(root, _VERIFICATION_FILES, _VERIFICATION_TREES)
+
+
+def verification_input_identity(root: pathlib.Path) -> dict:
+    root = pathlib.Path(root)
+    paths = verification_input_file_set(root)
+    payload = _fingerprint(root, paths, VERIFICATION_INPUT_SCHEME)
+    payload["root"] = str(root.resolve())
+    return payload
+
+
 def read_pointer(root: pathlib.Path) -> dict | None:
     path = root / POINTER_REL
     if not path.is_file():
@@ -713,6 +824,8 @@ def subject(root: pathlib.Path, *, fingerprint: str | None = None,
         "versions": versions,
         "fingerprint": {"sha256": fingerprint, "members": members,
                         "algorithm": "sha256(rel\\0content_sha256\\n, sorted)"},
+        "build_inputs": build_input_identity(root),
+        "verification_inputs": verification_input_identity(root),
         "native": native_identity(root),
         "artifact": artifact_identity(root),
         "probe": probe_identity(root),

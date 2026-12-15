@@ -30,6 +30,11 @@ def retire(*objects):
     of the process — twelve were measured alive at the end of one full suite.
     ``stop_undo_writer`` is the discard path (bounded, best-effort) and is
     called here so a retired window owns nothing that outlives it.
+
+    SAIHANDOFF XX Wave C: a False result is no longer ignored. Destroying an
+    object whose worker is still alive hid the ownership violation and kept
+    the thread parked anyway, so the failure surfaces here with the object's
+    identity instead of becoming a silent leak.
     """
     for obj in objects:
         if obj is None:
@@ -39,11 +44,15 @@ def retire(*objects):
                 continue
             stop = getattr(obj, "stop_undo_writer", None)
             if callable(stop):
-                try:
-                    stop(timeout_s=2.0)
-                except Exception:                       # noqa: BLE001
-                    pass
-            obj.deleteLater()
-            QApplication.sendPostedEvents(obj, QEvent.Type.DeferredDelete)
-        except (RuntimeError, TypeError):
+                if stop(timeout_s=2.0) is False:
+                    raise RuntimeError(
+                        "refusing to destroy an object that still owns a live "
+                        f"undo writer: {type(obj).__name__}")
+            try:
+                obj.deleteLater()
+                QApplication.sendPostedEvents(obj, QEvent.Type.DeferredDelete)
+            except (RuntimeError, TypeError):
+                continue
+        except TypeError:
+            # A non-Qt object passed by mistake: nothing to deliver.
             continue

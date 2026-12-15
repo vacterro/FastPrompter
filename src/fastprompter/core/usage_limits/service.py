@@ -629,9 +629,16 @@ class UsageLimitService:
                         raise RuntimeError("usage-limit service is stopping")
                     future = self._executor.submit(
                         self._probe_account, account, deadline, gen, req_id)
-                    future.add_done_callback(self._retire_future)
                     futures.append(future)
                     self._active_futures.add(future)
+                # T-1610: the retirement callback is attached OUTSIDE the
+                # critical section. Future.add_done_callback invokes the
+                # callback synchronously when the future is already finished
+                # (e.g. the probe returned None because shutdown set
+                # _stopping), and _retire_future acquires this same
+                # non-reentrant lock -- attaching it under the lock deadlocked
+                # the coordinator on itself.
+                future.add_done_callback(self._retire_future)
         except RuntimeError:
             for future in futures:
                 future.cancel()

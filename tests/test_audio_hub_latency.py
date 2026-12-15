@@ -24,7 +24,10 @@ from PyQt6.QtWidgets import QApplication, QWidget
 
 from fastprompter.core.audio_hub import AudioHub, FakeMultiChannelTransport
 from fastprompter.core.sound_manager import EVENT_LABELS, SoundManager
-from fastprompter.ui.sound_settings_dialog import SoundSettingsDialog
+from fastprompter.ui.sound_settings_dialog import (
+    _INITIAL_EVENT_ROWS,
+    SoundSettingsDialog,
+)
 
 _APP = None
 
@@ -70,9 +73,13 @@ def test_dialog_fast_initialization_and_chunked_rows(sound_setup):
         assert dialog._timings["build"] >= 0.0
         assert dialog._timings["load_settings"] >= 0.0
 
-        # Initially, only 10 rows built
-        assert dialog._built_events_count == 10
-        assert len(dialog._rows) == 10
+        # T-1639: only the first screenful builds before the dialog shows;
+        # the rest streams on time-sliced event-loop turns.
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+        assert len(dialog._rows) == _INITIAL_EVENT_ROWS
+        assert _INITIAL_EVENT_ROWS < len(EVENT_LABELS)
+        # The slice budget must stay under the interaction budget (50 ms).
+        assert SoundSettingsDialog._ROW_BUILD_SLICE_S <= 0.02
 
         # Process pending Qt events to let singleShot background loader finish all chunks
         while dialog._built_events_count < len(EVENT_LABELS):
@@ -154,8 +161,8 @@ def test_forced_row_completion_on_filter_and_reset(sound_setup):
     host, data, manager = sound_setup
     dialog = SoundSettingsDialog(host, data, manager)
     try:
-        # Initially only 10 rows
-        assert dialog._built_events_count == 10
+        # Initially only the first screenful
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
 
         # Applying filter immediately forces all rows to build
         dialog._apply_filter("save")

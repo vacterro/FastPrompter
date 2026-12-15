@@ -5,7 +5,6 @@
   "test_acceptance_mapping_t1461.py": [
    ".saipen/evidence"
   ],
-  "test_core_unit_entry.py": [],
   "test_impact.py": [],
   "test_mistral_vibe_code_t1464.py": [],
   "test_perf.py": [],

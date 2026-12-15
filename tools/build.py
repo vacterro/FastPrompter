@@ -148,6 +148,12 @@ def build_with_nuitka(upx_mode: str, pin: str, allow_any: bool) -> int:
     verify_sound_allowlist(project_root)
     _require_artifact_reader()
     nuitka_version = _require_nuitka(pin, allow_any)
+    # Wave B: freeze the production-input identity the compilation is about to
+    # consume. HEAD alone is not enough: an evidence-only commit after the
+    # build must not invalidate it, and a production change must.
+    import subject_identity as _si
+    build_inputs = _si.build_input_identity(project_root)
+    verification_inputs = _si.verification_input_identity(project_root)
     env_upx = os.environ.get("FASTPROMPTER_UPX", "").strip().lower()
     if env_upx and upx_mode == "off":
         upx_mode = env_upx
@@ -265,6 +271,18 @@ def build_with_nuitka(upx_mode: str, pin: str, allow_any: bool) -> int:
         print(f"\n[ERROR] Build failed with exit code {exc.returncode}")
         return exc.returncode
 
+    # T-1613: the pre-build snapshot only binds if the inputs stayed frozen for
+    # the whole compilation. A change during the build means the artifact has
+    # no honest identity to record.
+    after_build_inputs = _si.build_input_identity(project_root)
+    after_verification_inputs = _si.verification_input_identity(project_root)
+    if (after_build_inputs.get("fingerprint") != build_inputs.get("fingerprint")
+            or after_verification_inputs.get("fingerprint")
+            != verification_inputs.get("fingerprint")):
+        print("[ERROR] production inputs changed during the build; the "
+              "artifact cannot be bound to the identity it was compiled from")
+        return 1
+
     exe = project_root / "build" / "FastPrompter.exe"
     exe_info = {}
     if exe.is_file():
@@ -300,6 +318,12 @@ def build_with_nuitka(upx_mode: str, pin: str, allow_any: bool) -> int:
         "exe": exe_info,
         "native_backend": "included" if native_mode else "python-only",
         "native": native_info,
+        # Wave B: the artifact is bound to the inputs it was compiled from,
+        # not to whatever HEAD happens to be when it is inspected later.
+        "source_head": build_inputs.get("head") or "",
+        "build_input_fingerprint": build_inputs.get("fingerprint"),
+        "build_input_files": build_inputs.get("files"),
+        "verification_input_fingerprint": verification_inputs.get("fingerprint"),
     }
     _write_report(report)
     print(f"Build report: {REPORT_PATH}")

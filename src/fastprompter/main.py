@@ -65,6 +65,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSlider,
     QSpinBox,
@@ -222,6 +223,42 @@ class _SettingsPage(QWidget):
 
     def sizeHint(self):
         return QSize(0, 0)
+
+
+class _SettingsScroll(QScrollArea):
+    """Tab-page viewport that scrolls only when the page cannot fit.
+
+    T-1639 (SAIHANDOFF XXI Wave A4): the settings frame used to be pinned to
+    the full content height of the current tab. At 960x600 / 65% scale the
+    Editor tab needed 641px inside a 600px window, so the main layout let
+    the editor splitter overlap and clip the lower settings groups. The
+    fitter now bounds the frame against the real viewport and this viewport
+    shows a vertical scrollbar for the overflow instead.
+    """
+    def __init__(self, content, parent=None):
+        super().__init__(parent)
+        self._content = content
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setWidget(content)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred,
+                           QSizePolicy.Policy.Maximum)
+
+    def content_widget(self):
+        return self._content
+
+    def minimumSizeHint(self):
+        return QSize(0, 0)
+
+    def sizeHint(self):
+        return QSize(0, 0)
+
+    def totalHeightForWidth(self, width):
+        return self._content.totalHeightForWidth(width)
 
 
 class _SettingsGearButton(QPushButton):
@@ -1594,6 +1631,11 @@ class FastPrompter(
         self._undo_save_backlog = {}
         self._undo_save_cv = threading.Condition()
         self._undo_save_writer = None
+        # T-1627 follow-up: a discarded window is RETIRED. Once this flag is
+        # set, no debounce callback, timer or dispatch may admit a new writer
+        # or publish a snapshot -- a retired profile must never overwrite the
+        # newer state a replacement window owns.
+        self._undo_writer_retired = False
         self._undo_save_quit = False
         self._load_undo_state()
         self.sound_manager = SoundManager(self, self.data)
@@ -2086,26 +2128,94 @@ class FastPrompter(
                         self._appearance_sound_filter):
                 flt.setParent(self)
                 app_inst.installEventFilter(flt)
+            # T-1639: warm the sound-picker catalog on a daemon thread so the
+            # first AI Limit Settings / Sound Settings open finds the
+            # identity-stamped snapshot ready instead of paying the
+            # filesystem walk on the GUI click.
+            try:
+                import threading as _warm_threading
+                _warm_threading.Thread(
+                    target=self._warm_sound_catalog, daemon=True,
+                    name="fp-sound-catalog-warm").start()
+            except Exception:
+                pass
+
+    def _warm_sound_catalog(self):
+        """Pre-build the sound catalog and dialog modules off the GUI thread.
+
+        T-1639: first-open also paid the module import inside the click
+        handler (two ~150 ms imports) and the ~0.3-0.6 s catalog walk.
+        """
+        try:
+            from fastprompter.core import sound_library
+            sound_library.list_selectable_sounds(
+                self.sound_manager.get_available_sounds())
+        except Exception:
+            pass
+        try:
+            import fastprompter.ui.limit_settings_dialog  # noqa: F401
+            import fastprompter.ui.sound_settings_dialog  # noqa: F401
+        except Exception:
+            pass
+
+    _APP_EVENT_FILTER_ATTRS = (
+        "_scroll_sound_filter",
+        "_wheel_guard",
+        "_button_sound_filter",
+        "_appearance_sound_filter",
+        "_layout_shortcuts",
+        "_workspace_key_filter",
+    )
 
     def _remove_app_event_filters(self):
         """Remove global event filters installed on QApplication."""
         app_inst = QApplication.instance()
         if app_inst is None:
             return
-        for attr in (
-            "_scroll_sound_filter",
-            "_wheel_guard",
-            "_button_sound_filter",
-            "_appearance_sound_filter",
-            "_layout_shortcuts",
-            "_workspace_key_filter",
-        ):
+        for attr in self._APP_EVENT_FILTER_ATTRS:
             flt = getattr(self, attr, None)
             if flt is not None:
                 try:
                     app_inst.removeEventFilter(flt)
                 except Exception:
                     pass
+
+    def _suspend_app_event_filters(self):
+        """Detach the app-wide event filters while bulk UI work runs.
+
+        Every child-added / polish / layout event crosses a Python
+        eventFilter hook; building a dialog tree or a settings page fires
+        tens of thousands of events and measured ~3x slower construction
+        with the hooks attached. Suspending them around CONSTRUCTION only
+        (never while the user is interacting) keeps the UI thread under its
+        latency budget. Returns the filters actually detached so the caller
+        restores exactly those.
+        """
+        app_inst = QApplication.instance()
+        removed = []
+        if app_inst is None:
+            return removed
+        for attr in self._APP_EVENT_FILTER_ATTRS:
+            flt = getattr(self, attr, None)
+            if flt is None:
+                continue
+            try:
+                app_inst.removeEventFilter(flt)
+                removed.append(flt)
+            except Exception:
+                pass
+        return removed
+
+    def _restore_app_event_filters(self, removed):
+        """Re-install the filters detached by _suspend_app_event_filters."""
+        app_inst = QApplication.instance()
+        if app_inst is None:
+            return
+        for flt in removed or ():
+            try:
+                app_inst.installEventFilter(flt)
+            except Exception:
+                pass
 
     def _clock_time_fmt(self, show_secs=False):
         """strftime format for hh:mm[:ss], honoring the 12h/AM-PM setting."""
@@ -2564,7 +2674,14 @@ class FastPrompter(
 
         dialog = None
         try:
-            dialog = LimitSettingsDialog(self)
+            # T-1639: constructing the dialog tree fires thousands of Qt
+            # events; the app-wide Python event filters are detached for the
+            # build only and restored before the modal loop starts.
+            suspended = self._suspend_app_event_filters()
+            try:
+                dialog = LimitSettingsDialog(self)
+            finally:
+                self._restore_app_event_filters(suspended)
             dialog.exec()
         finally:
             if dialog is not None:
@@ -4804,8 +4921,58 @@ class FastPrompter(
                 if isinstance(w, QSpinBox) and w.maximumHeight() != authority:
                     w.setMaximumHeight(authority)
 
+    def _settings_panel_budget(self):
+        """Maximum frame height the window can give Settings without overlap.
+
+        Main layout is [header][mini_settings_frame][splitter, stretch=1].
+        When header + full-height Settings + splitter.minimumSizeHint exceeds
+        the window height, Qt lets the splitter overlap the settings frame
+        (measured 960x600: a 641px Editor panel in a 600px window, editor
+        painted over the lower groups). The panel is therefore bounded to
+        what remains after the header, margins and the editor's minimum.
+        """
+        main_layout = getattr(self, "main_layout", None)
+        splitter = getattr(self, "splitter", None)
+        header = getattr(self, "header_widget", None)
+        if main_layout is None or splitter is None or sip.isdeleted(splitter):
+            return 10 ** 6
+        margins = main_layout.contentsMargins()
+        spacing = max(0, main_layout.spacing())
+        header_h = 0
+        if header is not None and not sip.isdeleted(header):
+            header_h = header.height()
+            if header_h <= 0:
+                header_h = header.sizeHint().height()
+        try:
+            window_h = int(self.height())
+        except Exception:
+            window_h = 0
+        if window_h <= 0:
+            return 10 ** 6
+        # A usable editor: at least ~40% of the window (clamped 140..320px).
+        # splitter.minimumSizeHint() is NOT usable here: the right sidebar's
+        # content inflates it to 430-580px, which would starve Settings to a
+        # one-row sliver. The layout only enforces minimumHeight (0), so the
+        # editor takes the remaining stretch.
+        editor_min = max(140, min(320, int(window_h * 0.40)))
+        avail = (window_h - margins.top() - margins.bottom()
+                 - header_h - spacing * 2 - editor_min)
+        return max(100, avail)
+
     def _fit_settings_tabs(self, index=None, _deferred=False):
         """Size the settings tabs to the page actually on screen."""
+        tabs = getattr(self, "settings_tabs", None)
+        if tabs is None or sip.isdeleted(tabs):
+            return
+        # Layout measurement + setFixedHeight re-polish the settings page;
+        # keep the app-wide Python event filters out of that hot path.
+        suspended = self._suspend_app_event_filters()
+        try:
+            self._fit_settings_tabs_inner(index, _deferred)
+        finally:
+            self._restore_app_event_filters(suspended)
+
+    def _fit_settings_tabs_inner(self, index=None, _deferred=False):
         tabs = getattr(self, "settings_tabs", None)
         if tabs is None or sip.isdeleted(tabs):
             return
@@ -4828,8 +4995,9 @@ class FastPrompter(
         # depends entirely on it — so measure the visible page at the width
         # it actually has and cap the tabs there.
         page = tabs.currentWidget()
-        if page is not None and page.layout() is not None:
-            inner = page.layout()
+        content = page.content_widget() if hasattr(page, "content_widget") else page
+        if page is not None and content is not None and content.layout() is not None:
+            inner = content.layout()
             # Measure against the widest thing that already knows its size.
             # tabs.width() is ~100px while the window is still being built,
             # and a FlowLayout measured at 100px answers with the height of a
@@ -4847,28 +5015,26 @@ class FastPrompter(
             if page.isVisible() and page.width() > 200:
                 avail = page.width()
             measurer = (getattr(page, "totalHeightForWidth", None)
+                        or getattr(content, "totalHeightForWidth", None)
                         or getattr(inner, "totalHeightForWidth", None))
             if measurer is not None:
                 try:
                     needed = measurer(avail)
                 except Exception:
-                    needed = page.sizeHint().height()
+                    needed = content.sizeHint().height()
             else:
-                needed = page.sizeHint().height()
+                needed = content.sizeHint().height()
             bar = tabs.tabBar().sizeHint().height() if tabs.tabBar() else 24
-            fitted = max(60, needed + bar + 14)
-            tabs.setFixedHeight(fitted)
-            # The panel must never be compressed below its content, or the
-            # last row (Typos on the Editor tab) is cut off.  The frame's
-            # vertical policy is Maximum, so the main layout can shrink it
-            # below content — pin the frame's own minimumHeight to the full
-            # height its layout needs.  Only once the frame has a real
-            # width: during the initial build it is ~100px and a measured
-            # minimum there is a single tall column.
-            if frame is not None and not sip.isdeleted(frame) and frame.width() > 200:
+            fitted_full = max(60, needed + bar + 14)
+
+            # Chrome above the tabs: the appearance strip + separator + the
+            # frame layout's padding. Measured with the same width estimate.
+            app_h = 0
+            hline_h = 0
+            pad = 0
+            if frame is not None and not sip.isdeleted(frame):
                 flay = frame.layout()
                 if flay is not None:
-                    app_h = 0
                     app_item = flay.itemAt(0)
                     app_w = app_item.widget() if app_item is not None else None
                     if app_w is not None and hasattr(app_w, "totalHeightForWidth"):
@@ -4879,22 +5045,39 @@ class FastPrompter(
                             app_h = app_w.height()
                     if app_w is not None and app_h > 0:
                         app_w.setFixedHeight(app_h)
-                    hline_h = 0
                     hl_item = flay.itemAt(1)
                     hl_w = hl_item.widget() if hl_item is not None else None
                     if hl_w is not None:
                         hline_h = max(2, hl_w.sizeHint().height())
                     m = flay.contentsMargins()
                     pad = m.top() + m.bottom() + flay.spacing() * 2
-                    # SETTINGS LAYOUT OVERRIDE (T-1205): the frame is the
-                    # complete content height of the current tab. It is a
-                    # function of (current tab, current width) only — never
-                    # of the window's resize/open/close history — so the
-                    # editor below always receives the remaining space and
-                    # nothing inside Settings is ever clipped.
-                    needed_frame = int(app_h + hline_h + fitted + pad)
-                    frame.setMinimumHeight(needed_frame)
-                    frame.setMaximumHeight(needed_frame)
+
+            # T-1639: bound the frame against the real viewport. The panel
+            # may only take what is left after the header and the editor
+            # splitter's own minimum; the tab page scrolls any overflow
+            # instead of the main layout overlapping / clipping the panel.
+            chrome = int(app_h + hline_h + pad)
+            budget = self._settings_panel_budget()
+            max_tabs_h = max(60, int(budget) - chrome)
+            fitted = min(fitted_full, max_tabs_h)
+            viewport_h = max(20, fitted - bar - 14)
+            is_scroll = hasattr(page, "content_widget")
+            if is_scroll and needed > viewport_h:
+                # The vertical scrollbar narrows the content; re-measure once
+                # at that width so the last row does not need a second scroll.
+                sb_w = page.verticalScrollBar().sizeHint().width()
+                if sb_w > 0 and measurer is not None:
+                    try:
+                        needed = max(needed, measurer(max(120, avail - sb_w)))
+                    except Exception:
+                        pass
+            tabs.setFixedHeight(fitted)
+            if is_scroll:
+                content.setMinimumHeight(int(needed))
+            if frame is not None and not sip.isdeleted(frame) and frame.width() > 200:
+                capped_frame = int(chrome + fitted)
+                frame.setMinimumHeight(capped_frame)
+                frame.setMaximumHeight(capped_frame)
         tabs.updateGeometry()
 
         # The footer's own wrapping row has to be re-measured too. It is a
@@ -11538,7 +11721,15 @@ class FastPrompter(
             return
         self._settings_built = True
         from fastprompter.ui.settings_builder import build_settings_tabs
-        build_settings_tabs(self)
+        suspended = self._suspend_app_event_filters()
+        import time as _build_time
+        _build_t0 = _build_time.perf_counter()
+        try:
+            build_settings_tabs(self)
+        finally:
+            self._last_settings_build_ms = (
+                _build_time.perf_counter() - _build_t0) * 1000.0
+            self._restore_app_event_filters(suspended)
 
     def init_ui(self):
         import time
@@ -12425,6 +12616,13 @@ class FastPrompter(
         self.splitter.setChildrenCollapsible(False)
         self.main_layout.addWidget(self.splitter, 1)   # takes all spare height
         self.splitter.setOpaqueResize(True)
+        # T-1639: the sidebar content inflates QSplitter.minimumSizeHint() to
+        # 430-580px, which made a QVBoxLayout treat the editor area as
+        # unshrinkable: opening a 330px-bounded Settings panel then overlapped
+        # it. An explicit minimum overrides the hint (qSmartMinSize) and lets
+        # the layout give the panel its bounded height while the editor keeps
+        # a usable minimum.
+        self.splitter.setMinimumHeight(120)
         try:
             self.splitter.setHandleWidth(int(self.data.get("splitter_width", 1)))
         except (TypeError, ValueError):
@@ -17087,6 +17285,11 @@ class FastPrompter(
         self.mark_dirty()
 
     def _save_undo_state(self, merge_journal_root=None):
+        # T-1627 follow-up: a retired window must not arm a debounce timer.
+        # A stale timeout firing after retirement would otherwise recreate the
+        # writer the retirement just ended.
+        if getattr(self, "_undo_writer_retired", False):
+            return
         if not hasattr(self, "_undo_timer"):
             from PyQt6.QtCore import QTimer
             self._undo_timer = QTimer(self)
@@ -17146,6 +17349,12 @@ class FastPrompter(
         import threading
         if self._undo_timer is not None:
             self._undo_timer.stop()
+        # T-1627 follow-up: retirement is final. Drop the pending debounce and
+        # return before any lock: a discarded window has no publication
+        # promise (the clean drain is `_wait_for_undo_saves`).
+        if getattr(self, "_undo_writer_retired", False):
+            self._undo_pending_jobs = {}
+            return
         pending = getattr(self, "_undo_pending_jobs", {})
         if not pending:
             return
@@ -17156,6 +17365,9 @@ class FastPrompter(
         self._undo_save_failed = False
         cv = getattr(self, "_undo_save_cv", None)
         with cv:
+            if getattr(self, "_undo_writer_retired", False):
+                self._undo_save_backlog.clear()
+                return
             self._undo_save_backlog.update(pending)
             writer = getattr(self, "_undo_save_writer", None)
             if writer is None or not writer.is_alive():
@@ -17197,6 +17409,12 @@ class FastPrompter(
         """Publish one snapshot atomically; record failure per job (P1-3)."""
         import os
         import threading
+        # A retired window loses its right to publish. The check is made again
+        # immediately before the atomic replace below, because retirement can
+        # begin while this snapshot is still being serialized -- a late
+        # replace would overwrite the newer profile state that replaced it.
+        if getattr(self, "_undo_writer_retired", False):
+            return
         try:
             # Cap the persisted snapshots to prevent bloat (H-302)
             undo_data = job["undo"][-10:]
@@ -17214,6 +17432,18 @@ class FastPrompter(
                 _undo_json_dump({"undo": undo_data, "redo": redo_data}, f)
             replace_error = None
             for _attempt in range(4):
+                # T-1616: retirement is re-checked at the publication boundary
+                # on EVERY attempt, not only once before the retry loop. A
+                # retirement that lands while a transient-error backoff is
+                # sleeping must still win: drop the temp and leave the
+                # destination (now owned by the replacement window) untouched.
+                if getattr(self, "_undo_writer_retired", False):
+                    try:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                    except OSError:
+                        pass
+                    return
                 try:
                     os.replace(tmp_path, undo_path)
                 except OSError as exc:
@@ -17276,7 +17506,7 @@ class FastPrompter(
             logger.exception("Failed to save undo state.")
 
     def stop_undo_writer(self, timeout_s=2.0):
-        """Ask the persistent undo writer to retire; True when it is gone.
+        """Retire this window's undo writer; True only when nothing lives.
 
         T-1627: ``_wait_for_undo_saves`` is the CLEAN shutdown drain — it
         force-flushes the debounce and reports whether history was published.
@@ -17291,26 +17521,47 @@ class FastPrompter(
         the thread to leave. The undo file is secondary data by design
         (see ``_dispatch_undo_save``), so discarding is the documented
         trade here, not a silent data loss.
+
+        Ownership hardening (SAIHANDOFF XX Wave C): retirement is a one-way
+        state, not a one-shot join. It cancels the debounce timer and clears
+        the pending jobs even when no writer ever started, refuses to admit a
+        new writer afterwards, and returns False while a live worker remains
+        so a caller cannot silently destroy an object that still owns one.
         """
-        writer = getattr(self, "_undo_save_writer", None)
+        # Stop the callback source first: a timer that fires between the join
+        # and the flag write would dispatch a fresh writer.
+        timer = getattr(self, "_undo_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._undo_pending_jobs = {}
         cv = getattr(self, "_undo_save_cv", None)
-        if writer is None or cv is None:
+        if cv is None:
+            self._undo_writer_retired = True
             return True
         with cv:
+            self._undo_writer_retired = True
             self._undo_save_backlog.clear()
             self._undo_save_quit = True
             cv.notify_all()
-        if writer.is_alive():
+        writer = getattr(self, "_undo_save_writer", None)
+        if writer is not None and writer.is_alive():
             writer.join(max(0.0, float(timeout_s)))
-        if writer.is_alive():
+        if writer is not None and writer.is_alive():
+            # Keep the reference and the job record: the caller is told the
+            # truth and may join again instead of destroying live ownership.
             return False
         threads = getattr(self, "_undo_save_threads", None)
-        if threads is not None:
+        if threads is not None and writer is not None:
             threads.discard(writer)
         self._undo_save_writer = None
         jobs = getattr(self, "_undo_save_jobs", None)
         if jobs is not None:
-            jobs.pop(writer, None)
+            if writer is not None:
+                jobs.pop(writer, None)
+            # A writer that died before this call is still tracked; prune it
+            # so a later repeat reports the same clean result.
+            for dead in [item for item in list(jobs) if not item.is_alive()]:
+                jobs.pop(dead, None)
         return True
 
     def _wait_for_undo_saves(self, timeout_s=2.0):
@@ -17322,7 +17573,13 @@ class FastPrompter(
         joins the REAL tracked writers (the threads were never registered
         before, so the old wait observed an empty set); the result is False
         when a writer is still alive after the deadline OR any tracked writer
-        reported a publication failure (P1-2/P1-3)."""
+        reported a publication failure (P1-2/P1-3).
+
+        A retired window returns False: its discard already dropped the
+        pending snapshot, so claiming a clean publication drain would be a
+        lie. Retirement and clean shutdown remain different contracts."""
+        if getattr(self, "_undo_writer_retired", False):
+            return False
         deadline = time.monotonic() + max(0.0, float(timeout_s))
         timer = getattr(self, "_undo_timer", None)
         if timer is not None and timer.isActive():

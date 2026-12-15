@@ -1057,15 +1057,24 @@ class TestClaudeTranscriptRefusals:
         assert snap.status == OK
         assert snap.window(WEEKLY).remaining_percent == 0.0
 
-    def test_every_source_silent_stays_honest(self, tmp_path):
+    def test_every_source_silent_stays_honest(self, tmp_path, monkeypatch):
         from fastprompter.core.usage_limits.providers.claude import ClaudeProvider
 
+        # The control means "every source is silent", not "this developer
+        # machine has no Claude CLI". A real CLI on PATH legitimately answers
+        # cli_no_limits; the fixture isolates discovery so the refusal under
+        # test is the one the empty home produces.
+        empty_bin = tmp_path / "empty-bin"
+        empty_bin.mkdir()
+        monkeypatch.setenv("PATH", str(empty_bin))
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
         directory = tmp_path / ".claude"
         directory.mkdir()
         account = AR(provider_id="claude", stable_id="one",
                      display_name="Claude", source_kind="test",
                      source_path=str(directory))
-        snap = ClaudeProvider(desktop_history=str(tmp_path / "none.json")).probe(
+        snap = ClaudeProvider(
+            desktop_history=str(tmp_path / "none.json"), use_cli=False).probe(
             account, time.monotonic() + 5)
         assert snap.status == UNAVAILABLE
         assert snap.error_code == "bridge_not_connected"
@@ -1477,3 +1486,42 @@ class TestSoonestReset:
 
     def test_empty_map_returns_none(self):
         assert soonest_reset({}) == (None, None)
+
+
+class TestSweepDeadlockT1610:
+    def test_an_already_finished_probe_future_does_not_deadlock_the_sweep(self):
+        """T-1610: a probe future that finishes before add_done_callback is
+        attached must not make the coordinator re-enter its own non-reentrant
+        lock (the full-suite timeout at 94% was exactly this deadlock)."""
+        import threading
+        from concurrent.futures import Future
+
+        class _AlreadyDoneExecutor:
+            def submit(self, fn, *args, **kwargs):
+                done = Future()
+                done.set_result(None)
+                return done
+
+            def shutdown(self, *args, **kwargs):
+                pass
+
+        service = UsageLimitService(discover=False)
+        account = AR(provider_id="codex", stable_id="deadlock-t1610",
+                     display_name="Deadlock", source_kind="test")
+        service._providers = {"codex": object()}
+        service._state.accounts = [account]
+        service._executor = _AlreadyDoneExecutor()
+        finished = threading.Event()
+
+        def run():
+            service._sweep([account], service._state.generation,
+                           service._state.request_id)
+            finished.set()
+
+        worker = threading.Thread(target=run, daemon=True, name="t1610-sweep")
+        worker.start()
+        assert finished.wait(5.0), (
+            "the sweep deadlocked on an already-finished probe future")
+        assert service._lock.acquire(timeout=0.2), (
+            "the service lock was left held after the sweep returned")
+        service._lock.release()

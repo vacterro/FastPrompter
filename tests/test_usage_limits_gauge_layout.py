@@ -699,6 +699,33 @@ class TestLimitGaugeRichTooltip:
         assert "resets in 0m" not in tt
         assert "updated 2m ago" in tt
 
+    def test_shared_balances_are_rendered_beside_the_windows(self, qapp):
+        """CommandCode's monthly allowance is an exact credit balance, not a %.
+
+        LIMISAW publishes it in ``provider_metadata["balances"]`` (the monthly
+        window itself is honestly unavailable until the vendor states a
+        denominator). The card must show the spendable amount, or a whole
+        vendor monthly quota stays invisible.
+        """
+        account = _account("commandcode", "cc-id")
+        now = time.time()
+        snap = UsageSnapshot(
+            account=account, status=OK, fetched_at=now,
+            windows=[UsageWindow("five_hour", 300, True, 95, 5, now + 7200),
+                     UsageWindow("weekly", 10080, True, 50, 50, now + 86400)],
+            provider_metadata={"balances": [
+                {"id": "monthly_credits", "label": "Monthly credits left",
+                 "value": 3.0538713008, "unit": "credits",
+                 "reset_epoch": None},
+                {"id": "purchased_credits", "label": "Purchased credits",
+                 "value": 0, "unit": "credits", "reset_epoch": None},
+            ]})
+        tt = _build(qapp, [account], {account.key: snap})._build_tooltip()
+        assert "Monthly credits left" in tt
+        assert "3.05 credits" in tt
+        # A zero optional pool is noise, not a row.
+        assert "Purchased credits" not in tt
+
 
 class TestTooltipNameClearsTheBars:
     """A long account name must not sit on top of the quota rows.

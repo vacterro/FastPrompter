@@ -149,3 +149,37 @@ src/fastprompter/_extract.txt
 
 # bake lock residue from tools/ profile bakes
 *.bake.lock
+
+# --- T-1639: legacy SAIPEN archive churn (kept on disk read-only, not tracked) ---
+.saipen/.gitignore
+.saipen/archive/
+.saipen/recovery/
+.saipen/evidence/
+.saipen/intake/
+.saipen/improve/
+.saipen/extensions/
+.saipen/saitranslate/
+.saipen/kitchen/
+.saipen/logs/
+.saipen/runs/
+.saipen/quarantine/
+.saipen/gc/
+.saipen/milestones/
+.saipen/fastprompterwatcher/
+.saipen/KNOWLEDGE/
+.saipen/cache/
+.saipen/locks/
+.saipen/t1498_*
+.saipen/*.exit
+.saipen/CAMPAIGN.md
+.saipen/GC_STATE.json
+.saipen/PRIVACY_CLASSIFICATION.json
+
+# local agent/runtime noise (not product inputs)
+.perch/
+.saiwork/
+.zaicode/
+sync.ffs_db
+desktop.ini
+trace.jsonl
+NIGHT_HUNT.md

@@ -56,6 +56,34 @@ MARKER_PREFIX = "FP-RELEASE-PROBE-"
 NATIVE_PROBE_EXPECTED = (
     "release,probe|tsv=ok|md=ok|links=ok|qt=ok")
 
+#: Version of the packaged acceptance contract this probe emits. The release
+#: receipt accepts ONLY this exact version, so a producer and a consumer can
+#: never disagree silently about which checks are required.
+CONTRACT_VERSION = 1
+
+#: The exact check identities every packaged acceptance run records. This is
+#: the ONE authority for the contract: the release receipt imports these
+#: tuples instead of keeping a parallel list.
+BASE_CHECKS = (
+    "mutex free before start",
+    "starts and stays alive",
+    "app owns the writer mutex",
+    "second instance hands off and exits",
+    "portable data root + database created",
+    "database opens at the current schema",
+    "graceful shutdown releases the process",
+    "mutex released after graceful close",
+    "marker persisted through graceful close",
+    "relaunch acquires the mutex",
+    "second graceful shutdown",
+    "mutex released after relaunch close",
+    "persisted marker survives restart",
+)
+NATIVE_CHECKS = (
+    "all adopted native families executed under strict mode",
+    "packaged native receipt survives restart",
+)
+
 
 class ProbeFailure(RuntimeError):
     pass
@@ -373,8 +401,17 @@ class Probe:
                 self.read_setting(db_path, "release_probe_native")
                 == NATIVE_PROBE_EXPECTED,
             )
+        expected_checks = list(BASE_CHECKS) + (
+            list(NATIVE_CHECKS) if self.native else [])
+        recorded_checks = [str(entry.get("name") or "") for entry in self.checks]
+        if sorted(recorded_checks) != sorted(expected_checks):
+            raise ProbeFailure(
+                "packaged acceptance contract drift: recorded checks do not "
+                "match the canonical contract "
+                f"(expected {len(expected_checks)}, recorded {len(recorded_checks)})")
         return {
             "ok": True,
+            "contract_version": CONTRACT_VERSION,
             "sandboxed": bool(self.sandbox),
             "native": bool(self.native),
             "exe": str(self.exe),
@@ -422,6 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     except ProbeFailure as exc:
         result = {
             "ok": False,
+            "contract_version": CONTRACT_VERSION,
             "exe": str(exe),
             "exe_sha256": _sha256(exe),
             "marker": probe.marker,

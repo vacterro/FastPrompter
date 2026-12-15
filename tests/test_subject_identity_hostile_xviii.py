@@ -10,8 +10,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
+from pathlib import Path
 
-from tools import subject_identity as SI
+_TOOLS = Path(__file__).resolve().parents[1] / "tools"
+if str(_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_TOOLS))
+
+import subject_identity as SI  # noqa: E402
 
 
 def _versions(root, version="0.8.76"):

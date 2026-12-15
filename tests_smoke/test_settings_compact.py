@@ -1,11 +1,10 @@
-"""Settings determinism: the whole current tab, every launch, no scrolling.
+"""Settings determinism and bounded layout (T-1639).
 
-T-1205 SETTINGS LAYOUT OVERRIDE supersedes the old E-1643 contract
-("bounded settings scroll prevents editor overlap"): the embedded
-Settings panel always shows the complete current tab, the editor yields
-vertical room to Settings, and the same window geometry + same tab always
-produces the same Settings geometry regardless of startup/open/close/
-resize history.
+SAIHANDOFF XXI Wave A4 supersedes the T-1205 "no internal scrolling"
+override: the embedded Settings panel is bounded against the real viewport,
+the tab page scrolls when its content cannot fit, and the editor keeps a
+usable area. The same window geometry + same tab must still produce the
+same Settings geometry regardless of startup/open/close/resize history.
 
     uv run pytest tests_smoke/test_settings_compact.py -q
 """
@@ -72,14 +71,23 @@ def _unlock(win):
     win._locked_geometry = None
 
 
-def _capture(win):
-    """The geometry contract: frame, tabs, page, deepest group, editor top."""
+def _content(win):
     page = win.settings_tabs.currentWidget()
-    groups = page.findChildren(QWidget, "SettingsGroup")
+    if isinstance(page, QScrollArea):
+        inner = page.widget()
+        if inner is not None:
+            return inner
+    return page
+
+
+def _capture(win):
+    """The geometry contract: tabs, frame, content, deepest group, editor top."""
+    content = _content(win)
+    groups = content.findChildren(QWidget, "SettingsGroup")
     bottom = max((g.y() + g.height() for g in groups), default=0)
     return (win.settings_tabs.height(),
             win.mini_settings_frame.height(),
-            page.height(),
+            content.height(),
             bottom,
             win.splitter.y())
 
@@ -91,47 +99,69 @@ def _assert_close(a, b, tol=2, ctx=""):
 
 
 def _assert_no_overlap(win):
-    """E: the frame never overlaps the editor — where the window can fit it.
-
-    Section 9 of the override: if the physical height genuinely cannot
-    hold header + full Settings + minimum editor, the overflow is
-    recorded, not papered over with a new budget or scrollbar.
-    """
+    """The bounded panel never overlaps the editor; the editor stays usable."""
     frame = win.mini_settings_frame
+    assert frame.geometry().bottom() < win.splitter.y(), (
+        frame.geometry(), win.splitter.y())
+    assert win.splitter.height() >= 100, (
+        "editor area crushed", win.splitter.height())
     ml = win.main_layout
     margins = ml.contentsMargins()
     header_h = ml.itemAt(0).geometry().height()
     needed = (margins.top() + margins.bottom() + ml.spacing() * 2
-              + header_h + frame.minimumHeight()
-              + win.splitter.minimumSizeHint().height())
-    frame_bottom = frame.geometry().bottom()
-    if needed <= win.height():
-        assert frame_bottom < win.splitter.y(), (
-            frame_bottom, win.splitter.y(), frame.geometry())
-    else:
-        # Recorded physical overflow: full Settings simply does not fit.
-        # The internal contract (complete page, no internal scrolling)
-        # still holds — only the window edge clips it.
-        print(f"SETTINGS PHYSICAL OVERFLOW: need {needed}px, "
-              f"window {win.height()}px — recorded, not solved")
-        assert frame.minimumHeight() == frame.maximumHeight()
+              + header_h + frame.minimumHeight() + frame.minimumHeight())
+    # The frame is always fixed to its bounded height; no unbounded growth.
+    assert frame.minimumHeight() == frame.maximumHeight()
+    assert frame.height() < win.height(), (frame.height(), win.height(), needed)
 
 
-def _assert_no_internal_scroll(win):
-    assert not hasattr(win, "settings_scroll"), "fake-fixed scroll wrapper back"
-    assert win.findChild(QScrollArea, "SettingsScroll") is None
-    assert win.mini_settings_frame.findChild(QScrollArea) is None
-    assert win.settings_tabs.parentWidget() is win.mini_settings_frame
+def _assert_scroll_contract(win):
+    """Content is complete inside its page; overflow is reachable by scroll."""
+    page = win.settings_tabs.currentWidget()
+    assert isinstance(page, QScrollArea), "tab page must be a scroll viewport"
+    content = page.widget()
+    assert content is not None
+    groups = content.findChildren(QWidget, "SettingsGroup")
+    assert groups, "a tab without groups cannot be organised"
+    bottom = max(g.y() + g.height() for g in groups)
+    assert bottom <= content.height() + 1, (bottom, content.height())
+    for g in groups:
+        needed = g.heightForWidth(g.width())
+        assert g.height() >= needed - 1, (g.text() if hasattr(g, "text") else g,
+                                          g.height(), needed)
+    sb = page.verticalScrollBar()
+    viewport_h = page.viewport().height()
+    if content.height() > viewport_h + 1:
+        assert sb.maximum() > 0, (content.height(), viewport_h)
+        assert sb.maximum() >= content.height() - viewport_h - 2
+        # Scroll to the very bottom; the last group must become reachable.
+        sb.setValue(sb.maximum())
+        QApplication.processEvents()
+        last = max(groups, key=lambda g: g.y() + g.height())
+        vp = page.viewport()
+        top_left = last.mapTo(vp, QPoint(0, 0))
+        bottom_y = last.mapTo(vp, QPoint(0, last.height())).y()
+        assert bottom_y <= vp.height() + 1 and top_left.y() + last.height() <= vp.height() + 1
+        sb.setValue(0)
+        QApplication.processEvents()
 
 
-# --------------------------------------------------------------- A: no scroll
+# ------------------------------------------- bounded panel + scroll viewport
 
-def test_settings_has_no_scroll_wrapper(win):
+def test_settings_has_scroll_viewports_not_fixed_tall_frame(win):
     _open_settings(win)
-    _assert_no_internal_scroll(win)
+    try:
+        page = win.settings_tabs.currentWidget()
+        assert isinstance(page, QScrollArea)
+        assert not hasattr(win, "settings_scroll"), "legacy wrapper back"
+        assert win.settings_tabs.parentWidget() is win.mini_settings_frame
+        _assert_no_overlap(win)
+        _assert_scroll_contract(win)
+    finally:
+        _close_settings(win)
 
 
-# ------------------------------------------- B/C/D: every tab fits, fully seen
+# ------------------------------------------- B/C/D: every tab fits, accessible
 
 @pytest.mark.parametrize("size", GEOMS)
 @pytest.mark.parametrize("tab", range(4))
@@ -141,43 +171,34 @@ def test_every_group_fits_inside_its_page(win, size, tab):
         win.resize(*size)
         win.settings_tabs.setCurrentIndex(tab)
         _settle(win)
-        _assert_no_internal_scroll(win)
-        page = win.settings_tabs.currentWidget()
-        groups = page.findChildren(QWidget, "SettingsGroup")
-        assert groups, "a tab without groups cannot be organised"
+        _assert_scroll_contract(win)
+        content = _content(win)
+        groups = content.findChildren(QWidget, "SettingsGroup")
         for g in groups:
-            origin = g.mapTo(page, QPoint())
+            origin = g.mapTo(content, QPoint())
             assert origin.x() >= 0 and origin.y() >= 0, (tab, origin)
-            assert origin.x() + g.width() <= page.width() + 1, (
+            assert origin.x() + g.width() <= content.width() + 1, (
                 win.settings_tabs.tabText(tab), g)
-            assert origin.y() + g.height() <= page.height() + 1, (
+            assert origin.y() + g.height() <= content.height() + 1, (
                 win.settings_tabs.tabText(tab), origin.y() + g.height(),
-                page.height())
-            needed = g.heightForWidth(g.width())
-            assert g.height() >= needed - 1, (
-                win.settings_tabs.tabText(tab), g.height(), needed)
+                content.height())
         _assert_no_overlap(win)
     finally:
         win.mini_settings_frame.setVisible(False)
 
 
 @pytest.mark.parametrize("tab", range(4))
-def test_editor_full_content_at_1033x679(win, tab):
-    """C + D: at the user's real geometry nothing needs ensureWidgetVisible."""
+def test_every_group_reachable_scrolling_at_1033x679(win, tab):
+    """Every control is reachable: scroll to the bottom, the last group shows."""
     _open_settings(win, 1033, 679)
     try:
         win.settings_tabs.setCurrentIndex(tab)
         _settle(win)
-        page = win.settings_tabs.currentWidget()
-        groups = page.findChildren(QWidget, "SettingsGroup")
-        assert groups
-        for g in groups:
-            r = g.visibleRegion().boundingRect()
-            assert r.height() >= g.height(), (
-                win.settings_tabs.tabText(tab), g, r,
-                "group clipped — would need ensureWidgetVisible")
+        _assert_scroll_contract(win)
         _assert_no_overlap(win)
         if tab == EDITOR:
+            content = _content(win)
+            groups = content.findChildren(QWidget, "SettingsGroup")
             titles = []
             for g in groups:
                 labels = g.findChildren(QWidget)
@@ -187,8 +208,7 @@ def test_editor_full_content_at_1033x679(win, tab):
             assert any(TYPOS_TITLE in t for t in titles), titles
             typos = next(g for g, t in zip(groups, titles)
                          if TYPOS_TITLE in t)
-            assert typos.y() + typos.height() <= page.height()
-            assert typos.visibleRegion().boundingRect().height() >= typos.height()
+            assert typos.y() + typos.height() <= content.height() + 1
     finally:
         win.mini_settings_frame.setVisible(False)
         win.resize(1400, 700)
@@ -237,10 +257,7 @@ def _lifecycle_path_metrics(win, path):
     else:
         raise AssertionError(f"unknown path {path}")
     metrics = _capture(win)
-    _assert_no_internal_scroll(win)
-    page = win.settings_tabs.currentWidget()
-    bottom = metrics[3]
-    assert bottom <= page.height() + 1, (path, bottom, page.height())
+    _assert_scroll_contract(win)
     _assert_no_overlap(win)
     return metrics
 
@@ -263,8 +280,8 @@ def test_same_geometry_same_settings_layout_after_every_lifecycle(win, fresh_win
         _assert_close(baselines[path], reference, ctx=f"path {path}")
 
 
-def test_repeated_open_close_always_shows_full_editor(win):
-    """20 open/close rounds at 1033x679: never once clipped, never shorter."""
+def test_repeated_open_close_layout_is_stable_and_unclipped(win):
+    """20 open/close rounds at 1033x679: same bounded geometry every time."""
     _unlock(win)
     win.settings_tabs.setCurrentIndex(EDITOR)
     win.resize(1033, 679)
@@ -276,14 +293,8 @@ def test_repeated_open_close_always_shows_full_editor(win):
             win.settings_tabs.setCurrentIndex(EDITOR)
             _settle(win)
             metrics = _capture(win)
-            page = win.settings_tabs.currentWidget()
-            groups = page.findChildren(QWidget, "SettingsGroup")
-            assert groups
-            for g in groups:
-                assert g.visibleRegion().boundingRect().height() >= g.height(), (
-                    i, g, "clipped viewport")
-            frame_bottom = win.mini_settings_frame.geometry().bottom()
-            assert frame_bottom < win.splitter.y(), (i, frame_bottom)
+            _assert_scroll_contract(win)
+            _assert_no_overlap(win)
             if baseline is None:
                 baseline = metrics
             else:
@@ -294,12 +305,8 @@ def test_repeated_open_close_always_shows_full_editor(win):
         win.resize(1400, 700)
 
 
-def test_tab_height_follows_content_not_window(win):
-    """Settings height = f(current tab, current width) — never the budget.
-
-    Shorter content must shrink the frame, taller must grow it, and a
-    narrower width must wrap more and grow taller.
-    """
+def test_tab_height_follows_content_within_viewport_budget(win):
+    """Frame height = min(content at width, viewport budget); deterministic."""
     _open_settings(win, 1033, 679)
     try:
         win.settings_tabs.setCurrentIndex(EDITOR)
@@ -312,12 +319,28 @@ def test_tab_height_follows_content_not_window(win):
         win.settings_tabs.setCurrentIndex(EDITOR)
         _settle(win)
         assert win.mini_settings_frame.height() == editor_frame
-        # width reflow: narrower -> FlowLayout wraps more -> frame taller
+        # width reflow: narrower -> FlowLayout wraps more -> frame never shrinks
         _settle(win, 857, 679)
         narrow_frame = win.mini_settings_frame.height()
         assert narrow_frame >= editor_frame, (narrow_frame, editor_frame)
         _settle(win, 1033, 679)
         assert win.mini_settings_frame.height() == editor_frame
+    finally:
+        _close_settings(win)
+        win.resize(1400, 700)
+
+
+def test_frame_is_bounded_at_small_window_height(win):
+    """At 960x600 the Editor panel must stay inside the window (no clipping)."""
+    _open_settings(win, 960, 600)
+    try:
+        win.settings_tabs.setCurrentIndex(EDITOR)
+        _settle(win)
+        frame = win.mini_settings_frame
+        _assert_no_overlap(win)
+        _assert_scroll_contract(win)
+        assert frame.geometry().bottom() < 600
+        assert win.splitter.y() + 100 <= 600
     finally:
         _close_settings(win)
         win.resize(1400, 700)

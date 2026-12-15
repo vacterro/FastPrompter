@@ -256,7 +256,7 @@ def _backup(venv_dir: str, stamp: str) -> str:
     licence to touch files the repair did not plan for.
     """
     project = os.path.dirname(venv_dir)
-    backup = os.path.join(project, ".saipen", "evidence", "venv-repair", stamp)
+    backup = os.path.join(project, "build", "venv-repair", stamp)
     os.makedirs(backup, exist_ok=True)
     manifest = {"stamp": stamp, "venv_dir": venv_dir, "files": {}}
     names = [PYVENV_CFG] + [os.path.join(SCRIPTS_DIRNAME, name)

@@ -9,6 +9,7 @@ which is the same map the player reads.
 import time
 from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
@@ -62,6 +63,12 @@ _COL_AUTO = _COL_GAIN
 #: exactly the global volume (T-1242 spec 10-11).
 _GAIN_MIN = int(GAIN_DB_MIN)
 _GAIN_MAX = int(GAIN_DB_MAX)
+
+#: T-1639: rows built synchronously before the dialog first shows. The rest
+#: stream in on short event-loop slices (_build_remaining_events); this
+#: keeps the constructor under the 200 ms warm-open budget while the first
+#: painted frame still has real controls in it.
+_INITIAL_EVENT_ROWS = 1
 
 
 def format_gain_db(value: float) -> str:
@@ -581,7 +588,23 @@ class SoundSettingsDialog(QDialog):
                          "_button_sound_filter")
 
     def _suspend_app_event_filters(self):
-        """Take the app-wide filters off while widgets are being created."""
+        """Take the app-wide filters off while widgets are being created.
+
+        T-1639: previously only three filters were detached; the appearance,
+        layout-shortcut and workspace-key filters also sit on QApplication
+        and cross every child-added/polish/layout event in Python. When the
+        host window offers the full suspend/restore pair, use that; the
+        three-attribute fallback keeps synthetic hosts working.
+        """
+        suspend = getattr(self.main_win, "_suspend_app_event_filters", None)
+        if callable(suspend):
+            try:
+                return suspend()
+            except Exception:
+                pass
+        return self._suspend_legacy_app_event_filters()
+
+    def _suspend_legacy_app_event_filters(self):
         from PyQt6.QtWidgets import QApplication
 
         app = QApplication.instance()
@@ -600,6 +623,13 @@ class SoundSettingsDialog(QDialog):
         return suspended
 
     def _restore_app_event_filters(self, suspended):
+        restore = getattr(self.main_win, "_restore_app_event_filters", None)
+        if callable(restore):
+            try:
+                restore(suspended)
+                return
+            except Exception:
+                pass
         from PyQt6.QtWidgets import QApplication
 
         app = QApplication.instance()
@@ -686,8 +716,10 @@ class SoundSettingsDialog(QDialog):
         self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
 
-        # Build initial batch of rows immediately (10 rows is enough to fill viewport)
-        self._build_events_chunk(0, 10)
+        # T-1639: build only a small first screenful immediately; the rest
+        # streams in on short event-loop slices so the dialog opens and
+        # paints without a multi-second GUI-thread stall.
+        self._build_events_chunk(0, _INITIAL_EVENT_ROWS)
 
         self.table.setUpdatesEnabled(True)
         self.table.itemChanged.connect(self._on_item_changed)
@@ -705,9 +737,11 @@ class SoundSettingsDialog(QDialog):
         self.pages.addTab(events_page, tr("Events", self.lang))
         self._build_hub_pages()
 
-        # Schedule remaining rows via singleShot timer
+        # T-1639: let the first paint happen before streaming starts. A 0 ms
+        # timer is delivered before posted paint events; the 16 ms delay
+        # guarantees the freshly opened dialog is visible immediately.
         from PyQt6.QtCore import QTimer
-        QTimer.singleShot(0, self._build_remaining_events)
+        QTimer.singleShot(16, self._build_remaining_events)
 
         layout = self.layout()
         buttons = QHBoxLayout()
@@ -823,7 +857,9 @@ class SoundSettingsDialog(QDialog):
         self._gain_labels[event] = gain_label
 
         auto = QPushButton(auto_text)
-        auto.setFixedWidth(40)
+        # T-1639: localized labels ("Automaatne", etc.) clipped at 40 px;
+        # keep 40 px as a floor and let the text width win.
+        auto.setMinimumWidth(40)
         auto.setToolTip(auto_tip)
         auto.clicked.connect(lambda _c, e=event: self._auto_level(e))
         gain_layout.addWidget(auto)
@@ -862,18 +898,39 @@ class SoundSettingsDialog(QDialog):
             self._timings["events_initial_10"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)
 
+    _ROW_BUILD_SLICE_S = 0.012
+
     def _build_remaining_events(self) -> None:
-        if self._built_events_count >= len(self._all_events):
+        """Fill remaining event rows in short, event-loop-friendly slices.
+
+        T-1639: the old fixed 15-row chunk cost ~650 ms of uninterruptible
+        GUI-thread work per turn, so the freshly opened dialog felt frozen
+        (the operator's "7 seconds to open"). Rows now build against a 12 ms
+        slice budget with the app-wide event filters suspended for the
+        slice, so every turn stays under the 50 ms interaction budget and
+        the event loop runs between turns.
+        """
+        if sip.isdeleted(self) or self._built_events_count >= len(self._all_events):
             return
-        chunk_size = 15
-        self.table.setUpdatesEnabled(False)
+        deadline = time.perf_counter() + self._ROW_BUILD_SLICE_S
+        suspended = self._suspend_app_event_filters()
         try:
-            self._build_events_chunk(self._built_events_count, chunk_size)
+            self.table.setUpdatesEnabled(False)
+            try:
+                while self._built_events_count < len(self._all_events):
+                    self._build_events_chunk(self._built_events_count, 1)
+                    if time.perf_counter() >= deadline:
+                        break
+            finally:
+                self.table.setUpdatesEnabled(True)
         finally:
-            self.table.setUpdatesEnabled(True)
+            self._restore_app_event_filters(suspended)
         if self._built_events_count < len(self._all_events):
             from PyQt6.QtCore import QTimer
-            QTimer.singleShot(0, self._build_remaining_events)
+            # 16 ms between slices (not 0): a zero timer re-arms before the
+            # event loop ever delivers a posted paint event, which starved
+            # the first paint until every row was built (measured 0.5-1.2 s).
+            QTimer.singleShot(16, self._build_remaining_events)
         else:
             self._timings["remaining_events"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)

@@ -286,11 +286,30 @@ class LimitSettingsDialog(QDialog):
         outer.setSpacing(3)
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs)
-        self._build_overview_tab()
-        self._build_gauges_tab()
-        self._build_alerts_tab()
-        self._build_colors_tab()
-        self._build_sources_tab()
+        # T-1639: only the visible Limits page is constructed up front. The
+        # other four pages (the alert rows in particular, which create 20+
+        # widgets per account/window and used to dominate the open cost) are
+        # built on first activation. Tab titles exist from the start so the
+        # tab bar never jumps or reorders.
+        self._tab_titles = (
+            tr('Limits'),
+            literal_label(tr('Gauges & accounts')),
+            tr('Notifications'),
+            tr('Colours'),
+            tr('Sources'),
+        )
+        self._tab_builders = (
+            self._build_overview_tab,
+            self._build_gauges_tab,
+            self._build_alerts_tab,
+            self._build_colors_tab,
+            self._build_sources_tab,
+        )
+        self._built_tabs: set = set()
+        for _title in self._tab_titles:
+            self.tabs.addTab(QWidget(), _title)
+        self.tabs.currentChanged.connect(self._ensure_tab_built)
+        self._ensure_tab_built(0)
 
         # Unified bottom action bar: refresh, banked reset activation, status, and Close
         bottom_bar = QHBoxLayout()
@@ -341,6 +360,38 @@ class LimitSettingsDialog(QDialog):
         # so a rebuild's programmatic setCurrentIndex never plays a sound.
         self._suppress_preview = False
 
+    def _ensure_tab_built(self, index):
+        """Build one settings page the first time it becomes visible."""
+        if index < 0 or index >= len(self._tab_builders):
+            return
+        if index in self._built_tabs or sip.isdeleted(self):
+            return
+        self._built_tabs.add(index)
+        main_win = getattr(self, "main_win", None)
+        suspend = getattr(main_win, "_suspend_app_event_filters", None)
+        removed = suspend() if callable(suspend) else None
+        try:
+            self._tab_builders[index]()
+        except Exception:
+            self._built_tabs.discard(index)
+            raise
+        finally:
+            restore = getattr(main_win, "_restore_app_event_filters", None)
+            if removed is not None and callable(restore):
+                restore(removed)
+
+    def _install_tab_page(self, index, page):
+        """Swap the placeholder at ``index`` for the real page."""
+        current = self.tabs.currentIndex()
+        self.tabs.blockSignals(True)
+        try:
+            self.tabs.removeTab(index)
+            self.tabs.insertTab(index, page, self._tab_titles[index])
+            if current >= 0:
+                self.tabs.setCurrentIndex(current)
+        finally:
+            self.tabs.blockSignals(False)
+
     def _preview_sound(self, ref, volume):
         """Hear a sound as you browse it in the rule combos."""
         if self._suppress_preview:
@@ -371,8 +422,11 @@ class LimitSettingsDialog(QDialog):
         # wrapper raises RuntimeError on the GUI thread, so bail out here.
         if sip.isdeleted(self):
             return
-        self.account_selector.sync()
-        self._rebuild_alert_rows()
+        selector = getattr(self, "account_selector", None)
+        if selector is not None and not sip.isdeleted(selector):
+            selector.sync()
+        if "alert_scroll" in self.__dict__:
+            self._rebuild_alert_rows()
         self._refresh_claude_status()
         self._refresh_antigravity_status()
         self._refresh_zcode_status()
@@ -527,7 +581,7 @@ class LimitSettingsDialog(QDialog):
 
         lay.addWidget(self.card_onboarding)
 
-        self.tabs.addTab(page, tr('Limits'))
+        self._install_tab_page(0, page)
 
     def _activate_first_banked_reset(self):
         """One button, dispatched by PROVIDER CAPABILITY (T-1360).
@@ -766,7 +820,7 @@ class LimitSettingsDialog(QDialog):
             self.main_win, self.service)
         lay.addWidget(self.account_selector)
         lay.addStretch(1)
-        self.tabs.addTab(page, literal_label(tr('Gauges & accounts')))
+        self._install_tab_page(1, page)
 
     def _set_master_enabled(self, checked):
         self.data["limit_gauges"] = "True" if checked else "False"
@@ -984,7 +1038,7 @@ class LimitSettingsDialog(QDialog):
         self.alert_scroll = QScrollArea()
         self.alert_scroll.setWidgetResizable(True)
         page_lay.addWidget(self.alert_scroll)
-        self.tabs.addTab(self.alert_page, tr('Notifications'))
+        self._install_tab_page(2, self.alert_page)
         self._rebuild_alert_rows()
 
     def _get_current_notif_duration(self) -> int:
@@ -1413,7 +1467,7 @@ class LimitSettingsDialog(QDialog):
         self._hint_style(self.lbl_color_hint)
         row.addWidget(self.lbl_color_hint, 1)
         lay.addLayout(row)
-        self.tabs.addTab(page, tr('Colours'))
+        self._install_tab_page(3, page)
         self._refresh_color_buttons()
 
     def _refresh_color_buttons(self):
@@ -1750,11 +1804,21 @@ class LimitSettingsDialog(QDialog):
         self._build_freebuff_group(lay)
         lay.addStretch(1)
         self.sources_page = page
-        self.tabs.addTab(page, tr('Sources'))
+        self._install_tab_page(4, page)
+        # T-1639: these probes stat/scan vendor homes and the process table.
+        # Run them after the tab switch paints so the Sources tab itself
+        # opens within the 100 ms switching budget; labels fill in on the
+        # next event-loop turn.
+        QTimer.singleShot(0, lambda: self._refresh_sources_status())
+
+    def _refresh_sources_status(self):
+        if sip.isdeleted(self):
+            return
         self._refresh_codex_status()
         self._refresh_claude_status()
         self._refresh_antigravity_status()
         self._refresh_zcode_status()
+        self._refresh_freebuff_status()
 
     # -- ZCode: the one source that goes over the network ------------------
     def _build_zcode_group(self, parent_lay):
@@ -1801,7 +1865,9 @@ class LimitSettingsDialog(QDialog):
         self.data["limit_zcode_enabled"] = "True" if checked else "False"
         self._commit()
         self.service.reconfigure_async(self.data)
-        self.account_selector.sync(force=True)
+        selector = getattr(self, "account_selector", None)
+        if selector is not None and not sip.isdeleted(selector):
+            selector.sync(force=True)
         self._refresh_zcode_status()
 
     def _refresh_zcode_status(self):
@@ -1906,7 +1972,9 @@ class LimitSettingsDialog(QDialog):
         self.data["limit_freebuff_enabled"] = "True" if checked else "False"
         self._commit()
         self.service.reconfigure_async(self.data)
-        self.account_selector.sync(force=True)
+        selector = getattr(self, "account_selector", None)
+        if selector is not None and not sip.isdeleted(selector):
+            selector.sync(force=True)
         self._refresh_freebuff_status()
 
     def _refresh_freebuff_status(self):
@@ -2091,7 +2159,9 @@ class LimitSettingsDialog(QDialog):
             self.btn_refresh.setText(tr('Refreshing...'))
         self.service.discover()
         self.service.refresh()
-        self.account_selector.sync(force=True)
+        selector = getattr(self, "account_selector", None)
+        if selector is not None and not sip.isdeleted(selector):
+            selector.sync(force=True)
         overview = getattr(self, "overview", None)
         if overview is not None:
             overview.refresh()
@@ -2215,6 +2285,9 @@ class LimitSettingsDialog(QDialog):
             reconfigure(self.data)
 
     def _refresh_claude_status(self):
+        if "lbl_claude" not in self.__dict__:
+            # Sources page not built yet (lazy tab, T-1639): nothing to fill.
+            return
         accounts = self._claude_accounts()
         button = getattr(self, "btn_claude", None)
         label = getattr(self, "lbl_claude", None)

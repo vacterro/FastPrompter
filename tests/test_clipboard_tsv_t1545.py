@@ -81,9 +81,14 @@ def test_strict_tsv_wrappers_execute_native(monkeypatch):
     assert codec.scan_shape(payload) == codec._py_scan_shape(payload)
     assert codec.encode_cell("a\tb") == codec._py_encode_cell("a\tb")
     # T-1598: has_multiline_cell on a 2-row grid is python-intentional
-    # (strict refuses); on a >=256-row grid it executes natively.
-    with pytest.raises(native_backend.NativeInputUnsupported):
-        codec.has_multiline_cell(grid)
+    # (Adoption Policy 2.0 routes it to Python in EVERY mode; strict_rust
+    # refuses only functions that CLAIM native execution). On a >=256-row
+    # grid the same function executes natively.
+    assert codec.has_multiline_cell(grid) == \
+        codec._py_has_multiline_cell(grid)
+    small_receipt = native_backend.status()["receipts"][
+        "clipboard_tsv.has_multiline_cell"]
+    assert small_receipt.get("python_intentional", 0) >= 1
     big = [["x"] * 3 for _ in range(300)]
     assert codec.has_multiline_cell(big) == \
         codec._py_has_multiline_cell(big)
@@ -93,7 +98,7 @@ def test_strict_tsv_wrappers_execute_native(monkeypatch):
         "clipboard_tsv.decode_grid",
         "clipboard_tsv.scan_shape",
         "clipboard_tsv.encode_cell",
-        "clipboard_tsv.has_multiline_cell",
     ):
         assert receipts[function]["native"] >= 1, function
+    assert receipts["clipboard_tsv.has_multiline_cell"]["native"] >= 1
     assert native_backend.native_execution_count() >= 5

@@ -48,8 +48,6 @@ _README_TRANSLATED_FILES = (
     "README.ded.md",
     "README.ee.md",
     "README.ja.md",
-    ".saipen/saitranslate/kitchen/docs/README_DOCS.md",
-    ".saipen/saitranslate/kitchen/guides/README_GUIDES.md",
 )
 
 

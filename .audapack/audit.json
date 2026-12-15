@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "description": "FastPrompter audit-export contract: the DELTA_RECEIPT names these documents, so an export that omits them must fail membership validation.",
+  "required": [
+    "docs/testing/Test-Cost-Report.md",
+    "docs/testing/Test-Tiers-and-Cost-Policy.md"
+  ],
+  "evidence_contracts": [
+    {
+      "name": "delta-receipt-required-docs",
+      "version": 1,
+      "paths": [
+        "docs/testing/Test-Cost-Report.md",
+        "docs/testing/Test-Tiers-and-Cost-Policy.md"
+      ],
+      "description": "Safe, public test-cost policy documents cited by .saipen/evidence/t1524/DELTA_RECEIPT.json."
+    }
+  ]
+}

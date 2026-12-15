@@ -445,7 +445,19 @@ def current_context() -> StorageContext:
         requested = os.environ.get(ENV_ROOT)
         explicit_test = _truthy(os.environ.get(ENV_TEST_MODE))
         if _current.sandboxed:
-            if requested and _real(requested) != _real(_current.root):
+            # Cheap identity check first: the common case is the very same
+            # root string, and realpath() on Windows walks the filesystem
+            # (~0.2 ms per pair). get_data_dir() calls this thousands of
+            # times while a dialog opens, so only pay for resolution when
+            # the spellings actually differ.
+            same_root = False
+            if requested:
+                if os.path.normcase(os.path.abspath(requested)) == \
+                        os.path.normcase(os.path.abspath(_current.root)):
+                    same_root = True
+                else:
+                    same_root = _real(requested) == _real(_current.root)
+            if requested and not same_root:
                 raise StorageViolation(
                     "the storage context was already resolved as sandbox "
                     f"{_current.root!r}; refusing a late switch to "

@@ -22,6 +22,40 @@
   (T-1614..T-1617):** no slower-than-Python native route is activated;
   the Python default and env rollback are preserved.
 
+- **UI latency and layout recovery (SAIHANDOFF XXI Wave A / T-1639):**
+  AI Limit Settings builds only its visible page up front and lazily builds
+  the other tabs; the sound picker catalog uses identity-stamped snapshots
+  and is warmed off the GUI thread, and repeated data-directory probes are
+  memoised (the per-call writability probe was most of the 7 s open cost).
+  Sound Settings streams event rows in short time-sliced turns instead of
+  blocking the GUI thread. Main Settings tab pages are scroll viewports
+  bounded against the real window height (`_settings_panel_budget`): at
+  960x600 / 65% scale the Editor tab no longer overlaps or clips the editor
+  area. FlowLayout caches width-independent one-per-line heights, the
+  Problip page builds lazily on first visit, settings-group QSS rides the
+  app stylesheet, and localized button labels (`Muuda…`, `Редактировать…`,
+  `Automaatne`) are no longer truncated by fixed widths. Measured on Windows
+  with an isolated copy of the operator profile (65% scale, Golden Default,
+  EST, Verdana 10): AI Limit Settings warm paint p95 ~93 ms, Sound Settings
+  warm open ~180-200 ms, Main Settings first open 136 ms (build 109 ms),
+  tab switch p95 < 35 ms, dialog close < 50 ms.
+- **Release-gate and verification correctness (T-1610..T-1617):**
+  deselected tests no longer count as executed coverage; canonical gate
+  command/profile/runner identity is enforced; packaged acceptance requires
+  the canonical probe check definitions; subject identity is sampled before
+  and after gates/builds with a final immutability check; one canonical
+  `subject_identity` import strategy closes the order-dependent export
+  battery; the undo writer re-checks retirement before every publication
+  replace; the usage-limit sweep attaches its retirement callback outside
+  `_lock`, fixing the full-suite deadlock at ~94%.
+- **SAIPEN 8.x detachment:** retired the legacy protocol engine shims and
+  engine-bound tests (`tools/validate.py`, `tools/core_unit.py`,
+  `tools/saipen_engine_path.py`, `tools/saipen_snapshot.py`); agent
+  instructions rewritten standalone (`AGENTS.md`); new gate evidence lands
+  under `build/evidence`; the `.saipen/` archive stays on disk read-only and
+  is not required by development, tests, build or release. Full inventory:
+  `docs/SAIPEN_DETACHMENT.md`.
+
 ## 0.8.75 - 2026-11-20
 
 - **Ambience page teardown crash fixed:** a late controller state change no

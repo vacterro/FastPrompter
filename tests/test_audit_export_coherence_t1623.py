@@ -21,11 +21,18 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from tools import build_audit_export as EXP
-from tools import subject_identity as SI
+_TOOLS = Path(__file__).resolve().parents[1] / "tools"
+if str(_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_TOOLS))
+
+import subject_identity as SI  # noqa: E402
+
+from tools import build_audit_export as EXP  # noqa: E402
 
 VERSION = "0.8.76"
 

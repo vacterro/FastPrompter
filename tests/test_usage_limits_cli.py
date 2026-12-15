@@ -357,6 +357,26 @@ class TestClaudeCliReader:
         assert _claude_cli.read_usage(
             time.monotonic() + 5)["error"][0] == "cli_no_limits"
 
+    def test_an_unreadable_answer_is_transient_not_a_missing_subscription(
+            self, monkeypatch):
+        """No windows and no cost summary is a bad READ, not an API-key account.
+
+        The service already classes ``cli_unreadable`` as transient (keep the
+        last good numbers, retry next sweep); this reader used to call every
+        windowless answer "no subscription limits", which painted a permanent
+        failure row for a live subscription.
+        """
+        monkeypatch.setattr(_claude_cli, "resolve_binary", lambda key: "claude")
+        monkeypatch.setattr(
+            _claude_cli, "run_cli",
+            lambda *a, **k: {"ok": True, "error": "", "stdout": json.dumps(
+                {"is_error": False, "result": "Everything is fine, carry on."})})
+        monkeypatch.setattr(_claude_cli, "_drop_transcript",
+                            lambda *a, **k: None)
+        reading = _claude_cli.read_usage(time.monotonic() + 5)
+        assert reading["error"][0] == "cli_unreadable"
+        assert "no subscription" not in reading["error"][1]
+
     def test_the_probe_directory_is_one_fixed_place(self):
         """Not the app's cwd: that would file one project entry per launch dir."""
         first = _claude_cli._probe_dir()

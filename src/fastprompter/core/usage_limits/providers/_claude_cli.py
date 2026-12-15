@@ -278,10 +278,18 @@ def read_usage(deadline: float, *, binary: str = "",
         return {"error": ("cli_bad_output", "claude /usage returned no text")}
     windows = parse_usage_text(answer, now=now)
     if not windows:
-        # Not a fault: an API-key (non-subscription) account has no plan quota,
-        # and the CLI answers with the cost summary instead.
-        return {"error": ("cli_no_limits",
-                          "claude /usage reported no subscription limits")}
+        # The CLI's API-key shape is a COST SUMMARY, and only that answer
+        # proves "this account has no plan quota". Any other text without
+        # windows is an unreadable /usage answer (a degraded prompt answer
+        # carries none either); calling it a missing subscription is how a
+        # live account kept being reported as "no subscription limits" and
+        # the panel kept that failure instead of retrying it.
+        low = answer.lower()
+        if any(marker in low for marker in ("total cost", "api key", "api-key", "console")):
+            return {"error": ("cli_no_limits",
+                              "claude /usage reported no subscription limits")}
+        return {"error": ("cli_unreadable",
+                          "claude /usage returned no readable quota windows")}
     return {
         "windows": windows,
         "captured_at": time.time() if now is None else now,

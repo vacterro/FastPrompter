@@ -105,6 +105,18 @@ def _ensure_venv_python():
     exe = "pythonw.exe" if sys.stdout is None else "python.exe"
     venv_py = os.path.join(venv_dir, "Scripts", exe)
     if os.path.exists(venv_py):
+        # T-1513: a complete package tree behind a broken interpreter pointer
+        # (a profile restored under a new user name) is the classic Windows
+        # failure. Diagnose BEFORE execv, because exec'ing into a corpse
+        # discards this launcher's traceback and shows the user nothing.
+        try:
+            from fastprompter.core import venv_health as _venv_health
+        except ImportError:
+            _venv_health = None
+        if _venv_health is not None:
+            report = _venv_health.diagnose(venv_dir)
+            if report.get("problems"):
+                raise RuntimeError(_venv_health.refusal_text(report))
         os.execv(venv_py, [venv_py] + sys.argv)
     raise RuntimeError(
         f"Required startup module(s) {', '.join(missing)} not installed for current interpreter "

@@ -121,6 +121,13 @@ def test_the_dialog_does_not_preload_the_library(win):
     dialog = LimitSettingsDialog(win)
     try:
         _APP.processEvents()
+        # T-1639: only the Limits page exists at construction; the alert
+        # rows (with their sound pickers) build on first tab activation.
+        assert 2 not in dialog._built_tabs
+        assert dialog.findChildren(LazySoundCombo) == []
+        dialog.tabs.setCurrentIndex(2)   # Notifications
+        _APP.processEvents()
+        assert 2 in dialog._built_tabs
         heavy = [c for c in dialog.findChildren(QComboBox)
                  if c.count() > len(INVENTORY)]
         assert heavy == [], [c.count() for c in heavy]
@@ -138,6 +145,8 @@ def test_a_row_keeps_its_own_sound_selection(win):
 
     dialog = LimitSettingsDialog(win)
     try:
+        _APP.processEvents()
+        dialog.tabs.setCurrentIndex(2)   # Notifications (lazy, T-1639)
         _APP.processEvents()
         lazy = dialog.findChildren(LazySoundCombo)
         assert lazy

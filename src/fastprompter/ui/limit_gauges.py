@@ -984,6 +984,50 @@ class LimitGauges(QWidget):
                     pass
             return ""
 
+        def _balance_row(entry):
+            """One exact amount the producer published beside the windows.
+
+            LIMISAW reports quota that has no percentage denominator as an
+            absolute balance (CommandCode's ``monthly_credits``: "Monthly
+            credits left: 3.05 credits"). That is real spendable quota, so it
+            belongs in the card with the producer's own label and unit;
+            dropping it made a vendor's whole monthly allowance invisible.
+            """
+            if not isinstance(entry, dict):
+                return ""
+            value = entry.get("value")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return ""
+            amount = float(value)
+            if not math.isfinite(amount) or amount <= 0:
+                return ""
+            label = html.escape(self._elide(
+                str(entry.get("label") or entry.get("id") or ""),
+                self.LABEL_CHARS))
+            if not label:
+                return ""
+            if abs(amount - round(amount)) < 0.005:
+                number = str(int(round(amount)))
+            else:
+                number = f"{amount:.2f}".rstrip("0").rstrip(".")
+            unit = html.escape(str(entry.get("unit") or "").strip())
+            text = f"{label}: <b>{number}"
+            if unit:
+                text += " " + unit
+            text += "</b>"
+            epoch = entry.get("reset_epoch")
+            if isinstance(epoch, (int, float)) and epoch > 0:
+                import datetime as _dt
+                try:
+                    when = _dt.datetime.fromtimestamp(epoch)
+                    text += ("<span style='color:#9e9479;'> · "
+                             + tr("resets {when}").format(
+                                 when=when.strftime('%a %H:%M')) + "</span>")
+                except (OverflowError, OSError, ValueError):
+                    pass
+            return ("<tr><td colspan='4' style='color:#8a8067; font-size:10px; "
+                    "padding-left:6px;'>" + text + "</td></tr>")
+
         def _snapshot_age(s):
             fetched = getattr(s, "fetched_at", None)
             if not isinstance(fetched, (int, float)) or fetched <= 0:
@@ -1275,6 +1319,10 @@ class LimitGauges(QWidget):
                         "<tr><td colspan='4' style='color:#d8ccaa; padding-left:4px; font-size:10px; padding-top:2px;'>"
                         + tr(wallet_key).format(n=int(wallet), hint=hint) + "</td></tr>"
                     )
+                for entry in (meta.get("balances") or ()):
+                    row = _balance_row(entry)
+                    if row:
+                        parts.append(row)
                 prices = meta.get("model_prices") or {}
                 if isinstance(prices, dict) and prices:
                     # T-1243: the model catalogue does NOT belong in a hover

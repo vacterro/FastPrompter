@@ -64,30 +64,21 @@ except ImportError:  # imported as a package module from a test or tool
         identity_problems,
     )
 
-try:
-    import subject_identity as subject_identity_module
-    from subject_identity import (
-        identity_problems as subject_problems,
-    )
-    from subject_identity import (
-        read_pointer,
-        source_fingerprint,
-    )
-    from subject_identity import (
-        subject as subject_identity,
-    )
-except ImportError:  # imported as a package module from a test or tool
-    from tools import subject_identity as subject_identity_module  # type: ignore[no-redef]
-    from tools.subject_identity import (  # type: ignore[no-redef]
-        identity_problems as subject_problems,
-    )
-    from tools.subject_identity import (
-        read_pointer,
-        source_fingerprint,
-    )
-    from tools.subject_identity import (
-        subject as subject_identity,
-    )
+TOOLS = pathlib.Path(__file__).resolve().parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import subject_identity as subject_identity_module  # noqa: E402
+from subject_identity import (  # noqa: E402
+    identity_problems as subject_problems,
+)
+from subject_identity import (  # noqa: E402
+    read_pointer,
+    source_fingerprint,
+)
+from subject_identity import (  # noqa: E402
+    subject as subject_identity,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 AUDIT_DIR = pathlib.Path(r"V:/___VAC/__K/__CODE/_AI_STUFF_AGENTIC/__TO_AUDIT")

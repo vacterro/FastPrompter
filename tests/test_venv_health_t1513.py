@@ -176,7 +176,7 @@ def test_repair_rewrites_the_home_and_keeps_packages(tmp_path, monkeypatch):
     assert result["code"] == "REPAIRED"
     assert vh.read_pyvenv_home(str(venv)) == str(base)
     assert kept.read_bytes() == b"87 packages live here"
-    backup = venv.parent / ".saipen" / "evidence" / "venv-repair" / "teststamp"
+    backup = venv.parent / "build" / "venv-repair" / "teststamp"
     manifest = backup / "manifest.json"
     assert manifest.is_file()
     assert (backup / "pyvenv.cfg").read_bytes() == old_cfg
@@ -201,7 +201,7 @@ def test_repair_replaces_a_trampoline_with_the_base_binary(tmp_path, monkeypatch
 
     assert result["ok"] is True, result
     assert (venv / "Scripts" / "python.exe").read_bytes() == REAL_BINARY
-    backup = venv.parent / ".saipen" / "evidence" / "venv-repair" / "trampoline"
+    backup = venv.parent / "build" / "venv-repair" / "trampoline"
     assert (backup / "Scripts__python.exe").read_bytes() == TRAMPOLINE_BINARY
 
 
@@ -216,7 +216,7 @@ def test_repair_refuses_without_an_existing_base_and_changes_nothing(tmp_path, m
     assert result["ok"] is False
     assert result["code"] == "NO_BASE_INTERPRETER"
     assert (venv / "pyvenv.cfg").read_bytes() == original
-    assert not (venv.parent / ".saipen" / "evidence" / "venv-repair" / "nothing").exists()
+    assert not (venv.parent / "build" / "venv-repair" / "nothing").exists()
 
 
 def test_repair_is_a_no_op_on_a_healthy_venv(tmp_path, monkeypatch):

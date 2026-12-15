@@ -641,7 +641,13 @@ class _PackStatusTask(QRunnable):
             status = {"error": str(exc)}
         status = dict(status)
         status["_scan_ms"] = (time.perf_counter() - started) * 1000.0
-        self.signals.finished.emit(self.generation, status)
+        # T-1639: the page/dialog may be destroyed while this scan runs in the
+        # pool. The signals object is kept alive by this task, but a stale
+        # emit must never take the worker (and process) down.
+        try:
+            self.signals.finished.emit(self.generation, status)
+        except RuntimeError:
+            pass
 
 
 class VoicePage(QWidget):
@@ -658,7 +664,11 @@ class VoicePage(QWidget):
         self._loading = False
         self._status_generation = 0
         self._status_busy = False
-        self._status_signals = _PackStatusSignals(self)
+        # No QObject parent: an in-flight pool task may outlive the page, and
+        # a destroyed signal object raised RuntimeError in the worker thread
+        # (T-1639). The task itself keeps this object alive; the connection
+        # auto-disconnects when this page is destroyed.
+        self._status_signals = _PackStatusSignals()
         self._status_signals.finished.connect(self._on_pack_status_ready)
         self._build()
         self.reload()
@@ -753,6 +763,8 @@ class VoicePage(QWidget):
             _PackStatusTask(generation, self._status_signals))
 
     def _on_pack_status_ready(self, generation: int, status) -> None:
+        if sip.isdeleted(self):
+            return
         if generation != self._status_generation:
             return
         self._status_busy = False

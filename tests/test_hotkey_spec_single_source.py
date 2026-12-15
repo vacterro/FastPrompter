@@ -10,7 +10,6 @@ appears everywhere at once.
 Source-level where it can be (no live window), behavioural where it must be.
 """
 
-import json
 import os
 import re
 
@@ -98,13 +97,16 @@ def test_every_spec_label_is_in_the_canonical_pack():
 
     A new HotkeySpec with a label and no pack entry fails HERE rather than
     silently falling back to English for every non-EN user.
+
+    SAIHANDOFF XX Wave E: the authority is the SHIPPED runtime pack
+    (``fastprompter.core.i18n.en``), which is what ``tr()`` reads. The
+    ``.saipen/saitranslate`` kitchen is a translation-campaign workspace and
+    may lag the shipped pack; asserting against it reported a translation as
+    missing while every runtime locale already carried it.
     """
-    pack = os.path.join(os.path.dirname(__file__), "..", ".saipen",
-                        "saitranslate", "locales", "en.json")
-    with open(pack, encoding="utf-8") as fh:
-        canonical = json.load(fh)["translations"]
+    from fastprompter.core.i18n.en import TRANSLATIONS as canonical
     missing = [hk.label for hk in IN_APP_HOTKEYS if hk.label not in canonical]
-    assert not missing, f"hotkey labels missing from en.json: {missing}"
+    assert not missing, f"hotkey labels missing from the shipped EN pack: {missing}"
 
 
 def test_help_sheet_shows_the_configured_sequences_not_the_shipped_ones():

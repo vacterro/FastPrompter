@@ -812,6 +812,23 @@ def hex_to_rgba(h, alpha):
         unsupported_reason=reason)
 
 
+def settings_group_qss():
+    """Static QSS for the settings-group cards and their caption headers.
+
+    T-1639: these rules used to be applied with one QWidget.setStyleSheet()
+    call per group and per header (63 calls, ~55 ms of the first-open cost,
+    because every call re-polishes the widget subtree). They are theme
+    independent, so they ride the single app-level stylesheet instead.
+    """
+    return (
+        "\n#SettingsGroup { background: rgba(255,255,255,0.025);"
+        " border: 1px solid rgba(255,255,255,0.08); border-radius: 0px; }\n"
+        "QLabel#SettingsGroupHeader { font-weight: bold; font-size: 10px;"
+        " color: #c9a84c; padding: 0 2px;"
+        " border-bottom: 1px solid rgba(255,255,255,0.06); }\n"
+    )
+
+
 def scrollbar_qss(raw_colors):
     # Adoption Policy 2.0 (T-1598): measured 0.805x (themes_bench.json).
     # Palette-row extraction + crossing exceeds the f-string build.

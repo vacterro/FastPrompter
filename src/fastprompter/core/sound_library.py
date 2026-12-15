@@ -233,20 +233,25 @@ def normalize_rel(rel: str) -> str | None:
     return "/".join(parts)
 
 
-def contained_path(root: str, rel: str) -> str | None:
+def contained_path(root: str, rel: str, *, _real_root: str | None = None) -> str | None:
     """Join ``rel`` under ``root`` and prove the result stays inside it.
 
     Resolves symlinks in both ``root`` and the joined path so that a
     symlinked parent directory or a symlinked file cannot escape the
     managed root. See SOUND-01: lexical containment without realpath
     allows ``managed/through -> foreign/`` traversal.
+
+    ``_real_root`` lets a batch caller (the catalog snapshot) pass a
+    realpath of ``root`` that it computed ONCE for the current call;
+    it is never cached across calls, so a root swapped for a symlink
+    between calls is still re-resolved.
     """
     safe = normalize_rel(rel)
     if safe is None or not root:
         return None
     if not safe.lower().endswith(ALLOWED_SUFFIXES):
         return None
-    base = os.path.realpath(root)
+    base = _real_root if _real_root is not None else os.path.realpath(root)
     full = os.path.realpath(os.path.join(base, safe))
     if full != base and not full.startswith(base + os.sep):
         return None
@@ -352,36 +357,66 @@ def _resolve_sound_ref(
     addon_root_path: str | None,
     visited: frozenset,
     depth: int,
+    _personal: tuple | None = None,
+    _root_cache: dict | None = None,
 ) -> str | None:
     namespace, rel = split_ref(ref)
     if not rel:
         return None
-    builtin = builtin_root if builtin_root is not None else packaged_root()
-    user = user_root if user_root is not None else managed_root()
-    addon = addon_root_path if addon_root_path is not None else addon_root()
+    if builtin_root is not None:
+        builtin = builtin_root
+    elif _root_cache is not None:
+        builtin = _root_cache.get("builtin")
+        if builtin is None:
+            builtin = _root_cache["builtin"] = packaged_root()
+    else:
+        builtin = packaged_root()
+    if user_root is not None:
+        user = user_root
+    elif _root_cache is not None:
+        user = _root_cache.get("user")
+        if user is None:
+            user = _root_cache["user"] = managed_root()
+    else:
+        user = managed_root()
+    if addon_root_path is not None:
+        addon = addon_root_path
+    elif _root_cache is not None:
+        addon = _root_cache.get("addon")
+        if addon is None:
+            addon = _root_cache["addon"] = addon_root()
+    else:
+        addon = addon_root()
+    if _personal is None:
+        _personal = _load_personal_config()
+    personal_enabled, personal_table = _personal
 
     # Private override table (only in personal mode, only for legacy bare refs).
-    if namespace == "" and personal_audio_enabled():
-        override = personal_overrides().get(rel)
+    if namespace == "" and personal_enabled:
+        override = personal_table.get(rel)
         if override and override != ref:
             if rel in visited or depth >= MAX_OVERRIDE_DEPTH:
                 # A cycle or an implausibly long chain: unresolved, not an
                 # exception. The remaining lookup below still runs, so a file
                 # that genuinely exists under this bare name is found.
                 return _resolve_roots(ref, rel, namespace, builtin, user,
-                                      addon)
+                                      addon, personal_enabled,
+                                      _root_cache=_root_cache)
             resolved = _resolve_sound_ref(
                 override, builtin_root=builtin_root, user_root=user_root,
                 addon_root_path=addon_root_path,
-                visited=visited | {rel}, depth=depth + 1)
+                visited=visited | {rel}, depth=depth + 1,
+                _personal=_personal, _root_cache=_root_cache)
             if resolved:
                 return resolved
 
-    return _resolve_roots(ref, rel, namespace, builtin, user, addon)
+    return _resolve_roots(ref, rel, namespace, builtin, user, addon,
+                          personal_enabled, _root_cache=_root_cache)
 
 
 def _resolve_roots(ref: str, rel: str, namespace: str, builtin: str,
-                   user: str, addon: str) -> str | None:
+                   user: str, addon: str, personal_enabled: bool = False,
+                   *, _root_cache: dict | None = None) -> str | None:
     vault = os.path.join(builtin, VAULT_DIR_NAME) if builtin else ""
     if namespace == "builtin":
         roots = [builtin, vault]
@@ -390,7 +425,7 @@ def _resolve_roots(ref: str, rel: str, namespace: str, builtin: str,
     elif namespace == "user":
         roots = [user]
     else:
-        if personal_audio_enabled():
+        if personal_enabled:
             # personal addon originals shadow packaged synthetic assets
             roots = [addon, user, builtin, vault]
         else:
@@ -402,22 +437,40 @@ def _resolve_roots(ref: str, rel: str, namespace: str, builtin: str,
         path, sig = cached
         try:
             st = os.stat(path)
-            if (st.st_mtime_ns, st.st_size) == sig and os.path.isfile(path):
+            if (st.st_mtime_ns, st.st_size) == sig and _is_regular(st):
                 return path
         except OSError:
             pass
         del _RESOLVE_CACHE[key]
 
+    real_cache = {} if _root_cache is not None else None
     for root in roots:
-        full = contained_path(root, rel)
-        if full and os.path.isfile(full):
-            try:
-                st = os.stat(full)
-                _RESOLVE_CACHE[key] = (full, (st.st_mtime_ns, st.st_size))
-            except OSError:
-                pass
-            return full
+        if not root:
+            continue
+        real_root = None
+        if real_cache is not None:
+            real_root = real_cache.get(root)
+            if real_root is None:
+                real_root = os.path.realpath(root)
+                real_cache[root] = real_root
+        full = contained_path(root, rel, _real_root=real_root)
+        if not full:
+            continue
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        if not _is_regular(st):
+            continue
+        _RESOLVE_CACHE[key] = (full, (st.st_mtime_ns, st.st_size))
+        return full
     return None
+
+
+def _is_regular(st) -> bool:
+    """True for a regular file (os.stat result), never a directory."""
+    import stat as _stat
+    return _stat.S_ISREG(st.st_mode)
 
 
 def is_managed_ref(ref: str) -> bool:
@@ -452,16 +505,66 @@ def _looks_like_playable_wav(path: str) -> bool:
     return True
 
 
-def list_addon_sounds(addon_root_path: str | None = None) -> list[str]:
-    """Every playable addon file, as ``addon:`` refs, sorted.
+#: T-1639 catalog snapshot caches. The picker inventory is identical for
+#: every dialog until the files change; walking + validating 500+ addon
+#: files and resolving each one for the personal-audio dedupe cost
+#: 0.5-1 s per dialog open. Every entry carries a cheap
+#: (relpath, mtime, size) identity stamp of its root, so a changed tree is
+#: detected on the next call (no TTL guessing) and an unchanged one costs
+#: one scandir pass.
+_LISTING_CACHE: dict = {}
+_SELECTABLE_CACHE: dict = {}
 
-    Private ``_``-prefixed folders and files are skipped, exactly like the
-    packaged vault, so a user's scratch area never floods the picker. The
-    result is derived fresh from the directory every call and sorted, which
-    makes the identity of each entry deterministic and means a rescan can
-    never accumulate duplicates.
+
+def _tree_stamp(root: str) -> tuple:
+    """Cheap recursive identity of a directory tree.
+
+    Returns a sorted tuple of ``(kind, relpath, mtime_ns, size)`` entries,
+    or ``()`` when the root is absent/unreadable. Directory entries are
+    recorded too, so adding or removing a file in ANY subfolder changes the
+    stamp even when the root directory's own mtime does not move.
     """
-    root = addon_root_path if addon_root_path is not None else addon_root()
+    if not root:
+        return ()
+    entries: list = []
+    try:
+        stack = [(root, "")]
+        while stack:
+            path, prefix = stack.pop()
+            try:
+                with os.scandir(path) as it:
+                    for entry in it:
+                        rel = f"{prefix}/{entry.name}" if prefix else entry.name
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                entries.append(("d", rel, 0, 0))
+                                stack.append((entry.path, rel))
+                            elif entry.is_file(follow_symlinks=True):
+                                st = entry.stat(follow_symlinks=True)
+                                entries.append(
+                                    ("f", rel, st.st_mtime_ns, st.st_size))
+                        except OSError:
+                            entries.append(("?", rel, 0, 0))
+            except OSError:
+                entries.append(("!", prefix, 0, 0))
+    except OSError:
+        return ()
+    entries.sort()
+    return tuple(entries)
+
+
+def _cached_listing(kind: str, root: str, build) -> list[str]:
+    """Run ``build`` only when the tree identity changed since last time."""
+    stamp = _tree_stamp(root)
+    cached = _LISTING_CACHE.get((kind, root))
+    if cached is not None and cached[0] == stamp:
+        return list(cached[1])
+    names = tuple(build())
+    _LISTING_CACHE[(kind, root)] = (stamp, names)
+    return list(names)
+
+
+def _build_addon_listing(root: str) -> list[str]:
     found: list[str] = []
     if not os.path.isdir(root):
         return found
@@ -478,6 +581,34 @@ def list_addon_sounds(addon_root_path: str | None = None) -> list[str]:
             if ref:
                 found.append(ref)
     return sorted(set(found))
+
+
+def _build_managed_listing(root: str) -> list[str]:
+    found: list[str] = []
+    if not os.path.isdir(root):
+        return found
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            if not name.lower().endswith(ALLOWED_SUFFIXES):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, name), root)
+            ref = make_user_ref(rel)
+            if ref:
+                found.append(ref)
+    return sorted(found)
+
+
+def list_addon_sounds(addon_root_path: str | None = None) -> list[str]:
+    """Every playable addon file, as ``addon:`` refs, sorted.
+
+    Private ``_``-prefixed folders and files are skipped, exactly like the
+    packaged vault, so a user's scratch area never floods the picker. The
+    result is derived from the directory tree with an identity-stamped
+    snapshot: a rescan can never accumulate duplicates and a changed tree
+    invalidates on the next call.
+    """
+    root = addon_root_path if addon_root_path is not None else addon_root()
+    return _cached_listing("addon", root, lambda: _build_addon_listing(root))
 
 
 def ensure_addon_root() -> str:
@@ -508,18 +639,8 @@ def ensure_addon_root() -> str:
 def list_managed_sounds(user_root: str | None = None) -> list[str]:
     """Every playable file in the managed library, as ``user:`` refs."""
     root = user_root if user_root is not None else managed_root()
-    found: list[str] = []
-    if not os.path.isdir(root):
-        return found
-    for dirpath, _dirs, files in os.walk(root):
-        for name in files:
-            if not name.lower().endswith(ALLOWED_SUFFIXES):
-                continue
-            rel = os.path.relpath(os.path.join(dirpath, name), root)
-            ref = make_user_ref(rel)
-            if ref:
-                found.append(ref)
-    return sorted(found)
+    return _cached_listing("managed", root,
+                           lambda: _build_managed_listing(root))
 
 
 def list_selectable_sounds(packaged: list[str] | None = None) -> list[str]:
@@ -534,24 +655,42 @@ def list_selectable_sounds(packaged: list[str] | None = None) -> list[str]:
     Names keep the namespace the canonical resolver needs (``user:``,
     ``addon:``); a packaged sound stays a plain relative path, so every
     shipped mapping keeps working.
+
+    The personal-mode dedupe is snapshotted per (names, personal table);
+    the names themselves already encode the current managed/addon trees via
+    their identity-stamped listings, so any filesystem change reaches this
+    key and invalidates the resolved snapshot.
     """
     names = list(packaged or ())
     names += list_managed_sounds()
     names += list_addon_sounds()
-    if personal_audio_enabled():
+    personal_enabled, personal_table = _load_personal_config()
+    if personal_enabled:
         # Dedupe by effective resolution: a packaged synthetic shadowed by a
         # personal addon original is offered once. The FIRST spelling wins, so
         # a shipped bare path survives and keeps resolving to the operator's
         # original -- the namespace in the label does not change the bytes.
+        cache_key = (tuple(names), tuple(sorted(personal_table.items())))
+        cached = _SELECTABLE_CACHE.get(cache_key)
+        if cached is not None:
+            return list(cached)
+        root_cache: dict = {}
         seen: set[str] = set()
         out: list[str] = []
         for ref in names:
-            resolved = resolve_sound_ref(ref)
+            resolved = _resolve_sound_ref(
+                ref, builtin_root=None, user_root=None, addon_root_path=None,
+                visited=frozenset(), depth=0,
+                _personal=(personal_enabled, personal_table),
+                _root_cache=root_cache)
             key = resolved or ref
             if key in seen:
                 continue
             seen.add(key)
             out.append(ref)
+        while len(_SELECTABLE_CACHE) >= 8:
+            _SELECTABLE_CACHE.pop(next(iter(_SELECTABLE_CACHE)))
+        _SELECTABLE_CACHE[cache_key] = tuple(out)
         return out
     return names
 

@@ -27,10 +27,15 @@ import hashlib
 import importlib
 import importlib.machinery
 import json
+import sys
 import textwrap
 from pathlib import Path
 
-from tools import subject_identity as SI
+_TOOLS = Path(__file__).resolve().parents[1] / "tools"
+if str(_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_TOOLS))
+
+import subject_identity as SI  # noqa: E402
 
 VERSION = "0.8.76"
 WRAPPER = textwrap.dedent(

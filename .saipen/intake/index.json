@@ -8,10 +8,6 @@
       "linked_work": "T-1399",
       "source_sha256": "563caa71ab67b0407bdaea2556784b69f27e4b0df7eec36414d715f4f831b087"
     },
-    "SRC-077": {
-      "linked_work": "T-1402",
-      "source_sha256": "6e82e266d2383ec7d763cc5a6c243312549e242f9a50ea8453def1baf12c16d8"
-    },
     "SRC-078": {
       "linked_work": "T-1403",
       "source_sha256": "6c78246f7423dcdabadaadb120b11c853417f20a1988ce970abdf591e23d2c2f"
@@ -36,40 +32,20 @@
       "linked_work": "T-1411",
       "source_sha256": "f1769ae8d3f9222f019dd45554ea183aef912145404179a5d379d0a011e304ad"
     },
-    "SRC-084": {
-      "linked_work": "T-1417",
-      "source_sha256": "21363696e3906b64ef63c4b58117c691cd53d8bab221783eadb22051125f5f0a"
-    },
-    "SRC-085": {
-      "linked_work": "T-1417",
-      "source_sha256": "dadd433af58a28229d51c75313e15e1c7b635b719caebc544f610be5f42aa2e2"
-    },
     "SRC-086": {
       "linked_work": null,
       "source_sha256": "5a0a54f018fbd9e0bf25b9c43561ac068e54379e83d1f30623c04b7ddb1e1a7d"
     },
-    "SRC-087": {
-      "linked_work": "T-1423",
-      "source_sha256": "526221f2ab8895e082ccb24e25e41e40db28858bf2ce75f06c1e1483deed8a19"
-    },
-    "SRC-088": {
-      "linked_work": "T-1424",
-      "source_sha256": "c344195c9a0f46c45daecf9a1f57e9fcc5f589c47c45ac03f40c2312c545a117"
-    },
-    "SRC-089": {
-      "linked_work": "T-1425",
-      "source_sha256": "8b274dad68d122e5484f8950c09e8f5d75eb7d902cbf85a35610583ae4fe51f4"
-    },
-    "SRC-090": {
-      "linked_work": "T-1426",
-      "source_sha256": "b9c376ce718e0121ae9d0446de333bca995218ddad378af653d243ef23b01475"
-    },
     "SRC-092": {
       "linked_work": "T-1428",
       "source_sha256": "39e9c024ac6f86333707c0a6909cc223880558bb1b90e0eaaadcdb2da8fd4bae"
+    },
+    "SRC-251": {
+      "linked_work": "T-1618",
+      "source_sha256": "5488ee8cf1ced7f117337bdf2377bec8b5dd98d3cea1950b671ca1f89d8b123e"
     }
   },
-  "next_id": 93,
+  "next_id": 252,
   "schema_version": 1,
   "tombstones": {
     "SRC-003": {
@@ -1220,6 +1196,170 @@
       "status": "CLOSED",
       "unresolved": 0
     },
+    "SRC-077": {
+      "actionable": 93,
+      "archive_ref": ".saipen/archive/source/SRC-077.md",
+      "closed_at": "2026-11-06T04:47:02Z",
+      "closure_event": null,
+      "linked_work": "T-1402",
+      "linked_works": [
+        "T-1402"
+      ],
+      "receipt_id": "SRC-077",
+      "requirements": 93,
+      "schema_version": 1,
+      "source_sha256": "6e82e266d2383ec7d763cc5a6c243312549e242f9a50ea8453def1baf12c16d8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-084": {
+      "archive_ref": ".saipen/archive/retired/SRC-084.md",
+      "linked_work": "T-1417",
+      "measured_sha256": "21363696e3906b64ef63c4b58117c691cd53d8bab221783eadb22051125f5f0a",
+      "receipt_id": "SRC-084",
+      "retired_at": "2026-10-30T18:55:36Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "21363696e3906b64ef63c4b58117c691cd53d8bab221783eadb22051125f5f0a",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "21363696e3906b64ef63c4b58117c691cd53d8bab221783eadb22051125f5f0a",
+        "retired_at": "2026-10-30T18:55:36Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4685",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4685",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "21363696e3906b64ef63c4b58117c691cd53d8bab221783eadb22051125f5f0a",
+      "status": "INVALID"
+    },
+    "SRC-085": {
+      "archive_ref": ".saipen/archive/retired/SRC-085.md",
+      "linked_work": "T-1417",
+      "measured_sha256": "dadd433af58a28229d51c75313e15e1c7b635b719caebc544f610be5f42aa2e2",
+      "receipt_id": "SRC-085",
+      "retired_at": "2026-10-30T18:55:41Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "dadd433af58a28229d51c75313e15e1c7b635b719caebc544f610be5f42aa2e2",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "dadd433af58a28229d51c75313e15e1c7b635b719caebc544f610be5f42aa2e2",
+        "retired_at": "2026-10-30T18:55:41Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4686",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4686",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "dadd433af58a28229d51c75313e15e1c7b635b719caebc544f610be5f42aa2e2",
+      "status": "INVALID"
+    },
+    "SRC-087": {
+      "archive_ref": ".saipen/archive/retired/SRC-087.md",
+      "linked_work": "T-1423",
+      "measured_sha256": "526221f2ab8895e082ccb24e25e41e40db28858bf2ce75f06c1e1483deed8a19",
+      "receipt_id": "SRC-087",
+      "retired_at": "2026-10-30T18:55:42Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "526221f2ab8895e082ccb24e25e41e40db28858bf2ce75f06c1e1483deed8a19",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "526221f2ab8895e082ccb24e25e41e40db28858bf2ce75f06c1e1483deed8a19",
+        "retired_at": "2026-10-30T18:55:42Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4687",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4687",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "526221f2ab8895e082ccb24e25e41e40db28858bf2ce75f06c1e1483deed8a19",
+      "status": "INVALID"
+    },
+    "SRC-088": {
+      "archive_ref": ".saipen/archive/retired/SRC-088.md",
+      "linked_work": "T-1424",
+      "measured_sha256": "c344195c9a0f46c45daecf9a1f57e9fcc5f589c47c45ac03f40c2312c545a117",
+      "receipt_id": "SRC-088",
+      "retired_at": "2026-10-30T18:55:42Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "c344195c9a0f46c45daecf9a1f57e9fcc5f589c47c45ac03f40c2312c545a117",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "c344195c9a0f46c45daecf9a1f57e9fcc5f589c47c45ac03f40c2312c545a117",
+        "retired_at": "2026-10-30T18:55:42Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4688",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4688",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "c344195c9a0f46c45daecf9a1f57e9fcc5f589c47c45ac03f40c2312c545a117",
+      "status": "INVALID"
+    },
+    "SRC-089": {
+      "archive_ref": ".saipen/archive/retired/SRC-089.md",
+      "linked_work": "T-1425",
+      "measured_sha256": "8b274dad68d122e5484f8950c09e8f5d75eb7d902cbf85a35610583ae4fe51f4",
+      "receipt_id": "SRC-089",
+      "retired_at": "2026-10-30T18:55:43Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "8b274dad68d122e5484f8950c09e8f5d75eb7d902cbf85a35610583ae4fe51f4",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "8b274dad68d122e5484f8950c09e8f5d75eb7d902cbf85a35610583ae4fe51f4",
+        "retired_at": "2026-10-30T18:55:43Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4689",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4689",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "8b274dad68d122e5484f8950c09e8f5d75eb7d902cbf85a35610583ae4fe51f4",
+      "status": "INVALID"
+    },
+    "SRC-090": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-090.md",
+      "closed_at": "2026-10-05T20:43:12Z",
+      "closure_event": null,
+      "linked_work": "T-1426",
+      "receipt_id": "SRC-090",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "b9c376ce718e0121ae9d0446de333bca995218ddad378af653d243ef23b01475",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
     "SRC-091": {
       "actionable": 6,
       "archive_ref": ".saipen/archive/source/SRC-091.md",
@@ -1233,6 +1373,2574 @@
       "requirements": 6,
       "schema_version": 1,
       "source_sha256": "c009e20e0493045f99254f2591fbfc6fff7f08bfc80353b3e61b41b1020d9a84",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-093": {
+      "actionable": 14,
+      "archive_ref": ".saipen/archive/source/SRC-093.md",
+      "closed_at": "2026-10-05T23:44:42Z",
+      "closure_event": null,
+      "linked_work": "T-1432",
+      "linked_works": [
+        "T-1432"
+      ],
+      "receipt_id": "SRC-093",
+      "requirements": 14,
+      "schema_version": 1,
+      "source_sha256": "ba5a07611a499a2ee9ba360699c345a006278490a22044fa1c9ea9ca4ba33f94",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-094": {
+      "archive_ref": ".saipen/archive/retired/SRC-094.md",
+      "linked_work": "T-1433",
+      "measured_sha256": "4f51565a8bf49df8adf18f3bf0c5b205e440e31f52c638d44a052b3e25759d41",
+      "receipt_id": "SRC-094",
+      "retired_at": "2026-10-16T21:55:54Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "4f51565a8bf49df8adf18f3bf0c5b205e440e31f52c638d44a052b3e25759d41",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "4f51565a8bf49df8adf18f3bf0c5b205e440e31f52c638d44a052b3e25759d41",
+        "retired_at": "2026-10-16T21:55:54Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4707",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4707",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "4f51565a8bf49df8adf18f3bf0c5b205e440e31f52c638d44a052b3e25759d41",
+      "status": "INVALID"
+    },
+    "SRC-095": {
+      "actionable": 17,
+      "archive_ref": ".saipen/archive/source/SRC-095.md",
+      "closed_at": "2026-10-06T00:41:53Z",
+      "closure_event": null,
+      "linked_work": "T-1435",
+      "linked_works": [
+        "T-1435"
+      ],
+      "receipt_id": "SRC-095",
+      "requirements": 17,
+      "schema_version": 1,
+      "source_sha256": "d8e52c908f26a6c065ddeee104d8bf53f98ba20b95cde130697d94533f6080f1",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-096": {
+      "actionable": 17,
+      "archive_ref": ".saipen/archive/source/SRC-096.md",
+      "closed_at": "2026-10-06T01:52:34Z",
+      "closure_event": null,
+      "linked_work": "T-1436",
+      "linked_works": [
+        "T-1436"
+      ],
+      "receipt_id": "SRC-096",
+      "requirements": 17,
+      "schema_version": 1,
+      "source_sha256": "16f3ca8d88dd66b0c67e5748ca92e2568b92289dc878da99800c3f71d5c9b1c8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-097": {
+      "actionable": 25,
+      "archive_ref": ".saipen/archive/source/SRC-097.md",
+      "closed_at": "2026-10-06T03:16:27Z",
+      "closure_event": null,
+      "linked_work": "T-1437",
+      "linked_works": [
+        "T-1437"
+      ],
+      "receipt_id": "SRC-097",
+      "requirements": 25,
+      "schema_version": 1,
+      "source_sha256": "e549789ff8ce255a68f04686b5f18a5447091f72bc6ef0d9090bb6629b5fa70a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-098": {
+      "actionable": 2,
+      "archive_ref": ".saipen/archive/source/SRC-098.md",
+      "closed_at": "2026-10-06T04:08:22Z",
+      "closure_event": null,
+      "linked_work": "T-1438",
+      "linked_works": [
+        "T-1438"
+      ],
+      "receipt_id": "SRC-098",
+      "requirements": 2,
+      "schema_version": 1,
+      "source_sha256": "41ba0f6096f2c6f7d20c6a04cd86462fa277a06a5859cfcca45c1ddb9eeec440",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-099": {
+      "actionable": 2,
+      "archive_ref": ".saipen/archive/source/SRC-099.md",
+      "closed_at": "2026-10-06T04:30:42Z",
+      "closure_event": null,
+      "linked_work": "T-1439",
+      "linked_works": [
+        "T-1439"
+      ],
+      "receipt_id": "SRC-099",
+      "requirements": 2,
+      "schema_version": 1,
+      "source_sha256": "c725e94573d3f1d12bdc80017324f1ad7b174fbc24ebf5cf6cf93725581927fb",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-100": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-100.md",
+      "closed_at": "2026-10-07T00:05:43Z",
+      "closure_event": null,
+      "linked_work": "T-1440",
+      "linked_works": [
+        "T-1440"
+      ],
+      "receipt_id": "SRC-100",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "a9e0e9ebe698c72e2e1e87240c2bf093de2a84a5574b86346fe3b5626b97a5f2",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-101": {
+      "actionable": 8,
+      "archive_ref": ".saipen/archive/source/SRC-101.md",
+      "closed_at": "2026-10-07T03:47:36Z",
+      "closure_event": null,
+      "linked_work": "T-1442",
+      "linked_works": [
+        "T-1442"
+      ],
+      "receipt_id": "SRC-101",
+      "requirements": 8,
+      "schema_version": 1,
+      "source_sha256": "6f0489d0eb8a132c7492ae64120dc42d012777174406ba5cc36b04700fcebddb",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-102": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-102.md",
+      "closed_at": "2026-10-07T09:44:40Z",
+      "closure_event": null,
+      "linked_work": "T-1443",
+      "linked_works": [
+        "T-1443"
+      ],
+      "receipt_id": "SRC-102",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "e4deff4e45b506aa6836bdc01af91c78d01dfe060db14c847c0a8a97f26f5c74",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-103": {
+      "archive_ref": ".saipen/archive/retired/SRC-103.md",
+      "linked_work": "T-1445",
+      "measured_sha256": "45db3d49c4d66d3c57ebf0de225210c7a422e2dca8e753fdac17b9280502d4ec",
+      "receipt_id": "SRC-103",
+      "retired_at": "2026-10-16T21:55:55Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "45db3d49c4d66d3c57ebf0de225210c7a422e2dca8e753fdac17b9280502d4ec",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "45db3d49c4d66d3c57ebf0de225210c7a422e2dca8e753fdac17b9280502d4ec",
+        "retired_at": "2026-10-16T21:55:55Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4708",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4708",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "45db3d49c4d66d3c57ebf0de225210c7a422e2dca8e753fdac17b9280502d4ec",
+      "status": "INVALID"
+    },
+    "SRC-104": {
+      "archive_ref": ".saipen/archive/retired/SRC-104.md",
+      "linked_work": "T-1446",
+      "measured_sha256": "161ad3ed7bcab9a57826f71322aad89f6def3f714a258869688735b2d021866c",
+      "receipt_id": "SRC-104",
+      "retired_at": "2026-10-16T21:55:56Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "161ad3ed7bcab9a57826f71322aad89f6def3f714a258869688735b2d021866c",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "161ad3ed7bcab9a57826f71322aad89f6def3f714a258869688735b2d021866c",
+        "retired_at": "2026-10-16T21:55:56Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4709",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4709",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "161ad3ed7bcab9a57826f71322aad89f6def3f714a258869688735b2d021866c",
+      "status": "INVALID"
+    },
+    "SRC-105": {
+      "archive_ref": ".saipen/archive/retired/SRC-105.md",
+      "linked_work": "T-1448",
+      "measured_sha256": "d8be690ba370435a9032575d849b7ca04b23573818422ea8ef29048ab253f46d",
+      "receipt_id": "SRC-105",
+      "retired_at": "2026-10-16T21:55:56Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "d8be690ba370435a9032575d849b7ca04b23573818422ea8ef29048ab253f46d",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "d8be690ba370435a9032575d849b7ca04b23573818422ea8ef29048ab253f46d",
+        "retired_at": "2026-10-16T21:55:56Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4710",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4710",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "d8be690ba370435a9032575d849b7ca04b23573818422ea8ef29048ab253f46d",
+      "status": "INVALID"
+    },
+    "SRC-106": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-106.md",
+      "closed_at": "2026-10-08T21:32:40Z",
+      "closure_event": null,
+      "linked_work": "T-1449",
+      "linked_works": [
+        "T-1449"
+      ],
+      "receipt_id": "SRC-106",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "f1eff998495d7b7c98a5343b6ad273d502f33c647e1cb8b6f2ecdd259071a242",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-107": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-107.md",
+      "closed_at": "2026-10-09T10:56:25Z",
+      "closure_event": null,
+      "linked_work": "T-1450",
+      "linked_works": [
+        "T-1450"
+      ],
+      "receipt_id": "SRC-107",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "690cd12f920fec96fc54dcca6d4373b1b0123648e131aff51bc39ddc2182adcc",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-108": {
+      "actionable": 2,
+      "archive_ref": ".saipen/archive/source/SRC-108.md",
+      "closed_at": "2026-10-11T04:47:39Z",
+      "closure_event": null,
+      "linked_work": "T-1452",
+      "linked_works": [
+        "T-1452"
+      ],
+      "receipt_id": "SRC-108",
+      "requirements": 2,
+      "schema_version": 1,
+      "source_sha256": "ad104eabb4374379b86cab6d8e6719a1f561dff29cb350ed02cc4f0dc5070f61",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-109": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-109.md",
+      "closed_at": "2026-10-12T17:51:13Z",
+      "closure_event": null,
+      "linked_work": "T-1454",
+      "linked_works": [
+        "T-1454"
+      ],
+      "receipt_id": "SRC-109",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "fee8732363169b9d0ac2e6d7253992dca25fe540a8981973a7c66cc564c7953c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-110": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-110.md",
+      "closed_at": "2026-10-12T18:51:53Z",
+      "closure_event": null,
+      "linked_work": "T-1455",
+      "linked_works": [
+        "T-1455"
+      ],
+      "receipt_id": "SRC-110",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "43b974e1514c8968fbb092754b322cb157094473ab3ddfc2e30aa555f2477340",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-111": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-111.md",
+      "closed_at": "2026-10-13T00:23:08Z",
+      "closure_event": null,
+      "linked_work": "T-1456",
+      "linked_works": [
+        "T-1456"
+      ],
+      "receipt_id": "SRC-111",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "fb94647dbbb5a56de773b8a4e4f43649cfebda6381e794f94e1af3bb31bcab83",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-112": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-112.md",
+      "closed_at": "2026-10-14T14:55:32Z",
+      "closure_event": null,
+      "linked_work": "T-1457",
+      "linked_works": [
+        "T-1457"
+      ],
+      "receipt_id": "SRC-112",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "6d9bca184b57526bde82dda820a14c31c5861422ceab26978583e115e0097134",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-113": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-113.md",
+      "closed_at": "2026-10-16T05:29:35Z",
+      "closure_event": null,
+      "linked_work": "T-1458",
+      "linked_works": [
+        "T-1458"
+      ],
+      "receipt_id": "SRC-113",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "1c538ee57b0c92d121a2a0300788682f060d0342b8b40877a17c5f0c195b550d",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-114": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-114.md",
+      "closed_at": "2026-10-13T06:37:36Z",
+      "closure_event": null,
+      "linked_work": "T-1459",
+      "linked_works": [
+        "T-1459"
+      ],
+      "receipt_id": "SRC-114",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "dc79bb58e3602bb6ebdcb55ff02805e76a8fde83120487b255416436e4db5b7f",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-115": {
+      "archive_ref": ".saipen/archive/retired/SRC-115.md",
+      "linked_work": "T-1461",
+      "measured_sha256": "2b9ab3c8e02f6e5c1148c1b0cbd7450baa7499bce2687094dedc36506a902273",
+      "receipt_id": "SRC-115",
+      "retired_at": "2026-10-30T18:34:45Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "2b9ab3c8e02f6e5c1148c1b0cbd7450baa7499bce2687094dedc36506a902273",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "2b9ab3c8e02f6e5c1148c1b0cbd7450baa7499bce2687094dedc36506a902273",
+        "retired_at": "2026-10-30T18:34:45Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4684",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4684",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "2b9ab3c8e02f6e5c1148c1b0cbd7450baa7499bce2687094dedc36506a902273",
+      "status": "INVALID"
+    },
+    "SRC-116": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-116.md",
+      "closed_at": "2026-10-13T18:40:59Z",
+      "closure_event": null,
+      "linked_work": "T-1462",
+      "linked_works": [
+        "T-1462"
+      ],
+      "receipt_id": "SRC-116",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "66c98ad677eb389d22fdb584da45ab870fcfb6afbfdd1783fc976e8dc5802e30",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-117": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-117.md",
+      "closed_at": "2026-10-16T05:35:29Z",
+      "closure_event": null,
+      "linked_work": "T-1463",
+      "linked_works": [
+        "T-1463"
+      ],
+      "receipt_id": "SRC-117",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "3d977cdaa0801d44d08aa04e0dbd86585952598e970ae2e8647badad8fd3b2e6",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-118": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-118.md",
+      "closed_at": "2026-10-15T00:29:07Z",
+      "closure_event": null,
+      "linked_work": "T-1464",
+      "linked_works": [
+        "T-1464"
+      ],
+      "receipt_id": "SRC-118",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "a3ffe94d4265fbef05d4d8a895100831778f15dabaabcb58ef1affbbda2b5e46",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-119": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-119.md",
+      "closed_at": "2026-10-16T02:11:06Z",
+      "closure_event": null,
+      "linked_work": "T-1468",
+      "linked_works": [
+        "T-1468"
+      ],
+      "receipt_id": "SRC-119",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "55b99a21150ef7b699e5dba63d8d6f618d21b355fc11f7b252bdf3cdde53ad8e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-120": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-120.md",
+      "closed_at": "2026-10-16T16:37:52Z",
+      "closure_event": null,
+      "linked_work": "T-1470",
+      "linked_works": [
+        "T-1470"
+      ],
+      "receipt_id": "SRC-120",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "46a468553dde4d0ec71d1821a97cbb65282bd9d8facf7af106b4f66bb17efb1a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-121": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-121.md",
+      "closed_at": "2026-10-19T18:28:54Z",
+      "closure_event": null,
+      "linked_work": "T-1479",
+      "linked_works": [
+        "T-1479"
+      ],
+      "receipt_id": "SRC-121",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "835af9e7a83eaf677778439ba717c4583b97fa24e618ab4117512551ce15f201",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-122": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-122.md",
+      "closed_at": "2026-10-19T18:37:49Z",
+      "closure_event": null,
+      "linked_work": "T-1481",
+      "linked_works": [
+        "T-1481"
+      ],
+      "receipt_id": "SRC-122",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7686304a046d744d34e116473cf726e3696f14baa839e301248b03786e7f3cb5",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-123": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-123.md",
+      "closed_at": "2026-10-19T21:51:34Z",
+      "closure_event": null,
+      "linked_work": "T-1482",
+      "linked_works": [
+        "T-1482"
+      ],
+      "receipt_id": "SRC-123",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "8c166b071786951d5f0bac5242e35724ac934f91c718b10893a22a8b3e5009b0",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-124": {
+      "archive_ref": ".saipen/archive/retired/SRC-124.md",
+      "linked_work": "T-1483",
+      "measured_sha256": "d4034ec839f17b0c722f755c10cf53cf705294daa8c81aa85d5cf5e2bd897891",
+      "receipt_id": "SRC-124",
+      "retired_at": "2026-10-30T18:34:44Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "d4034ec839f17b0c722f755c10cf53cf705294daa8c81aa85d5cf5e2bd897891",
+        "note": "",
+        "reason": "EMPTY_STALE_SOURCE",
+        "receipt_only": true,
+        "recorded_sha256": "d4034ec839f17b0c722f755c10cf53cf705294daa8c81aa85d5cf5e2bd897891",
+        "retired_at": "2026-10-30T18:34:44Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4683",
+        "schema_version": 2,
+        "source_reason": "EMPTY_STALE_SOURCE",
+        "successor": ""
+      },
+      "retirement_event": "E-4683",
+      "schema_version": 2,
+      "source_reason": "EMPTY_STALE_SOURCE",
+      "source_sha256": "d4034ec839f17b0c722f755c10cf53cf705294daa8c81aa85d5cf5e2bd897891",
+      "status": "INVALID"
+    },
+    "SRC-125": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-125.md",
+      "closed_at": "2026-10-20T16:26:51Z",
+      "closure_event": null,
+      "linked_work": "T-1484",
+      "linked_works": [
+        "T-1484"
+      ],
+      "receipt_id": "SRC-125",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "0bd5d151fdb4e8ecc2a4537acad19d20262341d5c8895069101d16d7161d7af2",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-126": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-126.md",
+      "closed_at": "2026-10-21T23:45:16Z",
+      "closure_event": null,
+      "linked_work": "T-1494",
+      "linked_works": [
+        "T-1494"
+      ],
+      "receipt_id": "SRC-126",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "07c82a73a91ee61c5b0cb1ab91809bc617950b67ec79e172a3e7a86d81cb3e66",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-127": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-127.md",
+      "closed_at": "2026-10-22T00:16:39Z",
+      "closure_event": null,
+      "linked_work": "T-1495",
+      "linked_works": [
+        "T-1495"
+      ],
+      "receipt_id": "SRC-127",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "1ff48799bc4d14a4a2984675f7a4a589e82ac83952e5dfec50ec469bf7ba55f5",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-128": {
+      "archive_ref": ".saipen/archive/retired/SRC-128.md",
+      "linked_work": null,
+      "measured_sha256": "0cb0017cd8245e80ea01d00bd4e97da44a3b81a3e394c68f8a9d68f7a79cbc91",
+      "receipt_id": "SRC-128",
+      "retired_at": "2026-10-30T18:33:43Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "0cb0017cd8245e80ea01d00bd4e97da44a3b81a3e394c68f8a9d68f7a79cbc91",
+        "note": "",
+        "reason": "ORPHANED_RECEIPT",
+        "receipt_only": true,
+        "recorded_sha256": "0cb0017cd8245e80ea01d00bd4e97da44a3b81a3e394c68f8a9d68f7a79cbc91",
+        "retired_at": "2026-10-30T18:33:43Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4682",
+        "schema_version": 2,
+        "source_reason": "ORPHANED_RECEIPT",
+        "successor": ""
+      },
+      "retirement_event": "E-4682",
+      "schema_version": 2,
+      "source_reason": "ORPHANED_RECEIPT",
+      "source_sha256": "0cb0017cd8245e80ea01d00bd4e97da44a3b81a3e394c68f8a9d68f7a79cbc91",
+      "status": "INVALID"
+    },
+    "SRC-129": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-129.md",
+      "closed_at": "2026-10-25T06:58:39Z",
+      "closure_event": null,
+      "linked_work": "T-1432",
+      "linked_works": [
+        "T-1432"
+      ],
+      "receipt_id": "SRC-129",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "012a16dc135e91aedadccd38d698b5cc5b1d9d91e35d8ea1affb25e7122dbab4",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-130": {
+      "archive_ref": ".saipen/archive/retired/SRC-130.md",
+      "linked_work": null,
+      "measured_sha256": "744fb51ab9a7aeabe27c23e1bcdcfee947ed13ce3727fc0914a46b0ff8d3bda8",
+      "receipt_id": "SRC-130",
+      "retired_at": "2026-10-25T06:51:08Z",
+      "retired_by": "saipen-cli",
+      "retirement": {
+        "digest_mismatch": false,
+        "measured_sha256": "744fb51ab9a7aeabe27c23e1bcdcfee947ed13ce3727fc0914a46b0ff8d3bda8",
+        "note": "",
+        "reason": "SUPERSEDED_SOURCE",
+        "receipt_only": true,
+        "recorded_sha256": "744fb51ab9a7aeabe27c23e1bcdcfee947ed13ce3727fc0914a46b0ff8d3bda8",
+        "retired_at": "2026-10-25T06:51:08Z",
+        "retired_by": "saipen-cli",
+        "retirement_event": "E-4411",
+        "schema_version": 2,
+        "source_reason": "SUPERSEDED_SOURCE",
+        "successor": "SRC-131"
+      },
+      "retirement_event": "E-4411",
+      "schema_version": 2,
+      "source_reason": "SUPERSEDED_SOURCE",
+      "source_sha256": "744fb51ab9a7aeabe27c23e1bcdcfee947ed13ce3727fc0914a46b0ff8d3bda8",
+      "status": "INVALID"
+    },
+    "SRC-131": {
+      "actionable": 32,
+      "archive_ref": ".saipen/archive/source/SRC-131.md",
+      "closed_at": "2026-10-25T06:49:48Z",
+      "closure_event": null,
+      "linked_work": "T-1433",
+      "linked_works": [
+        "T-1433"
+      ],
+      "receipt_id": "SRC-131",
+      "requirements": 32,
+      "schema_version": 1,
+      "source_sha256": "4423dd2f5d7ec3622e6bce63490a6de000557a252fdff733e7869cbd7774d12c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-132": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-132.md",
+      "closed_at": "2026-10-25T07:09:42Z",
+      "closure_event": null,
+      "linked_work": "T-1434",
+      "linked_works": [
+        "T-1434"
+      ],
+      "receipt_id": "SRC-132",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "9f23a4f3c195394ad2a5835c91c9b5bba51625edbe81f2e1008ae5377065aef8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-133": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-133.md",
+      "closed_at": "2026-10-28T19:33:52Z",
+      "closure_event": null,
+      "linked_work": "T-1435",
+      "linked_works": [
+        "T-1435"
+      ],
+      "receipt_id": "SRC-133",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "49a2bfb55c8a95cd71b540171e92dc4aeb9661162f54009c972463f3b6267412",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-134": {
+      "actionable": 19,
+      "archive_ref": ".saipen/archive/source/SRC-134.md",
+      "closed_at": "2026-10-28T20:01:26Z",
+      "closure_event": null,
+      "linked_work": "T-1437",
+      "linked_works": [
+        "T-1437"
+      ],
+      "receipt_id": "SRC-134",
+      "requirements": 19,
+      "schema_version": 1,
+      "source_sha256": "4c2c534a309cd4ba733ee274642d13f8bd47c35174459c49c15454c934b3a155",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-135": {
+      "actionable": 18,
+      "archive_ref": ".saipen/archive/source/SRC-135.md",
+      "closed_at": "2026-10-28T22:37:57Z",
+      "closure_event": null,
+      "linked_work": "T-1438",
+      "linked_works": [
+        "T-1438"
+      ],
+      "receipt_id": "SRC-135",
+      "requirements": 18,
+      "schema_version": 1,
+      "source_sha256": "c164bab83d0cab490a59d26f90d8b5c49fc0f67b2cbc02c8ff829549babbd496",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-136": {
+      "actionable": 8,
+      "archive_ref": ".saipen/archive/source/SRC-136.md",
+      "closed_at": "2026-10-29T02:02:30Z",
+      "closure_event": null,
+      "linked_work": "T-1439",
+      "linked_works": [
+        "T-1439"
+      ],
+      "receipt_id": "SRC-136",
+      "requirements": 8,
+      "schema_version": 1,
+      "source_sha256": "90da1528a5a79ac3c240b97245f332234b717aeafb1c6a97bf095b88be1ff422",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-137": {
+      "actionable": 7,
+      "archive_ref": ".saipen/archive/source/SRC-137.md",
+      "closed_at": "2026-10-29T04:49:19Z",
+      "closure_event": null,
+      "linked_work": "T-1440",
+      "linked_works": [
+        "T-1440"
+      ],
+      "receipt_id": "SRC-137",
+      "requirements": 7,
+      "schema_version": 1,
+      "source_sha256": "165fee65431efb5170d83a51eab500d2847cfdd50e735a36a405440d6fbfef35",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-138": {
+      "actionable": 7,
+      "archive_ref": ".saipen/archive/source/SRC-138.md",
+      "closed_at": "2026-10-29T19:49:34Z",
+      "closure_event": null,
+      "linked_work": "T-1441",
+      "linked_works": [
+        "T-1441"
+      ],
+      "receipt_id": "SRC-138",
+      "requirements": 7,
+      "schema_version": 1,
+      "source_sha256": "3fb209d24ce94fd3c33247210af7b383072f80c9a6da9ca14b35e014c24c70fa",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-139": {
+      "actionable": 11,
+      "archive_ref": ".saipen/archive/source/SRC-139.md",
+      "closed_at": "2026-10-30T07:01:44Z",
+      "closure_event": null,
+      "linked_work": "T-1443",
+      "linked_works": [
+        "T-1443"
+      ],
+      "receipt_id": "SRC-139",
+      "requirements": 11,
+      "schema_version": 1,
+      "source_sha256": "02a70b024914f1a703848e3d9cb5caf5ddfb4855f678ac7e410096f9e279da48",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-140": {
+      "actionable": 14,
+      "archive_ref": ".saipen/archive/source/SRC-140.md",
+      "closed_at": "2026-10-30T15:00:08Z",
+      "closure_event": null,
+      "linked_work": "T-1444",
+      "linked_works": [
+        "T-1444"
+      ],
+      "receipt_id": "SRC-140",
+      "requirements": 15,
+      "schema_version": 1,
+      "source_sha256": "c39ae18a5babfb4f2a3f58f64ae9ad6d5ce8b770774af50ad192feee714d723e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-141": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-141.md",
+      "closed_at": "2026-10-30T18:32:45Z",
+      "closure_event": null,
+      "linked_work": "T-1445",
+      "linked_works": [
+        "T-1445"
+      ],
+      "receipt_id": "SRC-141",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "d080cb2003bc8f319e7e8ae8bbc6f5cd999b6c5baebc2b4a6b1a19514775160a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-142": {
+      "actionable": 13,
+      "archive_ref": ".saipen/archive/source/SRC-142.md",
+      "closed_at": "2026-11-02T19:11:36Z",
+      "closure_event": null,
+      "linked_work": "T-1446",
+      "linked_works": [
+        "T-1446"
+      ],
+      "receipt_id": "SRC-142",
+      "requirements": 13,
+      "schema_version": 1,
+      "source_sha256": "1e1ec190fc854e970634fbefdeff818577766a83678ea25f33b4d5d8889ec892",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-143": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-143.md",
+      "closed_at": "2026-11-04T16:12:01Z",
+      "closure_event": null,
+      "linked_work": "T-1448",
+      "linked_works": [
+        "T-1448"
+      ],
+      "receipt_id": "SRC-143",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "1438f784cf57056a8b8b851b6b38d0d627f649a6a3be1e21b3d2a462ac0ef67c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-144": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-144.md",
+      "closed_at": "2026-11-02T22:50:51Z",
+      "closure_event": null,
+      "linked_work": "T-1449",
+      "linked_works": [
+        "T-1449"
+      ],
+      "receipt_id": "SRC-144",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "37903d71a4620bb2c6d56ba0bddabdf771ddae880f3a1dc0391c543013363b97",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-145": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-145.md",
+      "closed_at": "2026-11-04T03:33:54Z",
+      "closure_event": null,
+      "linked_work": "T-1452",
+      "linked_works": [
+        "T-1452"
+      ],
+      "receipt_id": "SRC-145",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "e685a04cd17428d53c060ea1759c4265b37de4964d2b466fd84b628aac72822a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-146": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-146.md",
+      "closed_at": "2026-11-05T19:51:00Z",
+      "closure_event": null,
+      "linked_work": "T-1458",
+      "linked_works": [
+        "T-1458"
+      ],
+      "receipt_id": "SRC-146",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "c6b43a17a052c0d164085f7d575b8a680c4a7ea61b200e3c72e3ca8057748e6c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-147": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-147.md",
+      "closed_at": "2026-11-05T20:04:48Z",
+      "closure_event": null,
+      "linked_work": "T-1459",
+      "linked_works": [
+        "T-1459"
+      ],
+      "receipt_id": "SRC-147",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "74983c61206707dcf9d94b99c002e0cfa6d69ac6a68d52eb5e00e961f611df59",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-148": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-148.md",
+      "closed_at": "2026-11-18T11:29:26Z",
+      "closure_event": null,
+      "linked_work": "T-1460",
+      "linked_works": [
+        "T-1460"
+      ],
+      "receipt_id": "SRC-148",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "d8f0b79453391d72b7c48d80978e0e6dea328d9839c30d3798a77d429bca9896",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-149": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-149.md",
+      "closed_at": "2026-11-18T11:00:02Z",
+      "closure_event": null,
+      "linked_work": "T-1461",
+      "linked_works": [
+        "T-1461"
+      ],
+      "receipt_id": "SRC-149",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "9bb4f3810aad10028915f3ca21d9e1a70fd1da3ccf3f9668f287f739dd1618b1",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-150": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-150.md",
+      "closed_at": "2026-11-18T08:54:51Z",
+      "closure_event": null,
+      "linked_work": "T-1462",
+      "linked_works": [
+        "T-1462"
+      ],
+      "receipt_id": "SRC-150",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7ce6cfd3dd323245ae334c1c1421846ae375149f4ce0fcaa716e454175f26a2d",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-151": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-151.md",
+      "closed_at": "2026-11-21T07:03:46Z",
+      "closure_event": null,
+      "linked_work": "T-1463",
+      "linked_works": [
+        "T-1463"
+      ],
+      "receipt_id": "SRC-151",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "61ef5d91f732b95e1ffd15530fe8eda989072ae74baf761e0713c3d945099a23",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-152": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-152.md",
+      "closed_at": "2026-11-21T06:53:18Z",
+      "closure_event": null,
+      "linked_work": "T-1464",
+      "linked_works": [
+        "T-1464"
+      ],
+      "receipt_id": "SRC-152",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ffe9c0cd94d4b3551df0897c22563e57a88e4eaff686546e5ad5dab9424a1b3b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-153": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-153.md",
+      "closed_at": "2026-11-21T15:06:20Z",
+      "closure_event": null,
+      "linked_work": "T-1465",
+      "linked_works": [
+        "T-1465"
+      ],
+      "receipt_id": "SRC-153",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "4fcc95ad6233e142d9e8bf6a826da4d51304495b19a4d3eda1828157c18ea358",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-154": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-154.md",
+      "closed_at": "2026-11-21T18:57:40Z",
+      "closure_event": null,
+      "linked_work": "T-1466",
+      "linked_works": [
+        "T-1466"
+      ],
+      "receipt_id": "SRC-154",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "75e171753acf23eb2bc4d93a207b612e9d030bdd4196badb3017d55d843991a6",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-155": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-155.md",
+      "closed_at": "2026-11-21T22:05:26Z",
+      "closure_event": null,
+      "linked_work": "T-1467",
+      "linked_works": [
+        "T-1467"
+      ],
+      "receipt_id": "SRC-155",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "c32e4136737ef5c352d8920289f9e3f28a12bd93bcd2307f3e98c6a29ba17089",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-156": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-156.md",
+      "closed_at": "2026-11-22T01:17:37Z",
+      "closure_event": null,
+      "linked_work": "T-1468",
+      "linked_works": [
+        "T-1468"
+      ],
+      "receipt_id": "SRC-156",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "914039618400d455ab0c3dcff0f868dc0d296d6a42469121a425b3bd15174e18",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-157": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-157.md",
+      "closed_at": "2026-11-22T01:51:26Z",
+      "closure_event": null,
+      "linked_work": "T-1469",
+      "linked_works": [
+        "T-1469"
+      ],
+      "receipt_id": "SRC-157",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "8fe5d2582a07566a69abdd73213b11cc3e67ea0be05e0c989fcfd1bae4dddf64",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-158": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-158.md",
+      "closed_at": "2026-11-23T03:31:12Z",
+      "closure_event": null,
+      "linked_work": "T-1470",
+      "linked_works": [
+        "T-1470"
+      ],
+      "receipt_id": "SRC-158",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "8312f994cd6fc7c4b32621a2dc27d082c756bdaabc88e86e8d5ff5c141d1070f",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-159": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-159.md",
+      "closed_at": "2026-11-22T16:10:41Z",
+      "closure_event": null,
+      "linked_work": "T-1471",
+      "linked_works": [
+        "T-1471"
+      ],
+      "receipt_id": "SRC-159",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "3406bd597596bf3f588fa16c6143e69f8dc52a9f21176d51b3ff7765ac1e7d2b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-160": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-160.md",
+      "closed_at": "2026-11-22T16:58:11Z",
+      "closure_event": null,
+      "linked_work": "T-1472",
+      "linked_works": [
+        "T-1472"
+      ],
+      "receipt_id": "SRC-160",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "813ea53f2e1a9c0717c5cf557166c90e7214d0aa4324129c6b99ad1359d711d4",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-161": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-161.md",
+      "closed_at": "2026-12-14T09:18:11Z",
+      "closure_event": null,
+      "linked_work": "T-1473",
+      "linked_works": [
+        "T-1473"
+      ],
+      "receipt_id": "SRC-161",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "32f86d3eaedcf9c2c4eac8c12428279e19e535148b59f22c600e6ad3d7311059",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-162": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-162.md",
+      "closed_at": "2026-11-22T20:07:35Z",
+      "closure_event": null,
+      "linked_work": "T-1474",
+      "linked_works": [
+        "T-1474"
+      ],
+      "receipt_id": "SRC-162",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "f6d98a589d06fd09d1187fa11d1344f241dc2b5e1c00e94719f3382c9946a45b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-163": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-163.md",
+      "closed_at": "2026-11-23T03:53:42Z",
+      "closure_event": null,
+      "linked_work": "T-1475",
+      "linked_works": [
+        "T-1475"
+      ],
+      "receipt_id": "SRC-163",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "957b2a4905f12c162d7dab5ffafc59145370f4c1df214786ab0b0a0561a4fc22",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-164": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-164.md",
+      "closed_at": "2026-11-22T20:30:00Z",
+      "closure_event": null,
+      "linked_work": "T-1476",
+      "linked_works": [
+        "T-1476"
+      ],
+      "receipt_id": "SRC-164",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ced46a9b60e78d2117ca22afe5d61736eac1326e54c4e1127fcff14999135d1f",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-165": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-165.md",
+      "closed_at": "2026-11-22T21:24:51Z",
+      "closure_event": null,
+      "linked_work": "T-1477",
+      "linked_works": [
+        "T-1477"
+      ],
+      "receipt_id": "SRC-165",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "6712d99a24359afec3367d621e567bc3fc170d5ccee4c4dd78dae7dfaf1a1446",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-166": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-166.md",
+      "closed_at": "2026-11-22T23:09:17Z",
+      "closure_event": null,
+      "linked_work": "T-1478",
+      "linked_works": [
+        "T-1478"
+      ],
+      "receipt_id": "SRC-166",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "6be8cae018e52089cf0d468d5709102ac8699dffed7da1148868f3e9238a72ed",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-167": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-167.md",
+      "closed_at": "2026-11-22T23:35:27Z",
+      "closure_event": null,
+      "linked_work": "T-1479",
+      "linked_works": [
+        "T-1479"
+      ],
+      "receipt_id": "SRC-167",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "1725b3f3231a6063e457da3b5d0515b8a61c2560e333c79f3d66255c62347e31",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-168": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-168.md",
+      "closed_at": "2026-11-22T23:58:45Z",
+      "closure_event": null,
+      "linked_work": "T-1480",
+      "linked_works": [
+        "T-1480"
+      ],
+      "receipt_id": "SRC-168",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "9b70069d762a5fabeb0c520cb23172e597b9b3b3fb1134e3c9aac2fedc0428b4",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-169": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-169.md",
+      "closed_at": "2026-11-23T00:42:55Z",
+      "closure_event": null,
+      "linked_work": "T-1481",
+      "linked_works": [
+        "T-1481"
+      ],
+      "receipt_id": "SRC-169",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "29d1fe3182f1f0f9eb408a6c211e48f3cb2d0bcc90d0040db7ae78ee6299f330",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-170": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-170.md",
+      "closed_at": "2026-11-23T03:13:09Z",
+      "closure_event": null,
+      "linked_work": "T-1482",
+      "linked_works": [
+        "T-1482"
+      ],
+      "receipt_id": "SRC-170",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7e7bc95ed3c3bd70f5b1cfb25b5102d54a16dc0fd8c4c4a26cc7d2602bf4e02d",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-171": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-171.md",
+      "closed_at": "2026-11-23T17:10:02Z",
+      "closure_event": null,
+      "linked_work": "T-1485",
+      "linked_works": [
+        "T-1485"
+      ],
+      "receipt_id": "SRC-171",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "0698baf647b7a5986a19c5b116da1426ec841de8a307ee1f990d998a8b70c907",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-172": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-172.md",
+      "closed_at": "2026-11-23T17:53:47Z",
+      "closure_event": null,
+      "linked_work": "T-1486",
+      "linked_works": [
+        "T-1486"
+      ],
+      "receipt_id": "SRC-172",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "9b88016c2d326d8a9912dd44a32885e85d26b654752b338e097c03237af63edb",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-173": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-173.md",
+      "closed_at": "2026-11-23T19:24:06Z",
+      "closure_event": null,
+      "linked_work": "T-1487",
+      "linked_works": [
+        "T-1487"
+      ],
+      "receipt_id": "SRC-173",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "dadd163bb9a602141dbd77ebb4ab4e9d589cdf8206c3141941d8a6f7dbf0993b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-174": {
+      "actionable": 39,
+      "archive_ref": ".saipen/archive/source/SRC-174.md",
+      "closed_at": "2026-11-23T19:53:17Z",
+      "closure_event": null,
+      "linked_work": "T-1488",
+      "linked_works": [
+        "T-1488"
+      ],
+      "receipt_id": "SRC-174",
+      "requirements": 39,
+      "schema_version": 1,
+      "source_sha256": "3c0bafc8d59112fcf7a08e1d719534399941b46a3c1e9467e6a7d69f275deb67",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-175": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-175.md",
+      "closed_at": "2026-11-23T20:49:15Z",
+      "closure_event": null,
+      "linked_work": "T-1489",
+      "linked_works": [
+        "T-1489"
+      ],
+      "receipt_id": "SRC-175",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "83d0c2049d61192587a7f17ae6678cdecaaae3f25956806931ef255500cfd0c7",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-176": {
+      "actionable": 58,
+      "archive_ref": ".saipen/archive/source/SRC-176.md",
+      "closed_at": "2026-11-23T22:56:24Z",
+      "closure_event": null,
+      "linked_work": "T-1490",
+      "linked_works": [
+        "T-1490"
+      ],
+      "receipt_id": "SRC-176",
+      "requirements": 58,
+      "schema_version": 1,
+      "source_sha256": "a0bb199ef64944ece48059b700357267d4af72e1781434920af96db3182085d3",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-177": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-177.md",
+      "closed_at": "2026-11-24T02:33:28Z",
+      "closure_event": null,
+      "linked_work": "T-1491",
+      "linked_works": [
+        "T-1491"
+      ],
+      "receipt_id": "SRC-177",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "d9f5fff104588b50817d681c823f33348f6ebebc61f21707d13177cb854f623c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-178": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-178.md",
+      "closed_at": "2026-11-25T00:58:06Z",
+      "closure_event": null,
+      "linked_work": "T-1497",
+      "linked_works": [
+        "T-1497"
+      ],
+      "receipt_id": "SRC-178",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "0b34abb4876bb080ddd6b94cf226815f30d0f5560de1835a75686e4b42610f22",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-179": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-179.md",
+      "closed_at": "2026-11-25T06:21:14Z",
+      "closure_event": null,
+      "linked_work": "T-1498",
+      "linked_works": [
+        "T-1498"
+      ],
+      "receipt_id": "SRC-179",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ee6ccf01d8077fb3b27445c5de484e2640e1a760e2d34d3fdf0ddcce262fd3c0",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-180": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-180.md",
+      "closed_at": "2026-11-25T09:46:35Z",
+      "closure_event": null,
+      "linked_work": "T-1499",
+      "linked_works": [
+        "T-1499"
+      ],
+      "receipt_id": "SRC-180",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "4e109ab7dbee215a20aab5af24ff5ff7b0ce4198a3c3f5c688cce034b828eff1",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-181": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-181.md",
+      "closed_at": "2026-11-25T18:57:33Z",
+      "closure_event": null,
+      "linked_work": "T-1503",
+      "linked_works": [
+        "T-1503"
+      ],
+      "receipt_id": "SRC-181",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "f79389009ec6d76b74669a6a25382b848a8cd3734517dd930f2e4c9e97251248",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-182": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-182.md",
+      "closed_at": "2026-11-26T03:21:33Z",
+      "closure_event": null,
+      "linked_work": "T-1504",
+      "linked_works": [
+        "T-1504"
+      ],
+      "receipt_id": "SRC-182",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ee422fff1474534d74051084ecc72ff64cf5e2b72da8b84f608043f9e1901474",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-183": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-183.md",
+      "closed_at": "2026-11-26T04:03:25Z",
+      "closure_event": null,
+      "linked_work": "T-1506",
+      "linked_works": [
+        "T-1506"
+      ],
+      "receipt_id": "SRC-183",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "98fc3bbff0bf57cde54be2ba02cf09a59057c8eec7c9e22dbf263ebf03389e7a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-184": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-184.md",
+      "closed_at": "2026-11-26T15:32:45Z",
+      "closure_event": null,
+      "linked_work": "T-1509",
+      "linked_works": [
+        "T-1509"
+      ],
+      "receipt_id": "SRC-184",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "b1234aff2fd2e63f8e021c6cc3b3bd88f0b6dd7e143659712562b3510f3a96f8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-185": {
+      "actionable": 23,
+      "archive_ref": ".saipen/archive/source/SRC-185.md",
+      "closed_at": "2026-11-28T18:54:17Z",
+      "closure_event": null,
+      "linked_work": "T-1510",
+      "linked_works": [
+        "T-1510"
+      ],
+      "receipt_id": "SRC-185",
+      "requirements": 23,
+      "schema_version": 1,
+      "source_sha256": "5fe59c57f1f5500803d291f645fa5d20d2f7333575c388146920941f4b170ee9",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-186": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-186.md",
+      "closed_at": "2026-11-28T04:13:57Z",
+      "closure_event": null,
+      "linked_work": "T-1511",
+      "linked_works": [
+        "T-1511"
+      ],
+      "receipt_id": "SRC-186",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "eb9f4f0ebea9c473e2bc7e9103bc77f2a9eeded33a3d4516e87c2db4b2c175e5",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-187": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-187.md",
+      "closed_at": "2026-11-28T04:37:28Z",
+      "closure_event": null,
+      "linked_work": "T-1512",
+      "linked_works": [
+        "T-1512"
+      ],
+      "receipt_id": "SRC-187",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "a9c09076557013e97e6cf65e011b4a025b26159fe0028a9f26d7a2539060f191",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-188": {
+      "actionable": 8,
+      "archive_ref": ".saipen/archive/source/SRC-188.md",
+      "closed_at": "2026-11-28T04:24:16Z",
+      "closure_event": null,
+      "linked_work": "T-1513",
+      "linked_works": [
+        "T-1513"
+      ],
+      "receipt_id": "SRC-188",
+      "requirements": 8,
+      "schema_version": 1,
+      "source_sha256": "4f2bc867170be8b42b23b9a7d448d8405b9d79c4b00d5afb368b345ab8d7e809",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-189": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-189.md",
+      "closed_at": "2026-11-28T06:54:48Z",
+      "closure_event": null,
+      "linked_work": "T-1514",
+      "linked_works": [
+        "T-1514"
+      ],
+      "receipt_id": "SRC-189",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7af75dc5da0f0cb30715bbcf821e52f35807b31b3d65d2820900f473733859a8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-190": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-190.md",
+      "closed_at": "2026-11-28T07:35:08Z",
+      "closure_event": null,
+      "linked_work": "T-1515",
+      "linked_works": [
+        "T-1515"
+      ],
+      "receipt_id": "SRC-190",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "2cf32f86c70885b3ce0293d736e48d54ca25cca7e7d14b8e5fd6f67470bc8ed2",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-191": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-191.md",
+      "closed_at": "2026-11-28T08:24:06Z",
+      "closure_event": null,
+      "linked_work": "T-1516",
+      "linked_works": [
+        "T-1516"
+      ],
+      "receipt_id": "SRC-191",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "fe80c99792eb10abf81592df810ba7ed2999d873c3a004106d0e30fd6af29239",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-192": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-192.md",
+      "closed_at": "2026-11-28T18:39:51Z",
+      "closure_event": null,
+      "linked_work": "T-1517",
+      "linked_works": [
+        "T-1517"
+      ],
+      "receipt_id": "SRC-192",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7b1a9dec71eba56551c79b8ea45f8bfe60933cf34a55fcaae1236c1994a2b6da",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-193": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-193.md",
+      "closed_at": "2026-11-29T23:48:06Z",
+      "closure_event": null,
+      "linked_work": "T-1519",
+      "linked_works": [
+        "T-1519"
+      ],
+      "receipt_id": "SRC-193",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ef77f2e3500e2e84a573d3c4d0906ed98857748b9bdbe34f550b707d9d9fc2fe",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-194": {
+      "actionable": 10,
+      "archive_ref": ".saipen/archive/source/SRC-194.md",
+      "closed_at": "2026-11-30T00:48:49Z",
+      "closure_event": null,
+      "linked_work": "T-1520",
+      "linked_works": [
+        "T-1520"
+      ],
+      "receipt_id": "SRC-194",
+      "requirements": 10,
+      "schema_version": 1,
+      "source_sha256": "d89507fd74dab07cf4398bf0cd6ff111f341a35c52201a3278c3589e47eecfc1",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-195": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-195.md",
+      "closed_at": "2026-12-01T05:48:30Z",
+      "closure_event": null,
+      "linked_work": "T-1521",
+      "linked_works": [
+        "T-1521"
+      ],
+      "receipt_id": "SRC-195",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "e6e1bfe922ac9992036d5f215558d66fea67fb410ec7d6064dadbd36b9459e8e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-196": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-196.md",
+      "closed_at": "2026-12-01T04:52:14Z",
+      "closure_event": null,
+      "linked_work": "T-1522",
+      "linked_works": [
+        "T-1522"
+      ],
+      "receipt_id": "SRC-196",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "d4d692892e1302d4700275c34024c5501ed2197855421ec97a7126d335330a17",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-197": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-197.md",
+      "closed_at": "2026-12-01T14:11:58Z",
+      "closure_event": null,
+      "linked_work": "T-1523",
+      "linked_works": [
+        "T-1523"
+      ],
+      "receipt_id": "SRC-197",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "8ee27f49cb555e572439ee0f35b9b96c80b2aa2fb1f952725ca8b3635d55805b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-198": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-198.md",
+      "closed_at": "2026-12-02T01:43:30Z",
+      "closure_event": null,
+      "linked_work": "T-1524",
+      "linked_works": [
+        "T-1524"
+      ],
+      "receipt_id": "SRC-198",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ac8c88dc95cc86532b8d54cb1704e43f38b6a6b6162c8e5b0952913888eec6e9",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-199": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-199.md",
+      "closed_at": "2026-12-02T10:09:44Z",
+      "closure_event": null,
+      "linked_work": "T-1526",
+      "linked_works": [
+        "T-1526"
+      ],
+      "receipt_id": "SRC-199",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "f7d64ee7cfe6072a390cb641012f2c6fc9659c01c29b529dcff45cfbbbced54a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-200": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-200.md",
+      "closed_at": "2026-12-03T09:15:58Z",
+      "closure_event": null,
+      "linked_work": "T-1538",
+      "linked_works": [
+        "T-1538"
+      ],
+      "receipt_id": "SRC-200",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "799c029da0d0044b3dbe41b4e2f5523aa9b0422bd8a070df534ada3dd937cf23",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-201": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-201.md",
+      "closed_at": "2026-12-04T06:09:13Z",
+      "closure_event": null,
+      "linked_work": "T-1539",
+      "linked_works": [
+        "T-1539"
+      ],
+      "receipt_id": "SRC-201",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "0dc9dff9cecacbc09c2bc7ebb640243c5132f94d202748e1ec35db17891052ba",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-202": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-202.md",
+      "closed_at": "2026-12-04T17:17:39Z",
+      "closure_event": null,
+      "linked_work": "T-1541",
+      "linked_works": [
+        "T-1541"
+      ],
+      "receipt_id": "SRC-202",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "b3ea4cbd1be8391153cb6b2549e235dfccf0d02328ee553df0da1fd0dc23abb7",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-203": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-203.md",
+      "closed_at": "2026-12-04T18:02:47Z",
+      "closure_event": null,
+      "linked_work": "T-1542",
+      "linked_works": [
+        "T-1542"
+      ],
+      "receipt_id": "SRC-203",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ed96b0fdbd6e830f8e924ec76d162eddeec380620bc8091d8ab3e8bfe7bffe1a",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-204": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-204.md",
+      "closed_at": "2026-12-06T01:56:43Z",
+      "closure_event": null,
+      "linked_work": "T-1543",
+      "linked_works": [
+        "T-1543"
+      ],
+      "receipt_id": "SRC-204",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "c0eebce7e2fcaa41381a5a1dbf2bc1236df68714fb0b65f7530bf0343cb98592",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-205": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-205.md",
+      "closed_at": "2026-12-06T02:01:36Z",
+      "closure_event": null,
+      "linked_work": "T-1544",
+      "linked_works": [
+        "T-1544"
+      ],
+      "receipt_id": "SRC-205",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "7c9e588809709c4e23b1ff07cccb86c0e5f04fc1ebb117d468fe245c7ab6e4ab",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-206": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-206.md",
+      "closed_at": "2026-12-06T20:01:28Z",
+      "closure_event": null,
+      "linked_work": "T-1545",
+      "linked_works": [
+        "T-1545"
+      ],
+      "receipt_id": "SRC-206",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "68078680359a933e0d108178c3e6556d3b473ce236f8d10077264b682bec22a8",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-207": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-207.md",
+      "closed_at": "2026-12-06T20:05:23Z",
+      "closure_event": null,
+      "linked_work": "T-1546",
+      "linked_works": [
+        "T-1546"
+      ],
+      "receipt_id": "SRC-207",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "b723aca34431dcf5c5f382476af78eb756179413c5203a2c512f9cf095ddcd09",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-208": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-208.md",
+      "closed_at": "2026-12-07T02:44:43Z",
+      "closure_event": null,
+      "linked_work": "T-1547",
+      "linked_works": [
+        "T-1547"
+      ],
+      "receipt_id": "SRC-208",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "95d29e4283816c8c100e5142114404768349ee3ed081d3e20b2005b46f1b260b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-209": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-209.md",
+      "closed_at": "2026-12-07T08:28:48Z",
+      "closure_event": null,
+      "linked_work": "T-1551",
+      "linked_works": [
+        "T-1551"
+      ],
+      "receipt_id": "SRC-209",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "58c0dfdaf4519e41335e5048943c45880f4075b99b1bf4becd416072f14110e0",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-210": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-210.md",
+      "closed_at": "2026-12-07T09:23:02Z",
+      "closure_event": null,
+      "linked_work": "T-1552",
+      "linked_works": [
+        "T-1552"
+      ],
+      "receipt_id": "SRC-210",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "c7803fc904098305045bff6918386fdba2ec2b608bab5295def3a271fac00ffd",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-211": {
+      "actionable": 14,
+      "archive_ref": ".saipen/archive/source/SRC-211.md",
+      "closed_at": "2026-12-07T22:18:46Z",
+      "closure_event": null,
+      "linked_work": "T-1553",
+      "linked_works": [
+        "T-1553"
+      ],
+      "receipt_id": "SRC-211",
+      "requirements": 14,
+      "schema_version": 1,
+      "source_sha256": "bda61952867f1f4a361b537703ac10a176867802a4d65fc6e7a26cc254ffd613",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-212": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-212.md",
+      "closed_at": "2026-12-07T22:59:28Z",
+      "closure_event": null,
+      "linked_work": "T-1554",
+      "linked_works": [
+        "T-1554"
+      ],
+      "receipt_id": "SRC-212",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "6e589939516d4ea7ac94f155fee2082d29458d3aa6b3395bd18789188972f32f",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-213": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-213.md",
+      "closed_at": "2026-12-08T06:09:30Z",
+      "closure_event": null,
+      "linked_work": "T-1555",
+      "linked_works": [
+        "T-1555"
+      ],
+      "receipt_id": "SRC-213",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "792aad4c8217ec4c9fdb57433c040e1e3b3778db748ffca6667596f5bc6fd873",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-214": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-214.md",
+      "closed_at": "2026-12-08T06:55:18Z",
+      "closure_event": null,
+      "linked_work": "T-1556",
+      "linked_works": [
+        "T-1556"
+      ],
+      "receipt_id": "SRC-214",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "c0357ef71c87fe2b15b0460148357333af186c9666da087ed6652b2253a6d38b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-215": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-215.md",
+      "closed_at": "2026-12-08T07:31:45Z",
+      "closure_event": null,
+      "linked_work": "T-1557",
+      "linked_works": [
+        "T-1557"
+      ],
+      "receipt_id": "SRC-215",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "950e4c949b4ce2cf4f346ec8edc3b628f7922acc5cce1e07fb2c9cbe283c72f9",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-216": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-216.md",
+      "closed_at": "2026-12-09T08:57:21Z",
+      "closure_event": null,
+      "linked_work": "T-1558",
+      "linked_works": [
+        "T-1558"
+      ],
+      "receipt_id": "SRC-216",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "fbc619e0f31b43c5eba5a53eccbf6d0772d75ecf09a8a396ce2e7bc44447a320",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-217": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-217.md",
+      "closed_at": "2026-12-09T09:59:54Z",
+      "closure_event": null,
+      "linked_work": "T-1559",
+      "linked_works": [
+        "T-1559"
+      ],
+      "receipt_id": "SRC-217",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "6eecf69c560fccd2d9b29002c715e8b7a62534aa8c3881aa3ead63f3008644d6",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-218": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-218.md",
+      "closed_at": "2026-12-10T14:09:30Z",
+      "closure_event": null,
+      "linked_work": "T-1567",
+      "linked_works": [
+        "T-1567"
+      ],
+      "receipt_id": "SRC-218",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ab12a83f4dbe33f59f23d2e5d14de894a446e135e5bdd07268626aeb5f2ca2f3",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-219": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-219.md",
+      "closed_at": "2026-12-11T20:13:32Z",
+      "closure_event": null,
+      "linked_work": "T-1582",
+      "linked_works": [
+        "T-1582"
+      ],
+      "receipt_id": "SRC-219",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "df8fc82406b89e837c46713a0ff1555cdc4e26cce5331d908117439e55352f2d",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-220": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-220.md",
+      "closed_at": "2026-12-11T21:20:38Z",
+      "closure_event": null,
+      "linked_work": "T-1583",
+      "linked_works": [
+        "T-1583"
+      ],
+      "receipt_id": "SRC-220",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "1b56b825983ca84afb4bdb91f9da08a52ade724ba76450e57d6e4c0c29e9efce",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-221": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-221.md",
+      "closed_at": "2026-12-11T21:31:33Z",
+      "closure_event": null,
+      "linked_work": "T-1584",
+      "linked_works": [
+        "T-1584"
+      ],
+      "receipt_id": "SRC-221",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "95706fbb89288200701e529b46753c61eeaa253e8871bd6d0a1eec889338d1a7",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-222": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-222.md",
+      "closed_at": "2026-12-11T22:20:16Z",
+      "closure_event": null,
+      "linked_work": "T-1585",
+      "linked_works": [
+        "T-1585"
+      ],
+      "receipt_id": "SRC-222",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "065590465e1f2c64997dbd49318bd5091044d3e6514e67c8e9d464f620b13fd0",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-223": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-223.md",
+      "closed_at": "2026-12-11T22:30:53Z",
+      "closure_event": null,
+      "linked_work": "T-1586",
+      "linked_works": [
+        "T-1586"
+      ],
+      "receipt_id": "SRC-223",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "b436c9d4291321b5d5f29e759c3ce07d4e3e4649fb141b86a5c2c74e53a74e5b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-224": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-224.md",
+      "closed_at": "2026-12-12T05:53:26Z",
+      "closure_event": null,
+      "linked_work": "T-1587",
+      "linked_works": [
+        "T-1587"
+      ],
+      "receipt_id": "SRC-224",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "499a9cc4dcdf236bea6ae168080fc4e44c3cd467d4cca6ccb19c18c73d9ea9c4",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-225": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-225.md",
+      "closed_at": "2026-12-12T06:01:52Z",
+      "closure_event": null,
+      "linked_work": "T-1588",
+      "linked_works": [
+        "T-1588"
+      ],
+      "receipt_id": "SRC-225",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "8e73541c8934d8c6b10d1de9a5392e7095a824a5f858f6d9653b1cce1eea7290",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-226": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-226.md",
+      "closed_at": "2026-12-12T06:11:43Z",
+      "closure_event": null,
+      "linked_work": "T-1589",
+      "linked_works": [
+        "T-1589"
+      ],
+      "receipt_id": "SRC-226",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "db981c64db92249baa48905a5851295296fa134108fd2d3d4b22dc060c6b71f7",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-227": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-227.md",
+      "closed_at": "2026-12-12T06:19:36Z",
+      "closure_event": null,
+      "linked_work": "T-1590",
+      "linked_works": [
+        "T-1590"
+      ],
+      "receipt_id": "SRC-227",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "152d8f82a95f9e64e11e0b6e3eeb2261285d31218c1eba9fdc20fadd97e3245c",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-228": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-228.md",
+      "closed_at": "2026-12-12T06:40:29Z",
+      "closure_event": null,
+      "linked_work": "T-1591",
+      "linked_works": [
+        "T-1591"
+      ],
+      "receipt_id": "SRC-228",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "2996551c42f1f83b44765795e13de85b13e61aee22f7728617e35436473ad61b",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-229": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-229.md",
+      "closed_at": "2026-12-12T06:59:52Z",
+      "closure_event": null,
+      "linked_work": "T-1592",
+      "linked_works": [
+        "T-1592"
+      ],
+      "receipt_id": "SRC-229",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "d5792d7452f1b2cb259b9359c2cb48aa54f796549ee7a594ce4f761f861edc71",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-230": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-230.md",
+      "closed_at": "2026-12-12T21:01:25Z",
+      "closure_event": null,
+      "linked_work": "T-1593",
+      "linked_works": [
+        "T-1593"
+      ],
+      "receipt_id": "SRC-230",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "e17864e6639e45a9c88940a61623d0418569edea36b64ffe62c26db157e4bd52",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-231": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-231.md",
+      "closed_at": "2026-12-12T21:10:42Z",
+      "closure_event": null,
+      "linked_work": "T-1601",
+      "linked_works": [
+        "T-1601"
+      ],
+      "receipt_id": "SRC-231",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ceec55e5eba3931f2f529b90ab146cd91aaebc1c52227aa830039e9fbd0765f5",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-232": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-232.md",
+      "closed_at": "2026-12-12T21:01:25Z",
+      "closure_event": null,
+      "linked_work": "T-1593",
+      "linked_works": [
+        "T-1593"
+      ],
+      "receipt_id": "SRC-232",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "edeff932d784a71a1c194dade9ed8cafe7e7c88429ad5880670a15b64f8aedd9",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-233": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-233.md",
+      "closed_at": "2026-12-12T21:01:25Z",
+      "closure_event": null,
+      "linked_work": "T-1593",
+      "linked_works": [
+        "T-1593"
+      ],
+      "receipt_id": "SRC-233",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "acab068cfe987d6cde60f0496dd90e8f0fbe50bc20548ed47c828ff9d11910ea",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-234": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-234.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-234",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "a84f27e70fd21e19410a0f00bd8b47a1a48ebb8ed03ed55b1ad99c17cad434aa",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-235": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-235.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-235",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-236": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-236.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-236",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-237": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-237.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-237",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-238": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-238.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-238",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-239": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-239.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-239",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-240": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-240.md",
+      "closed_at": "2026-12-13T03:27:52Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-240",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-241": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-241.md",
+      "closed_at": "2026-12-13T03:27:53Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-241",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-242": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-242.md",
+      "closed_at": "2026-12-13T03:27:53Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-242",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-243": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-243.md",
+      "closed_at": "2026-12-13T03:27:53Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-243",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-244": {
+      "actionable": 45,
+      "archive_ref": ".saipen/archive/source/SRC-244.md",
+      "closed_at": "2026-12-13T03:27:53Z",
+      "closure_event": null,
+      "linked_work": "T-1606",
+      "linked_works": [
+        "T-1606"
+      ],
+      "receipt_id": "SRC-244",
+      "requirements": 45,
+      "schema_version": 1,
+      "source_sha256": "efe5b658b5689df8f0a3af5f185fa994505aaa7d4dd65e37263560a40b55505e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-245": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-245.md",
+      "closed_at": "2026-12-13T15:24:12Z",
+      "closure_event": null,
+      "linked_work": "T-1610",
+      "linked_works": [
+        "T-1610"
+      ],
+      "receipt_id": "SRC-245",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "ebcc0cca98dc35839e573c31e1b2f97820d45e9e5d681abb944ff8d3a52d5729",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-246": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-246.md",
+      "closed_at": "2026-12-13T16:35:36Z",
+      "closure_event": null,
+      "linked_work": "T-1611",
+      "linked_works": [
+        "T-1611"
+      ],
+      "receipt_id": "SRC-246",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "4901949e55c7a437858ad3f4b4c5cec25a0aa4214d219545dd30f2b835574b3e",
+      "status": "CLOSED",
+      "unresolved": 0
+    },
+    "SRC-247": {
+      "actionable": 1,
+      "archive_ref": ".saipen/archive/source/SRC-247.md",
+      "closed_at": "2026-12-13T21:24:35Z",
+      "closure_event": null,
+      "linked_work": "T-1612",
+      "linked_works": [
+        "T-1612"
+      ],
+      "receipt_id": "SRC-247",
+      "requirements": 1,
+      "schema_version": 1,
+      "source_sha256": "84869c479be5443cfb2c64ca0248d7ab45004065f5ac67c7f7a02df772736423",
       "status": "CLOSED",
       "unresolved": 0
     }

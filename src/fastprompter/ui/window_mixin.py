@@ -748,8 +748,8 @@ class WindowMixin:
         self.mini_settings_frame.setVisible(not was_visible)
         if not was_visible and hasattr(self, "_fit_settings_tabs"):
             self._fit_settings_tabs()
-            QTimer.singleShot(0, weak_qt_callback(
-                self, type(self)._fit_settings_tabs))
+            # _fit_settings_tabs already schedules its own deferred refit
+            # once the frame is visible; do not schedule a second one.
             if hasattr(self, "_bring_to_front"):
                 QTimer.singleShot(0, weak_qt_callback(
                     self, type(self)._bring_to_front))

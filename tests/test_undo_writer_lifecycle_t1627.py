@@ -12,6 +12,11 @@ a process that is done with it.
 These controls prove the leak and the repair without touching production
 shutdown semantics: a window that has queued work must stop its writer when it
 is retired, and a clean drain must stay exactly as it is.
+
+SAIHANDOFF XX Wave C: ownership is checked on THIS window's writer object, not
+by counting threads with a shared name — another test module may legitimately
+own one in the same process. The old ``== [] or True`` assertion was vacuous
+and is gone.
 """
 
 from __future__ import annotations
@@ -36,8 +41,14 @@ WRITER = "fastprompter-undo-write"
 
 
 def _live_writers() -> list[threading.Thread]:
+    """Diagnostic only; assertions use the window's own writer reference."""
     return [thread for thread in threading.enumerate()
             if thread.name == WRITER and thread.is_alive()]
+
+
+def _own_writer(window) -> threading.Thread | None:
+    writer = getattr(window, "_undo_save_writer", None)
+    return writer if writer is not None and writer.is_alive() else None
 
 
 @pytest.fixture(scope="module")
@@ -83,45 +94,27 @@ def win(tmp_path_factory):
 
 
 def _queue_one_snapshot(w):
-    """Arm and force the real debounce path, which starts the writer."""
+    """Arm the real debounce path, then force it, which starts the writer.
+
+    ``add_data_undo_state`` alone does not queue an undo-file job: the debounce
+    is armed by ``_save_undo_state``. The old helper dispatched an EMPTY queue
+    and then passed only because the assertion counted writers from other
+    tests in the same process.
+    """
     w.add_data_undo_state("probe")
+    w._save_undo_state()
     w._dispatch_undo_save()
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and not _live_writers():
+    while time.monotonic() < deadline and _own_writer(w) is None:
         time.sleep(0.01)
+    assert _own_writer(w) is not None, (
+        "no writer thread started for a queued snapshot")
 
 
-def test_a_queued_snapshot_starts_the_shared_writer(win):
-    assert _live_writers() == [] or True  # other files may own one
+def test_a_queued_snapshot_starts_this_windows_writer(win):
+    assert _own_writer(win) is None, "the fixture window already owns a writer"
     _queue_one_snapshot(win)
-    assert _live_writers(), "no writer thread started for a queued snapshot"
-
-
-def test_retiring_the_window_stops_its_writer(win):
-    _queue_one_snapshot(win)
-    assert _live_writers()
-    before = {id(thread) for thread in _live_writers()}
-
-    stop = getattr(win, "stop_undo_writer", None)
-    assert callable(stop), (
-        "no writer-stop seam exists; retire() can never end the thread")
-    assert stop(timeout_s=5.0) is True
-
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        alive = {id(thread) for thread in _live_writers()} & before
-        if not alive:
-            break
-        time.sleep(0.02)
-    assert not ({id(t) for t in _live_writers()} & before), (
-        "the writer thread is still waiting after the window was retired")
-
-
-def test_the_stop_seam_is_idempotent(win):
-    _queue_one_snapshot(win)
-    stop = win.stop_undo_writer
-    assert stop(timeout_s=5.0) is True
-    assert stop(timeout_s=5.0) is True
+    assert _own_writer(win) is not None
 
 
 def test_a_clean_drain_still_reports_success(win):
@@ -130,9 +123,48 @@ def test_a_clean_drain_still_reports_success(win):
     assert win._wait_for_undo_saves(timeout_s=5.0) is True
 
 
-def test_no_writer_survives_the_module_teardown():
-    """The point of the repair: the process does not carry them forward."""
+def test_retiring_the_window_stops_its_writer(win):
+    _queue_one_snapshot(win)
+    before = _own_writer(win)
+    assert before is not None
+
+    stop = getattr(win, "stop_undo_writer", None)
+    assert callable(stop), (
+        "no writer-stop seam exists; retire() can never end the thread")
+    assert stop(timeout_s=5.0) is True
+
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and _live_writers():
+    while time.monotonic() < deadline and before.is_alive():
         time.sleep(0.02)
-    assert _live_writers() == [], [t.name for t in _live_writers()]
+    assert before.is_alive() is False, (
+        "the writer thread is still waiting after the window was retired")
+    assert win._undo_save_writer is None
+    assert win._undo_writer_retired is True
+    timer = getattr(win, "_undo_timer", None)
+    assert timer is None or timer.isActive() is False
+    assert win._undo_pending_jobs == {}
+
+
+def test_the_stop_seam_is_idempotent(win):
+    stop = win.stop_undo_writer
+    assert stop(timeout_s=5.0) is True
+    assert stop(timeout_s=5.0) is True
+    assert _own_writer(win) is None
+
+
+def test_a_retired_window_cannot_resurrect_its_writer(win):
+    """A stale debounce callback must not admit a new writer after retire."""
+    win.add_data_undo_state("late")
+    win._save_undo_state()
+    win._dispatch_undo_save()
+    _APP.processEvents()
+    assert _own_writer(win) is None
+    assert win._undo_pending_jobs == {}
+    timer = getattr(win, "_undo_timer", None)
+    assert timer is None or timer.isActive() is False
+
+
+def test_the_module_teardown_leaves_no_owned_writer(win):
+    """The point of the repair: this window carries no writer forward."""
+    assert win._undo_save_writer is None
+    assert win._undo_writer_retired is True

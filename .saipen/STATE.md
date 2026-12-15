@@ -1,7 +1,7 @@
 ---
-phase: DONE
-task: none
-next_action: "saipen continue"
+phase: SCOUT
+task: T-1618
+next_action: "PHASE SCOUT T-1618"
 blocker: none
 agent: saipen-cli
 saipen_version: 8
@@ -13,10 +13,10 @@ requires:
   - shell
   - git
 schema_version: 3
-last_event: 7339
+last_event: 7423
 style_contract: ded-069a4c52
-updated: "2026-12-14T16:07:38Z"
-transition_from: SHIP
+updated: "2026-12-15T17:53:18Z"
+transition_from: DONE
 execution_intent: converge
 converge_target: ship
 ---

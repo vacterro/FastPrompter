@@ -112,6 +112,9 @@ def _probe_dir_writable(d: str) -> None:
             pass
 
 
+_DATA_DIR_MEMO: dict = {}
+
+
 def get_data_dir() -> str:
     """The directory where user data (SQLite DB, files) is stored.
 
@@ -133,15 +136,32 @@ def get_data_dir() -> str:
       data — "everything is gone".
     * CASE C — the portable path exists as a FILE: fail closed if it looks
       like a database (the user's data is ambiguous), else fall back.
+
+    Delivery-path note (T-1639): the resolution is memoised per
+    (context root, data dir / exe dir). The writability probe is a real
+    create+remove on disk and sound_library.resolve_sound_ref() calls this
+    function for every candidate sound; probing on every call cost ~1 s of
+    the 7 s "AI Limit Settings / Sound Settings open" report. The memo is
+    keyed by the live exe_dir / context root, so a test that patches
+    get_exe_dir() or installs a different sandbox still resolves freshly.
     """
     from fastprompter.utils.storage_context import current_context
 
     ctx = current_context()
     if ctx.sandboxed:
+        key = ("sandbox", ctx.root)
+    else:
+        key = ("production", get_exe_dir())
+    cached = _DATA_DIR_MEMO.get(key)
+    if cached is not None and os.path.isdir(cached):
+        return cached
+
+    if ctx.sandboxed:
         os.makedirs(ctx.data_dir, exist_ok=True)
+        _DATA_DIR_MEMO[key] = ctx.data_dir
         return ctx.data_dir
 
-    exe_dir = get_exe_dir()
+    exe_dir = key[1]
     portable_dir = os.path.join(exe_dir, "data")
 
     if os.path.isfile(portable_dir):
@@ -168,6 +188,7 @@ def get_data_dir() -> str:
         try:
             os.makedirs(portable_dir, exist_ok=True)
             _probe_dir_writable(portable_dir)
+            _DATA_DIR_MEMO[key] = portable_dir
             return portable_dir
         except OSError as e:
             if _portable_dir_holds_user_data(portable_dir):
@@ -183,6 +204,7 @@ def get_data_dir() -> str:
     try:
         os.makedirs(portable_dir, exist_ok=True)
         _probe_dir_writable(portable_dir)
+        _DATA_DIR_MEMO[key] = portable_dir
         return portable_dir
     except OSError:
         pass
@@ -193,6 +215,7 @@ def get_data_dir() -> str:
     else:
         data_dir = os.path.join(os.path.expanduser("~"), ".fastprompter")
     os.makedirs(data_dir, exist_ok=True)
+    _DATA_DIR_MEMO[key] = data_dir
     return data_dir
 
 

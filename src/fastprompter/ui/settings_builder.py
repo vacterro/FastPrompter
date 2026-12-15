@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import os
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication,
@@ -35,8 +35,10 @@ from fastprompter.main import (
     SETTINGS_TAB_TITLES,
     _SettingsGroupBox,
     _SettingsPage,
+    _SettingsScroll,
 )
 from fastprompter.ui.flow_layout import FlowLayout, flow_widget
+from fastprompter.ui.qt_lifetime import weak_qt_callback
 
 
 def select_text_file_paste_style(combo, data) -> str:
@@ -175,6 +177,15 @@ def confirm_bake_plan(plan, parent, lang) -> bool:
 
 
 def build_settings_tabs(self):
+    # T-1639: apply the frame stylesheet BEFORE the ~300 child widgets exist.
+    # Setting it at the end re-polished the whole populated subtree (measured
+    # ~65 ms of the first-open cost); applied to the empty frame it costs ~1 ms
+    # and every later child picks it up when it is created.
+    if hasattr(self, "_theme_cache") and self._theme_cache:
+        mini_qss = self._theme_cache.get("mini_settings", "")
+        if self.mini_settings_frame.styleSheet() != mini_qss:
+            self.mini_settings_frame.setStyleSheet(mini_qss)
+
     def create_footer_cb(text, tooltip, checked, callback):
         cb = QCheckBox(text)
         cb.setToolTip(tooltip)
@@ -1279,7 +1290,9 @@ def build_settings_tabs(self):
     hdr_row.addWidget(self.le_hdr_fmt)
     btn_hdr_edit = _tr_button("Edit…", getattr(self, "_current_lang", "EN"))
     _set_tr_tooltip(btn_hdr_edit, "Open the header format editor (placeholders, presets, live preview)", getattr(self, "_current_lang", "EN"))
-    btn_hdr_edit.setFixedWidth(44)
+    # T-1639: translated labels vary in length ("Muuda…", "Редактировать…");
+    # a fixed 44 px clipped them. Let the button take its text size hint.
+    btn_hdr_edit.setMinimumWidth(44)
     btn_hdr_edit.clicked.connect(self.open_header_format_editor)
     hdr_row.addWidget(btn_hdr_edit)
 
@@ -1327,11 +1340,9 @@ def build_settings_tabs(self):
         box = _SettingsGroupBox()
         box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         box.setObjectName("SettingsGroup")
-        box.setStyleSheet(
-            "#SettingsGroup { background: rgba(255,255,255,0.025);"
-            " border: 1px solid rgba(255,255,255,0.08);"
-            " border-radius: 0px; }"
-        )
+        # Card + header QSS lives in the one app-level stylesheet now
+        # (settings_group_qss(), T-1639); a per-widget setStyleSheet call
+        # costs a full subtree re-polish, 63 of them per first open.
         col = QVBoxLayout(box)
         col.setContentsMargins(4, 2, 4, 3)
         col.setSpacing(2)
@@ -1339,12 +1350,9 @@ def build_settings_tabs(self):
 
         header = _tr_label(title, self._current_lang)
         header._en_text = title
+        header.setObjectName("SettingsGroupHeader")
         header.setFixedHeight(16)
         header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        header.setStyleSheet(
-            "font-weight: bold; font-size: 10px; color: #c9a84c; padding: 0 2px;"
-            " border-bottom: 1px solid rgba(255,255,255,0.06);"
-        )
         col.addWidget(header)
 
         inner = flow_widget(_pair_captions(items), h_spacing=8, v_spacing=3,
@@ -1669,15 +1677,20 @@ def build_settings_tabs(self):
 
     def _tab(items):
         """Wrap content-sized groups; measure and arrange with the same layout."""
-        host = _SettingsPage()
-        host.setSizePolicy(QSizePolicy.Policy.Preferred,
-                           QSizePolicy.Policy.Maximum)
+        inner = _SettingsPage()
+        inner.setSizePolicy(QSizePolicy.Policy.Preferred,
+                            QSizePolicy.Policy.Maximum)
         # T-1246: independent columns, not rows -- a row is as tall as its
         # tallest card, which left blank stripes under every short group.
-        flow = FlowLayout(host, margin=2, h_spacing=4, v_spacing=4,
+        flow = FlowLayout(inner, margin=2, h_spacing=4, v_spacing=4,
                           stretch_items=True, columns=True)
         for item in items:
             flow.addWidget(item)
+        inner.totalHeightForWidth = flow.heightForWidth
+        # T-1639: the tab page is a scroll viewport; it shows the whole page
+        # when the window can afford it and scrolls when the frame is bounded
+        # against the viewport (see _settings_panel_budget).
+        host = _SettingsScroll(inner)
         host.totalHeightForWidth = flow.heightForWidth
         return host
 
@@ -1863,32 +1876,61 @@ def build_settings_tabs(self):
     # --- TAB 4: PROBLIP ---
     # The page BINDS to the application-owned controller; it never owns it,
     # so rebuilding the settings panel cannot restart Problip (C2.2).
-    problip_groups = []
-    controller = getattr(self, "problip_controller", None)
-    if controller is not None:
-        try:
-            from fastprompter.ui.problip_settings import ProblipSettingsPage
+    # T-1639: build the Problip page lazily on the first visit to its tab.
+    # Constructing ProblipSettingsPage + reload() cost ~100-150 ms (12
+    # setVisible calls re-polishing the page) and is invisible until the
+    # operator clicks that tab.
+    self.problip_page = None
+    self._problip_tab_built = False
 
-            page = ProblipSettingsPage(self, controller, self._current_lang)
-            self.problip_page = page
-            problip_groups = [_settings_group(title, widgets)
-                              for title, widgets in page.groups()]
-        except Exception:
-            logger.debug("Problip settings page unavailable", exc_info=True)
-            self.problip_page = None
-    else:
-        self.problip_page = None
-    if not problip_groups:
-        problip_groups = [_settings_group("Problip", [
-            _tr_label("Problip is unavailable in this session.",
-                      self._current_lang)])]
-    self.settings_tabs.addTab(_tab(problip_groups),
-                              tr("Problip", self._current_lang))
+    def _build_problip_page():
+        problip_groups = []
+        controller = getattr(self, "problip_controller", None)
+        if controller is not None:
+            try:
+                from fastprompter.ui.problip_settings import ProblipSettingsPage
+
+                page = ProblipSettingsPage(self, controller, self._current_lang)
+                self.problip_page = page
+                problip_groups = [_settings_group(title, widgets)
+                                  for title, widgets in page.groups()]
+            except Exception:
+                logger.debug("Problip settings page unavailable", exc_info=True)
+                self.problip_page = None
+        if not problip_groups:
+            problip_groups = [_settings_group("Problip", [
+                _tr_label("Problip is unavailable in this session.",
+                          self._current_lang)])]
+        return problip_groups
+
+    def _ensure_problip_tab(index):
+        if index != 4 or getattr(self, "_problip_tab_built", False):
+            return
+        self._problip_tab_built = True
+        groups = _build_problip_page()
+        page = _tab(groups)
+        tabs = self.settings_tabs
+        current = tabs.currentIndex()
+        tabs.blockSignals(True)
+        try:
+            tabs.removeTab(4)
+            tabs.insertTab(4, page, tr("Problip", self._current_lang))
+            tabs.setCurrentIndex(current if current >= 0 else 4)
+        finally:
+            tabs.blockSignals(False)
+        self._fit_settings_tabs(4)
+
+    self.settings_tabs.addTab(_tab([]), tr("Problip", self._current_lang))
+    self.settings_tabs.currentChanged.connect(_ensure_problip_tab)
 
     self.settings_tabs.setCurrentIndex(cur_idx if cur_idx >= 0 else 0)
     self.settings_tabs.blockSignals(False)
+    if self.settings_tabs.currentIndex() == 4:
+        _ensure_problip_tab(4)
 
     self._apply_settings_language()
-    if hasattr(self, "_theme_cache") and self._theme_cache:
-        self.mini_settings_frame.setStyleSheet(self._theme_cache.get("mini_settings", ""))
-    self._fit_settings_tabs(self.settings_tabs.currentIndex())
+    # T-1639: the fitter runs on the next event-loop turn (before the first
+    # paint) instead of inside the build; the toggle path also fits the panel
+    # when it shows. Saves a second full measurement inside the click.
+    QTimer.singleShot(0, weak_qt_callback(
+        self, lambda window: window._fit_settings_tabs()))

@@ -23,6 +23,7 @@ from fastprompter.theme.themes import (
     generate_custom_theme,
     header_view_qss,
     scrollbar_qss,
+    settings_group_qss,
 )
 from fastprompter.ui.qt_lifetime import weak_qt_callback
 from fastprompter.utils.paths import get_resource_path
@@ -212,6 +213,9 @@ class ThemeMixin:
         # would otherwise take Fusion's grey; on the native Windows style they
         # were painted with the OS's near-white chrome.
         extra_qss += control_surfaces_qss(raw)
+        # T-1639: the settings-group card rules live once in the app-level
+        # stylesheet instead of per-widget setStyleSheet calls at build time.
+        extra_qss += settings_group_qss()
         app = QApplication.instance()
         app_qss = theme["stylesheet"] + extra_qss
         # setStyleSheet repolishes every widget in the process, including Qt
