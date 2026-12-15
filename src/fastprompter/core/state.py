@@ -3716,6 +3716,15 @@ class FastPrompterState:
 
         if ui_settings:
             self.data.update(ui_settings)
+            # T-1639: ui_settings carries the DB text form ("17"); the runtime
+            # value is the canonical int (T-1626). Overwriting the runtime
+            # value with its serialized string made later int comparisons
+            # fail depending on when an autosave happened to run.
+            if "font_size" in ui_settings:
+                try:
+                    self.data["font_size"] = int(float(ui_settings["font_size"]))
+                except (TypeError, ValueError):
+                    pass
 
         self.data["last_text"] = current_text
 

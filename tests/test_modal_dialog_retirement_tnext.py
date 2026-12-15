@@ -852,6 +852,18 @@ def test_functional_hotkey_settings_save_and_cancel(host):
 
 def test_functional_color_settings_save(host):
     """Group F: Color Settings save updates custom_colors and switches theme to Custom."""
+    # T-1628/T-1639: ColorConfigDialog.save_colors() calls apply_theme() ->
+    # QApplication.setStyleSheet(), which re-polishes every widget the process
+    # still owns. Under pytest the suite's accumulated widget history makes
+    # that repolish native-crash (access violation; same Qt offscreen fault
+    # documented in tests/test_color_reset.py). Run the body in a fresh
+    # interpreter through the sanctioned isolate pattern.
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(
+            "tests/test_modal_dialog_retirement_tnext.py::"
+            "test_functional_color_settings_save")
+        return
+
     def _modify_colors(dlg):
         dlg.custom_colors["edit_bg"] = "#112233"
         dlg.save_colors()

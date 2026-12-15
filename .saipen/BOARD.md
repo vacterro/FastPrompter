@@ -1,7 +1,7 @@
 # ASP Board
 
 ## DOING
-- [/] T-1618 [P1] Заметил пока открывается что то маленькиое белое окошечко посередине октрывется как флашбанг это тупо, тоже самое при открытии первом fastprompter. | verify: the requested change is present and demonstrated against the user own description of it | user_explicit: true | request_witness: operator_carrier | source_receipts: SRC-251 | owner: saipen-cli | claim_time: 2026-12-15T17:53:18Z | claim_session: 1b6be5a26b7b2ab88b09205ec4408204
+- [/] T-1618 [P1] Заметил пока открывается что то маленькиое белое окошечко посередине октрывется как флашбанг это тупо, тоже самое при открытии первом fastprompter. | verify: the requested change is present and demonstrated against the user own description of it | user_explicit: true | request_witness: operator_carrier | source_receipts: SRC-251,SRC-252,SRC-253,SRC-254,SRC-255,SRC-256,SRC-257,SRC-258,SRC-259,SRC-260,SRC-261 | owner: saipen-cli | claim_time: 2026-12-15T22:27:21Z | claim_session: 1b6be5a26b7b2ab88b09205ec4408204
 
 ## TODO
 

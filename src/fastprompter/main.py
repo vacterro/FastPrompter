@@ -11833,8 +11833,11 @@ class FastPrompter(
         model.rowsRemoved.connect(self._schedule_numbox_rebuild)
         model.dataChanged.connect(self._schedule_numbox_rebuild)
 
-        self.cat_combo.setVisible(not numbox_on)
-        self.cat_numbox.setVisible(numbox_on)
+        # T-1639: cat_combo/cat_numbox are not in the header layout yet. A
+        # setVisible(True) on a parentless widget shows it as a top-level
+        # window: the removed/old fly-out that flashed a small white "1 2 3"
+        # (or empty combo) window at screen centre on every startup. Their
+        # visibility is applied right after header_layout.addWidget below.
 
         self.btn_new = QPushButton(tr("NEW", getattr(self, "_current_lang", "EN")))
         self.btn_new.setToolTip(
@@ -12081,6 +12084,9 @@ class FastPrompter(
         # Navigation
         self.header_layout.addWidget(self.cat_combo)
         self.header_layout.addWidget(self.cat_numbox)
+        _numbox_on = self.data.get("numbox_tabs", "False") == "True"
+        self.cat_combo.setVisible(not _numbox_on)
+        self.cat_numbox.setVisible(_numbox_on)
 
         self.header_layout.addWidget(self.btn_new)
         self.header_layout.addWidget(self.btn_save)
@@ -27580,6 +27586,13 @@ def main_entry():
 
     # Create and show window
     window = FastPrompter()
+    # Polish the complete widget tree and apply the theme palette before the
+    # native window is mapped, so the first mapped frame is already themed
+    # (no white flashbang on startup).
+    try:
+        window.ensurePolished()
+    except Exception:
+        pass
     window.show()
     window.raise_()
     window.activateWindow()

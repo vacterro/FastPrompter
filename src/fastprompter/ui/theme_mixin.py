@@ -12,7 +12,7 @@ import os
 
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QFont, QFontDatabase, QIcon
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPalette
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton, QWidget
 
 from fastprompter.core.config import create_tray_icon, extract_bg
@@ -41,6 +41,55 @@ _BUILTIN_FONTS = (
     "Segoe UI",
     "Courier New",
 )
+
+
+def _apply_theme_palette(app, raw) -> None:
+    """Paint native windows in the active theme's colours, never white.
+
+    Windows fills a freshly mapped top-level window with the palette Window
+    brush before Qt's first styled paint. With the default (white) palette
+    every dialog open and the app's first frame flash a small white rectangle
+    (the operator's "white flashbang"). Setting the application palette from
+    the active theme removes the white pre-paint for the main window and all
+    dialogs created afterwards.
+    """
+    if app is None or not isinstance(raw, dict):
+        return
+
+    def _color(key):
+        value = raw.get(key)
+        if not isinstance(value, str):
+            return QColor()
+        try:
+            color = QColor(value)
+        except (TypeError, ValueError):
+            return QColor()
+        return color if color.isValid() else QColor()
+
+    bg = _color("bg_main")
+    bg_text = _color("bg_text")
+    text = _color("text_main")
+    btn = _color("btn_bg")
+    accent = _color("accent")
+    palette = app.palette()
+    if bg.isValid():
+        palette.setColor(QPalette.ColorRole.Window, bg)
+        palette.setColor(QPalette.ColorRole.ToolTipBase, bg)
+    if bg_text.isValid():
+        palette.setColor(QPalette.ColorRole.Base, bg_text)
+    if btn.isValid():
+        palette.setColor(QPalette.ColorRole.Button, btn)
+        palette.setColor(QPalette.ColorRole.AlternateBase, btn)
+    if text.isValid():
+        palette.setColor(QPalette.ColorRole.WindowText, text)
+        palette.setColor(QPalette.ColorRole.Text, text)
+        palette.setColor(QPalette.ColorRole.ButtonText, text)
+        palette.setColor(QPalette.ColorRole.ToolTipText, text)
+    if accent.isValid():
+        palette.setColor(QPalette.ColorRole.Highlight, accent)
+        if bg.isValid():
+            palette.setColor(QPalette.ColorRole.HighlightedText, bg)
+    app.setPalette(palette)
 
 
 class ThemeMixin:
@@ -217,6 +266,10 @@ class ThemeMixin:
         # stylesheet instead of per-widget setStyleSheet calls at build time.
         extra_qss += settings_group_qss()
         app = QApplication.instance()
+        # T-1639: native windows pre-paint with the palette, not QSS; make
+        # that pre-paint theme-coloured so opening the app or a dialog never
+        # flashes a white rectangle.
+        _apply_theme_palette(app, raw)
         app_qss = theme["stylesheet"] + extra_qss
         # setStyleSheet repolishes every widget in the process, including Qt
         # objects waiting for DeferredDelete. Reapplying byte-identical QSS

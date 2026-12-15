@@ -78,3 +78,18 @@ def test_data_dir_memo_re_resolves_for_a_new_exe_dir(tmp_path, monkeypatch):
     assert os.path.normcase(second) == os.path.normcase(str(exe_b / "data"))
     assert os.path.isdir(exe_b / "data")
     assert first != second
+
+def test_theme_palette_prevents_white_prepaint():
+    """T-1639: native windows pre-paint with the app palette; it must carry
+    the active theme's window colour, never the default white."""
+    from PyQt6.QtGui import QPalette
+    from PyQt6.QtWidgets import QApplication
+
+    from fastprompter.theme.themes import THEMES
+    from fastprompter.ui.theme_mixin import _apply_theme_palette
+
+    app = QApplication.instance() or QApplication([])
+    raw = THEMES["Golden Default"]["raw_colors"]
+    _apply_theme_palette(app, raw)
+    assert app.palette().color(QPalette.ColorRole.Window).name().lower() ==         raw["bg_main"].lower()
+    assert app.palette().color(QPalette.ColorRole.Base).name().lower() ==         raw["bg_text"].lower()

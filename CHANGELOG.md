@@ -39,6 +39,18 @@
   EST, Verdana 10): AI Limit Settings warm paint p95 ~93 ms, Sound Settings
   warm open ~180-200 ms, Main Settings first open 136 ms (build 109 ms),
   tab switch p95 < 35 ms, dialog close < 50 ms.
+- **White "flashbang" on startup/dialog open removed (T-1639 follow-up):**
+  the project combo/number row (`cat_combo`, `cat_numbox`) are no longer
+  shown while parentless — that `setVisible(True)` mapped `cat_numbox` as a
+  stray top-level white "1 2 3" window at screen centre on every launch;
+  visibility is applied only after the header layout parents them. The
+  application palette now follows the active theme (and the main window is
+  polished before show), so the native pre-paint of every window is the
+  theme colour instead of white.
+- **Font size stays canonical int after autosave:** `state.save_data_to_db`
+  no longer overwrites the runtime `font_size` int with the DB text form
+  when merging `ui_settings` into `data` (the string clobber made later
+  comparisons depend on whether an autosave had already fired).
 - **Release-gate and verification correctness (T-1610..T-1617):**
   deselected tests no longer count as executed coverage; canonical gate
   command/profile/runner identity is enforced; packaged acceptance requires
