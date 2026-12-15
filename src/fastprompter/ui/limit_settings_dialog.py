@@ -2505,7 +2505,9 @@ class LimitSettingsDialog(QDialog):
             return
 
         self._commit()
-        self.account_selector.sync(force=True)
+        selector = getattr(self, "account_selector", None)
+        if selector is not None and not sip.isdeleted(selector):
+            selector.sync(force=True)
         overview = getattr(self, "overview", None)
         if overview is not None:
             overview.refresh()

@@ -10885,6 +10885,7 @@ def test_limit_account_checkboxes_hide_by_stable_key(fresh_win):
     # the shipped hide-zero default.
     w.data["limit_gauges_hide_zero_usage"] = "False"
     dialog = LimitSettingsDialog(w)
+    dialog.tabs.setCurrentIndex(1)  # lazy Gauges tab (T-1639)
     selector = dialog.account_selector
     selector.sync(force=True)
     boxes = selector.findChildren(QCheckBox)
@@ -10986,6 +10987,7 @@ def test_limit_settings_are_dedicated_and_alert_once(fresh_win, monkeypatch):
     assert w.limit_gauges._status_marker([account]) == ""
     assert w.limit_gauges._status_width([account]) == 0
     dialog = LimitSettingsDialog(w)
+    dialog.tabs.setCurrentIndex(2)  # lazy Notifications tab (T-1639)
     groups = dialog.alert_scroll.widget().findChildren(QGroupBox)
     assert len(groups) == 2
 

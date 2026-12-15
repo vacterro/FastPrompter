@@ -1249,6 +1249,7 @@ def test_limits_updated_survives_deleted_alert_scroll(host):
     deleted" on the GUI thread.
     """
     dialog = LimitSettingsDialog(host)
+    dialog.tabs.setCurrentIndex(2)  # lazy Notifications tab (T-1639)
     scroll = dialog.alert_scroll
     sip.delete(scroll)
     _APP.processEvents()

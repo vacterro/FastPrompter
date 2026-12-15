@@ -318,6 +318,7 @@ class TestLimitSettingsDialogTroubleshootingUI(unittest.TestCase):
         service = _MockService(accounts=[])
         main_win = _MockMainWin({}, service)
         dlg = LimitSettingsDialog(main_win)
+        dlg.tabs.setCurrentIndex(4)  # lazy Sources tab (T-1639)
         dlg._suppress_dialogs_for_tests = True
 
         self.assertTrue(hasattr(dlg, "btn_auto_troubleshoot"))
@@ -331,6 +332,7 @@ class TestLimitSettingsDialogTroubleshootingUI(unittest.TestCase):
         service = _MockService(accounts=[])
         main_win = _MockMainWin({}, service)
         dlg = LimitSettingsDialog(main_win)
+        dlg.tabs.setCurrentIndex(4)  # lazy Sources tab (T-1639)
         dlg._suppress_dialogs_for_tests = True
 
         with patch("fastprompter.core.usage_limits.troubleshooter.auto_heal_all", return_value={

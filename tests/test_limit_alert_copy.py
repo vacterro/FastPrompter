@@ -109,6 +109,9 @@ class TestCopyAlertSettings(unittest.TestCase):
         self.win = _MainWin([self.first, self.second], snapshots)
         from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
         self.dialog = LimitSettingsDialog(self.win)
+        # T-1639: the Notifications page (alert rows + copy controls) is
+        # built lazily on first tab activation.
+        self.dialog.tabs.setCurrentIndex(2)
 
     def tearDown(self):
         self.dialog.close()
@@ -205,6 +208,7 @@ class TestCopyControlsWithoutTargets(unittest.TestCase):
         from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
         dialog = LimitSettingsDialog(win)
         try:
+            dialog.tabs.setCurrentIndex(2)
             assert dialog.cmb_copy_from.count() == 1
             assert not dialog.btn_copy_to_all.isEnabled()
             assert "nothing to copy" in dialog.lbl_copy_hint.text().lower()
@@ -221,6 +225,7 @@ class TestCopyControlsWithoutTargets(unittest.TestCase):
         from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
         dialog = LimitSettingsDialog(win)
         try:
+            dialog.tabs.setCurrentIndex(2)
             assert dialog.cmb_copy_from.count() == 0
             assert not dialog.btn_copy_to_all.isEnabled()
             dialog._copy_rule_to_all()

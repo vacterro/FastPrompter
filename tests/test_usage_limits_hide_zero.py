@@ -205,6 +205,7 @@ def test_limit_settings_dialog_toggle_sync(win):
     initial = win.data.get("limit_gauges_hide_zero_usage", "False") == "True"
 
     dialog = LimitSettingsDialog(win)
+    dialog.tabs.setCurrentIndex(1)  # lazy Gauges tab (T-1639)
     try:
         assert dialog.cb_hide_zero.isChecked() is initial
         assert dialog.cb_overview_hide_zero.isChecked() is initial
@@ -482,6 +483,7 @@ def test_limit_settings_dialog_toggle_sync_unusable(win):
     # pin the shipped preference off so the toggle starts from a known state
     win.data["limit_gauges_hide_unusable_5h"] = "False"
     dialog = LimitSettingsDialog(win)
+    dialog.tabs.setCurrentIndex(1)  # lazy Gauges tab (T-1639)
     try:
         assert dialog.cb_hide_unusable.isChecked() is False
         assert dialog.cb_overview_hide_unusable.isChecked() is False

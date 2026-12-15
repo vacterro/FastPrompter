@@ -140,6 +140,7 @@ def _dialog(qapp, accounts):
     service = _Service(_State(accounts))
     main_win = _MainWin(service)
     dlg = LimitSettingsDialog(main_win)
+    dlg.tabs.setCurrentIndex(4)  # lazy Sources tab (T-1639)
     dlg._suppress_dialogs_for_tests = True
     dlg._refresh_claude_status()
     return dlg, main_win

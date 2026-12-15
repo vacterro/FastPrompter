@@ -188,6 +188,7 @@ class TestLimitSettingsDialogAppearanceControls(unittest.TestCase):
         self.win = _FakeMainWin([self.acc1, self.acc2], snapshots)
         from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
         self.dialog = LimitSettingsDialog(self.win)
+        self.dialog.tabs.setCurrentIndex(2)  # lazy Notifications tab (T-1639)
 
     def tearDown(self):
         self.dialog.close()
@@ -415,6 +416,7 @@ class TestLimitSettingsDialogSurvivesCorruptDuration(unittest.TestCase):
         self.win.data["limit_notif_duration_sec"] = "abc"
         from fastprompter.ui.limit_settings_dialog import LimitSettingsDialog
         self.dialog = LimitSettingsDialog(self.win)
+        self.dialog.tabs.setCurrentIndex(2)  # lazy Notifications tab (T-1639)
 
     def tearDown(self):
         self.dialog.close()

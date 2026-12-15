@@ -223,6 +223,15 @@ class ThemeMixin:
         # during rapid close/reopen is wasted work and can enter native style
         # code with a half-torn-down widget tree.
         if app.styleSheet() != app_qss:
+            # T-1639: setStyleSheet repolishes every widget in the process,
+            # including objects already scheduled by deleteLater(). A dialog
+            # or test that called deleteLater() without returning to its
+            # event loop leaves a half-torn-down tree that native style code
+            # can access-violate on (measured crash in
+            # test_functional_color_settings_save). Deliver the pending
+            # DeferredDelete events before repolishing.
+            from PyQt6.QtCore import QEvent
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             app.setStyleSheet(app_qss)
 
         # Header/toolbar bar gets its own per-theme tint instead of blending

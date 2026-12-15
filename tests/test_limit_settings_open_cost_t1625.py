@@ -20,6 +20,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from _qt_retire import retire
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QComboBox
 
@@ -136,7 +137,7 @@ def test_the_dialog_does_not_preload_the_library(win):
         assert lazy, "no sound pickers were built"
         assert all(not combo._populated for combo in lazy)
     finally:
-        dialog.deleteLater()
+        retire(dialog)
         _APP.processEvents()
 
 
@@ -157,5 +158,5 @@ def test_a_row_keeps_its_own_sound_selection(win):
             if ref:
                 assert combo.currentText().strip()
     finally:
-        dialog.deleteLater()
+        retire(dialog)
         _APP.processEvents()
