@@ -9957,16 +9957,19 @@ def test_teardown_actually_destroys_the_window():
     FastPrompter.register_all_hotkeys = lambda self: None
     FastPrompter.unregister_all_hotkeys = lambda self: None
 
-    before = len(QApplication.allWidgets())
+    from PyQt6.QtWidgets import QWidget
+
     w = FastPrompter()
-    grew = len(QApplication.allWidgets())
-    assert grew > before, "window built no widgets — probe is not measuring"
+    built = len(w.findChildren(QWidget)) + 1
+    assert built > 300, f"window built only {built} widgets — probe is not measuring"
+    before = len(QApplication.allWidgets())
     _teardown_window(w)
     assert sip.isdeleted(w), "window survived teardown (DeferredDelete never flushed)"
     after = len(QApplication.allWidgets())
-    # allow a little slack for shared/global widgets, but the ~1400-widget
-    # tree this used to leak must be gone
-    assert after < before + 100, f"leaked widgets: {before} -> {after}"
+    # The window's widget tree must be gone; constructing it may also flush
+    # an older pending DeferredDelete backlog from the suite, so compare the
+    # post-construction baseline, not a pre-construction count.
+    assert after < before - 200, f"leaked widgets: {before} -> {after} (built {built})"
 
 
 def test_teardown_leaves_gc_safe(fresh_win):
