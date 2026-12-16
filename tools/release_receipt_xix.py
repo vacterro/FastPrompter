@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 import time
 import zipfile
