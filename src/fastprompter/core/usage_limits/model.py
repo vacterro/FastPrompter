@@ -718,6 +718,170 @@ def spare_balance(snapshot) -> float:
     return max(0.0, float(value))
 
 
+# Authoritative subscription state. A provider that KNOWS whether this
+# credential holds an active subscription publishes it explicitly in
+# ``provider_metadata``; error prose is never authority. "coding plan
+# temporarily unavailable", "no readable window" and a 429 backoff are
+# diagnostics, not proof that the subscription ended.
+SUBSCRIPTION_ACTIVE = "active"
+SUBSCRIPTION_NONE = "none"
+SUBSCRIPTION_EXPIRED = "expired"
+SUBSCRIPTION_UNKNOWN = "unknown"
+
+_NO_SUBSCRIPTION_STATES = frozenset({
+    "none", "no_subscription", "no_plan", "inactive", "expired",
+    "cancelled", "canceled",
+})
+_ACTIVE_SUBSCRIPTION_STATES = frozenset({
+    "active", "subscribed", "valid", "enabled", "trial", "trialing",
+})
+# Exact provider-specific error codes that state "this credential has no
+# plan quota". ``cli_no_limits`` is Claude CLI's API-key cost-summary shape;
+# the Antigravity CLI reuses the same code for an unreadable answer, so the
+# provider id is part of the key on purpose.
+_PROVIDER_NO_SUBSCRIPTION_CODES = {
+    "claude": frozenset({"cli_no_limits"}),
+    "zcode": frozenset({"no_plan"}),
+}
+# Provider-neutral explicit codes for an ended/cancelled subscription.
+_EXPLICIT_NO_SUBSCRIPTION_CODES = frozenset({
+    "no_subscription", "subscription_expired", "plan_expired",
+    "subscription_cancelled", "subscription_canceled",
+})
+_AUTH_ERROR_CODES = frozenset({
+    "auth_failed", "auth_required", "auth_missing", "auth_rejected",
+    "cli_not_logged_in", "not_logged_in", "unauthorized",
+    "invalid_credentials",
+})
+# Balances the shared producers publish as live leftover quota. Used-credit
+# counters (``cycle_credits_used``) are history, not spendable balance.
+_BALANCE_IDS = frozenset({
+    "wallet_balance", "monthly_credits", "purchased_credits",
+    "free_credits", "vibe_remaining", "api_remaining",
+})
+def _explicit_subscription_state(snapshot) -> str:
+    """Provider-published subscription state, or "" when none was stated.
+
+    Contradictory markers resolve to ACTIVE (the visible side), never to
+    suppression: a live subscription must never be hidden by a conflicting
+    boolean or status string.
+    """
+    meta = getattr(snapshot, "provider_metadata", None)
+    if not isinstance(meta, dict):
+        return ""
+    values: list[str] = []
+    for key in ("subscription_state", "subscription_status", "plan_status"):
+        raw = meta.get(key)
+        if isinstance(raw, str) and raw.strip():
+            values.append(raw.strip().lower())
+    subscription = meta.get("subscription")
+    if isinstance(subscription, str) and subscription.strip():
+        values.append(subscription.strip().lower())
+    elif isinstance(subscription, dict):
+        for key in ("state", "status"):
+            raw = subscription.get(key)
+            if isinstance(raw, str) and raw.strip():
+                values.append(raw.strip().lower())
+    for key in ("has_subscription", "subscription_active", "plan_active"):
+        raw = meta.get(key)
+        if isinstance(raw, bool):
+            values.append(SUBSCRIPTION_ACTIVE if raw else SUBSCRIPTION_NONE)
+    if any(v in _ACTIVE_SUBSCRIPTION_STATES for v in values):
+        return SUBSCRIPTION_ACTIVE
+    if any(v in _NO_SUBSCRIPTION_STATES for v in values):
+        return SUBSCRIPTION_NONE
+    return values[0] if values else ""
+
+
+def _positive_balance_evidence(snapshot) -> bool:
+    meta = getattr(snapshot, "provider_metadata", None)
+    if not isinstance(meta, dict):
+        return False
+    if spare_balance(snapshot) > 0.0:
+        return True
+    for key in ("wallet_balance", "total_balance", "balance"):
+        amount = finite_number(meta.get(key))
+        if amount is not None and amount > 0.0:
+            return True
+    balances = meta.get("balances")
+    if isinstance(balances, (list, tuple)):
+        for entry in balances:
+            if not isinstance(entry, dict):
+                continue
+            ident = str(entry.get("id") or "").strip().lower()
+            if ident not in _BALANCE_IDS and not ident.endswith("_remaining"):
+                continue
+            amount = finite_number(entry.get("value"))
+            if amount is not None and amount > 0.0:
+                return True
+    try:
+        from fastprompter.core.usage_limits.freebuff_format import (
+            spendable_total,
+        )
+        total = spendable_total(snapshot)
+    except Exception:
+        total = None
+    return total is not None and total > 0.0
+
+
+def _plan_label(snapshot) -> str:
+    meta = getattr(snapshot, "provider_metadata", None)
+    meta = meta if isinstance(meta, dict) else {}
+    return str(getattr(snapshot, "plan_type", None)
+               or meta.get("plan") or "").strip().lower()
+
+
+def _has_active_subscription_evidence(snapshot) -> bool:
+    """A live plan, usable window or positive wallet — never speculate past it."""
+    plan = _plan_label(snapshot)
+    if plan and plan not in _NO_SUBSCRIPTION_STATES:
+        return True
+    for window in (getattr(snapshot, "windows", None) or ()):
+        if getattr(window, "available", False):
+            return True
+        if finite_number(getattr(window, "remaining_percent", None)) is not None:
+            return True
+    return _positive_balance_evidence(snapshot)
+
+
+def account_has_no_subscription(snapshot) -> bool:
+    """True ONLY when the provider authoritatively states there is no plan.
+
+    Absence of quota telemetry is unknown, not absent subscription: a timeout,
+    HTTP 429 backoff, provider outage, missing readable window and auth
+    failure all stay visible as diagnostics. Explicit active state, plan
+    metadata, a usable window or a positive wallet always wins over a
+    contradictory error, so no marker can conceal a live subscription.
+    """
+    if snapshot is None:
+        return False
+    status = str(getattr(snapshot, "status", "") or "").upper()
+    if status == AUTH_REQUIRED:
+        return False
+    meta = getattr(snapshot, "provider_metadata", None)
+    meta = meta if isinstance(meta, dict) else {}
+    if meta.get("auth_failed") is True:
+        return False
+    code = str(getattr(snapshot, "error_code", "") or "").strip().lower()
+    if code in _AUTH_ERROR_CODES:
+        return False
+
+    state = _explicit_subscription_state(snapshot)
+    if state in _ACTIVE_SUBSCRIPTION_STATES:
+        return False
+    if _has_active_subscription_evidence(snapshot):
+        return False
+    if state in _NO_SUBSCRIPTION_STATES:
+        return True
+    if _plan_label(snapshot) in _NO_SUBSCRIPTION_STATES:
+        return True
+    account = getattr(snapshot, "account", None)
+    provider = str(getattr(account, "provider_id", "") or "").strip().lower()
+    if code in _PROVIDER_NO_SUBSCRIPTION_CODES.get(provider, ()):
+        return True
+    return code in _EXPLICIT_NO_SUBSCRIPTION_CODES
+
+
 def account_usable_now(snapshot, now: float | None = None) -> bool:
     """True when the account can do work RIGHT NOW — the rule behind "show
     only 5h-available accounts".

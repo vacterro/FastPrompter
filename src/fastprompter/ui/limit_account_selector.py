@@ -62,13 +62,18 @@ def visible_quota_accounts(data: dict, service, hide_unusable: bool):
     drift apart. The rules, in order:
 
     * an explicitly hidden key is excluded;
-    * an account whose snapshot is missing or not OK/STALE (unprobed, ERROR,
-      UNAVAILABLE, AUTH_REQUIRED) stays VISIBLE under both filters -- it is the
-      diagnostic surface that keeps an auth failure discoverable instead of
-      silently concealed (T-1243, and CORE-004's own repair clause 4). Neither
-      filter applies: the filters answer "does this account have quota", and an
-      unprobed account has no answer. Its state is reported separately by the
-      gauge's "!" marker and each view's per-account note row;
+    * an account whose provider authoritatively reports no active
+      subscription/plan (:func:`account_has_no_subscription`) is omitted from
+      the quota marks: there is no plan quota to meter. It remains listed and
+      annotated in the account selector, the account-management surface;
+    * any other account whose snapshot is missing or not OK/STALE (unprobed,
+      ERROR, UNAVAILABLE, AUTH_REQUIRED) stays VISIBLE under both filters -- it
+      is the diagnostic surface that keeps an auth failure, backoff or timeout
+      discoverable instead of silently concealed (T-1243, and CORE-004's own
+      repair clause 4). Neither filter applies: the filters answer "does this
+      account have quota", and an unprobed account has no answer. Its state is
+      reported separately by the gauge's "!" marker and each view's
+      per-account note row;
     * hide-zero drops an account with no usable capacity
       (:func:`account_has_usage`, which also keeps a positive wallet);
     * available-only drops an account that cannot work right now
@@ -79,6 +84,7 @@ def visible_quota_accounts(data: dict, service, hide_unusable: bool):
     from fastprompter.core.usage_limits.model import (
         OK,
         STALE,
+        account_has_no_subscription,
         account_has_usage,
         account_usable_now,
     )
@@ -91,6 +97,8 @@ def visible_quota_accounts(data: dict, service, hide_unusable: bool):
         if a.key in hidden:
             continue
         shot = snap.snapshots.get(a.key)
+        if account_has_no_subscription(shot):
+            continue
         if shot is None or shot.status not in (OK, STALE):
             shown.append(a)
             continue
@@ -175,9 +183,18 @@ class LimitAccountSelector(QWidget):
         self.sync(force=True)
 
     def sync(self, force=False):
-        accounts = ordered_accounts(
-            self._service.state_copy.accounts, self.main_win.data)
+        from fastprompter.core.usage_limits.model import (
+            account_has_no_subscription,
+        )
+
+        state = self._service.state_copy
+        accounts = ordered_accounts(state.accounts, self.main_win.data)
         hidden = hidden_account_keys(self.main_win.data)
+        snapshots = getattr(state, "snapshots", {}) or {}
+        suppressed = {
+            a.key for a in accounts
+            if account_has_no_subscription(snapshots.get(a.key))
+        }
         # Accounts proven to be the SAME provider account. Two configured slots
         # on one Google login are two execution contexts and ONE quota pool; the
         # row says so instead of letting the panel imply a second pool.
@@ -190,7 +207,8 @@ class LimitAccountSelector(QWidget):
         shared = report().get("shared_with", {}) if callable(report) else {}
         names = {a.key: a.display_name for a in accounts}
         signature = tuple((a.key, a.display_name, a.source_path,
-                           a.key in hidden, shared.get(a.key, ""))
+                           a.key in hidden, shared.get(a.key, ""),
+                           a.key in suppressed)
                           for a in accounts)
         if not force and signature == self._signature:
             return
@@ -234,7 +252,17 @@ class LimitAccountSelector(QWidget):
             detected.setTextFormat(Qt.TextFormat.PlainText)
             detected.setToolTip(account.source_path)
             peer_key = shared.get(account.key, "")
-            if peer_key:
+            if account.key in suppressed:
+                # Suppressed from the quota surfaces, never erased from account
+                # management: this row is where the operator sees it still
+                # exists and why it has no gauge.
+                detected.setText(
+                    f"{account.display_name} — {tr('no active subscription')}")
+                detected.setToolTip(tr(
+                    "The provider reports no active subscription or plan "
+                    "quota. This account stays out of the quota gauges and "
+                    "overview; its diagnostics remain listed here."))
+            elif peer_key:
                 # A quiet marker, never an error. Both slots work; they simply
                 # do not have two quotas between them.
                 peer_name = names.get(peer_key, peer_key)

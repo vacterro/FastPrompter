@@ -572,6 +572,7 @@ class ClaudeProvider(UsageProvider):
                             "+transcript-refusals",
                 "sources": sources,
                 "blocked_windows": sorted(blocks),
+                "subscription_state": "active",
             },
             reset_offers=tuple(campaign_offers),
         )
@@ -880,6 +881,13 @@ def _parse_reset(value) -> float | None:
 
 
 def _unavailable(account, code: str, summary: str) -> UsageSnapshot:
+    metadata = {"capability": "claude-multi-source",
+                "strategy": "cli+statusline+desktop-sampler"
+                            "+transcript-refusals"}
+    if code == "cli_no_limits":
+        # Claude Code's cost-summary shape proves an API-key account with no
+        # subscription quota; every other failure stays unknown/diagnostic.
+        metadata["subscription_state"] = "none"
     return UsageSnapshot(
         account=account,
         status=UNAVAILABLE,
@@ -887,7 +895,5 @@ def _unavailable(account, code: str, summary: str) -> UsageSnapshot:
                  UsageWindow.unavailable(WEEKLY)],
         error_code=code,
         error_summary=summary,
-        provider_metadata={"capability": "claude-multi-source",
-                           "strategy": "cli+statusline+desktop-sampler"
-                                       "+transcript-refusals"},
+        provider_metadata=metadata,
     )

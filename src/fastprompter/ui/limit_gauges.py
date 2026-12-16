@@ -66,6 +66,7 @@ from fastprompter.core.usage_limits.model import (
     STALE,
     WEEKLY,
     UsageWindow,
+    account_has_no_subscription,
     base_key,
     display_windows,
     finite_number,
@@ -1080,12 +1081,19 @@ class LimitGauges(QWidget):
                             f"padding-left:14px;'>{expiry}</div>")
             return "".join(chunk)
 
+        suppressed = {
+            a.key for a in snap.accounts
+            if account_has_no_subscription(snap.snapshots.get(a.key))
+        }
         if ignore_filters:
-            accounts = ordered_accounts(list(snap.accounts), self.main_win.data)
+            accounts = ordered_accounts(
+                [a for a in snap.accounts if a.key not in suppressed],
+                self.main_win.data)
             hidden = []
         else:
             accounts = self._visible_accounts()
-            hidden = [a for a in snap.accounts if a not in accounts]
+            hidden = [a for a in snap.accounts
+                      if a not in accounts and a.key not in suppressed]
 
         shift_tag = (
             " <span style='font-weight:normal; font-size:10px; color:#4FB6A8;'>("

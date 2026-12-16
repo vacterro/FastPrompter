@@ -2000,6 +2000,8 @@ TRANSLATIONS: dict[str, str] = {
     'no accounts selected': 'no accounts selected',
     'no accounts usable right now (hide 5h/0% filter)': 'no accounts usable right now (hide 5h/0% filter)',
     'no accounts with active usage': 'no accounts with active usage',
+    'no active subscription': 'no active subscription',
+    'The provider reports no active subscription or plan quota. This account stays out of the quota gauges and overview; its diagnostics remain listed here.': 'The provider reports no active subscription or plan quota. This account stays out of the quota gauges and overview; its diagnostics remain listed here.',
     'no cache yet (Claude Code must render it)': 'no cache yet (Claude Code must render it)',
     'no data': 'no data',
     'no folder chosen': 'no folder chosen',

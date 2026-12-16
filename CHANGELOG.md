@@ -1,7 +1,19 @@
 # Changelog
 
-## 0.8.77 - 2026-12-16
+## 0.8.78 - 2026-12-16
 
+- **AI Usage Limits subscription classification is authoritative, not text-matched:**
+  an account is omitted from the header gauges, hover card and overview only
+  when the provider explicitly reports no active subscription/plan quota
+  (Claude Code's API-key cost-summary shape, ZCode's explicit no-active-Coding-Plan
+  response, or an explicit expired/absent subscription state). Active plans,
+  usable windows and positive wallets stay visible, as do auth-required,
+  HTTP 429/backoff, temporary outage and missing-readable-window diagnostics
+  (missing telemetry is unknown, not proof of absence). Suppressed accounts
+  stay discoverable and annotated in the account selector, and gauge, overview,
+  tooltip and account selector share the same classification.
+
+## 0.8.77 - 2026-12-16
 - **Sound Settings immediate interactions no longer stall the GUI thread:**
   typing in the filter no longer forces every deferred event row to build
   synchronously (measured 2.2 s -> 0.2 ms); rows streaming in honour the

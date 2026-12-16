@@ -153,6 +153,7 @@ class ZCodeProvider(UsageProvider):
                 "strategy": "https-monitor-usage-quota-limit",
                 "plan_id": plan_id,
                 "plan_name": str(account.metadata.get("plan_name") or ""),
+                "subscription_state": "active",
                 "reset_cards": _reset_cards_state(reset_reading),
             },
             reset_offers=_reset_offers(account, reset_reading),
@@ -190,6 +191,13 @@ class ZCodeProvider(UsageProvider):
 
 def _unavailable(account: AccountRef, code: str, summary: str,
                  reset_reading: dict | None = None) -> UsageSnapshot:
+    metadata = {"capability": "zcode-monitor-quota",
+                "strategy": "https-monitor-usage-quota-limit",
+                "reset_cards": _reset_cards_state(reset_reading)}
+    if code == "no_plan":
+        # The vendor explicitly answered that this credential holds no active
+        # Coding Plan: confirmed absence, not an unknown quota read.
+        metadata["subscription_state"] = "none"
     return UsageSnapshot(
         account=account,
         status=UNAVAILABLE,
@@ -197,9 +205,7 @@ def _unavailable(account: AccountRef, code: str, summary: str,
                  UsageWindow.unavailable(WEEKLY)],
         error_code=code,
         error_summary=summary,
-        provider_metadata={"capability": "zcode-monitor-quota",
-                           "strategy": "https-monitor-usage-quota-limit",
-                           "reset_cards": _reset_cards_state(reset_reading)},
+        provider_metadata=metadata,
     )
 
 
