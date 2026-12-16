@@ -13,7 +13,7 @@ fails when this document and the tree disagree.
 `src/fastprompter/` — PyQt6 desktop application, SQLite persistence,
 QThread/QThreadPool workers, Windows named mutex single-instance.
 
-Commit: `bf95715bd80700f216e6473f4f6488baaa03ef72`
+Commit: `dd0adab325c6ccf75793f2995e88ebff13ff38f0`
 
 ## Method
 
@@ -50,30 +50,30 @@ gate can lower them, never invent them.
 
 | # | Domain ID | Modules | Test files | Tests | Plane status | Behavioural | Visual |
 |---|-----------|---------|-----------|-------|--------------|-------------|--------|
-| 01 | DOMAIN_01_APPLICATION_LIFECYCLE | 6 | 129 | 2503 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 02 | DOMAIN_02_PROFILES_GLOBAL_STATE | 4 | 100 | 2171 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 03 | DOMAIN_03_PROMPT_MECHANISMS | 1 | 120 | 2412 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 04 | DOMAIN_04_SEARCH_AND_FILTER | 3 | 7 | 648 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 05 | DOMAIN_05_CATEGORIES_ORDERING | 2 | 3 | 100 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 06 | DOMAIN_06_HOTKEYS | 5 | 9 | 674 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 07 | DOMAIN_07_THEMES | 4 | 15 | 843 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 08 | DOMAIN_08_SNIPPETS | 3 | 17 | 748 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 09 | DOMAIN_09_BUNDLES | 5 | 28 | 980 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 10 | DOMAIN_10_COVERAGE_BUNDLE | 1 | 8 | 173 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 11 | DOMAIN_11_AMBIENCE | 3 | 18 | 315 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 12 | DOMAIN_12_VOICE | 3 | 5 | 100 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 13 | DOMAIN_13_PROB_LIP | 3 | 16 | 219 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 14 | DOMAIN_14_AUDIO_SOUND | 9 | 83 | 1893 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 15 | DOMAIN_15_HOTKEYS_THEMES | 3 | 12 | 821 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 16 | DOMAIN_16_PROFILE_SWITCHING | 3 | 99 | 2157 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 17 | DOMAIN_17_SNIPPET_LIFECYCLE | 2 | 16 | 735 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 18 | DOMAIN_18_USAGE_LIMITS | 6 | 62 | 1835 | VERIFIED | PARTIAL | PARTIAL |
-| 19 | DOMAIN_19_SYSTRAY_IPC | 3 | 11 | 621 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 20 | DOMAIN_20_WATCHER | 3 | 3 | 64 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 21 | DOMAIN_21_INTERNATIONALIZATION | 2 | 13 | 850 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
-| 22 | DOMAIN_22_BACKUPS_RECOVERY | 5 | 105 | 2247 | VERIFIED | NOT_EXERCISED | NOT_EXERCISED |
+| 01 | DOMAIN_01_APPLICATION_LIFECYCLE | 6 | 179 | 2975 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 02 | DOMAIN_02_PROFILES_GLOBAL_STATE | 4 | 153 | 2654 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 03 | DOMAIN_03_PROMPT_MECHANISMS | 1 | 167 | 2837 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 04 | DOMAIN_04_SEARCH_AND_FILTER | 3 | 8 | 657 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 05 | DOMAIN_05_CATEGORIES_ORDERING | 2 | 4 | 109 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 06 | DOMAIN_06_HOTKEYS | 5 | 12 | 732 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 07 | DOMAIN_07_THEMES | 4 | 21 | 970 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 08 | DOMAIN_08_SNIPPETS | 3 | 20 | 764 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 09 | DOMAIN_09_BUNDLES | 5 | 33 | 1034 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 10 | DOMAIN_10_COVERAGE_BUNDLE | 1 | 8 | 173 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 11 | DOMAIN_11_AMBIENCE | 3 | 15 | 299 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 12 | DOMAIN_12_VOICE | 3 | 5 | 107 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 13 | DOMAIN_13_PROB_LIP | 3 | 15 | 214 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 14 | DOMAIN_14_AUDIO_SOUND | 9 | 84 | 1920 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 15 | DOMAIN_15_HOTKEYS_THEMES | 3 | 19 | 959 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 16 | DOMAIN_16_PROFILE_SWITCHING | 3 | 152 | 2640 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 17 | DOMAIN_17_SNIPPET_LIFECYCLE | 2 | 19 | 751 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 18 | DOMAIN_18_USAGE_LIMITS | 6 | 69 | 1885 | MAPPED | UNSUPPORTED | UNSUPPORTED |
+| 19 | DOMAIN_19_SYSTRAY_IPC | 3 | 14 | 668 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 20 | DOMAIN_20_WATCHER | 3 | 3 | 64 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 21 | DOMAIN_21_INTERNATIONALIZATION | 2 | 14 | 858 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 22 | DOMAIN_22_BACKUPS_RECOVERY | 8 | 197 | 3171 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 
-**Domains: 22. Test files: 353. Collected tests: 6189.**
+**Domains: 22. Test files: 467. Collected tests: 7445.**
 
 Status legend: `VERIFIED` every module on disk with an importing test, a
 non-zero collected count, and zero failing cases in the recorded run;
@@ -127,7 +127,7 @@ cannot over-claim.
 | DOMAIN_19_SYSTRAY_IPC | EXERCISED | EXERCISED | EXERCISED | EXERCISED | EXERCISED |
 | DOMAIN_20_WATCHER | NOT_EXERCISED | EXERCISED | NOT_EXERCISED | NOT_EXERCISED | NOT_EXERCISED |
 | DOMAIN_21_INTERNATIONALIZATION | EXERCISED | EXERCISED | EXERCISED | EXERCISED | NOT_EXERCISED |
-| DOMAIN_22_BACKUPS_RECOVERY | EXERCISED | EXERCISED | EXERCISED | EXERCISED | NOT_EXERCISED |
+| DOMAIN_22_BACKUPS_RECOVERY | EXERCISED | EXERCISED | EXERCISED | EXERCISED | EXERCISED |
 
 ### Plane provenance
 
@@ -136,28 +136,28 @@ list is broad (everything that imports any of its modules). These are
 the files that actually supplied each plane, so the attribution can be
 judged rather than trusted.
 
-- **DOMAIN_01_APPLICATION_LIFECYCLE**: UNIT ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+40); GUI ← `tests/test_app_filter_lifetime_t1296.py`, `tests/test_audit_bundle_lifecycle_t1432.py`, `tests/test_audit_capture_inventory_t1437.py` (+82); PERSISTENCE ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_capture_inventory_t1437.py` (+38); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_editor_paste_shortcut_t1269.py`, `tests/test_interval_editor_production.py` (+22); WINDOWS ← `tests/test_instance_lock.py`
-- **DOMAIN_02_PROFILES_GLOBAL_STATE**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+40); GUI ← `tests/test_app_filter_lifetime_t1296.py`, `tests/test_audit_silo_history_routing_perf_t1432.py`, `tests/test_audit_sync_fresh_cas_t1435.py` (+54); PERSISTENCE ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+38); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_db_durability.py`, `tests/test_editor_paste_shortcut_t1269.py` (+23)
-- **DOMAIN_03_PROMPT_MECHANISMS**: UNIT ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+33); GUI ← `tests/test_app_filter_lifetime_t1296.py`, `tests/test_audit_bundle_lifecycle_t1432.py`, `tests/test_audit_capture_inventory_t1437.py` (+81); PERSISTENCE ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_capture_inventory_t1437.py` (+35); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_editor_paste_shortcut_t1269.py`, `tests/test_interval_editor_production.py` (+21)
-- **DOMAIN_04_SEARCH_AND_FILTER**: UNIT ← `tests/test_search_mixin.py`, `tests/test_table_engine_t1459.py`; GUI ← `tests/test_chest_input_state_t1478.py`, `tests/test_silo_chest_viewer.py`, `tests/test_table_integrity_stages2_3_4_t1464.py` (+2); PERSISTENCE ← `tests/test_chest_input_state_t1478.py`, `tests/test_silo_chest_viewer.py`, `tests_smoke/test_app_smoke.py`; RECOVERY ← `tests/test_search_mixin.py`, `tests_smoke/test_app_smoke.py`
-- **DOMAIN_05_CATEGORIES_ORDERING**: UNIT ← `tests/test_silo_presets.py`; GUI ← `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`; PERSISTENCE ← `tests/test_silo_presets.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`; RECOVERY ← `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`
-- **DOMAIN_06_HOTKEYS**: UNIT ← `tests/test_files_hotkey.py`, `tests/test_hotkey_spec_single_source.py`, `tests/test_master_mute_facade_t1244.py` (+1); GUI ← `tests/test_shortcut_hover_t1410.py`, `tests_smoke/test_app_smoke.py`, `tests_smoke/test_audit_regressions.py`; PERSISTENCE ← `tests/test_hotkey_spec_single_source.py`, `tests/test_silo_selection_bundle_t1414.py`, `tests_smoke/test_app_smoke.py` (+1); RECOVERY ← `tests/test_shortcut_hover_t1410.py`, `tests_smoke/test_app_smoke.py`, `tests_smoke/test_audit_regressions.py`; WINDOWS ← `tests/test_hotkey_filter.py`, `tests/test_hotkeys.py`
-- **DOMAIN_07_THEMES**: UNIT ← `tests/test_cursor_theme.py`, `tests/test_pie_menu.py`, `tests/test_state.py` (+2); GUI ← `tests/test_main.py`, `tests/test_markdown_highlighter_wave.py`, `tests/test_reading_mode_switch_t1486.py` (+7); PERSISTENCE ← `tests/test_cursor_theme.py`, `tests/test_main.py`, `tests/test_state.py` (+2); RECOVERY ← `tests/test_cursor_theme.py`, `tests/test_pie_menu.py`, `tests/test_src101_core001_custom_fonts.py` (+3)
-- **DOMAIN_08_SNIPPETS**: UNIT ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core001_trash.py`, `tests/test_core002_retirement_journal.py`; GUI ← `tests/test_mt9141_audit.py`, `tests/test_new_empty_silos.py`, `tests/test_silo_color_gesture.py` (+11); PERSISTENCE ← `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py`, `tests/test_user_regressions_20260905.py` (+2); RECOVERY ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py` (+2)
-- **DOMAIN_09_BUNDLES**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_bundle_relref_t1437.py`, `tests/test_audit_bundle_retention_t1437.py` (+19); GUI ← `tests/test_audit_coverage_perf_t1432.py`, `tests/test_silo_bundle_clipboard_t1409.py`, `tests/test_silo_bundle_dialog_t1409.py` (+3); PERSISTENCE ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_bundle_retention_t1437.py`, `tests/test_audit_bundle_stability_t1437.py` (+17); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_silo_bundle_artifact_id_t1433.py`, `tests/test_silo_bundle_resilience_t1416.py` (+4)
+- **DOMAIN_01_APPLICATION_LIFECYCLE**: UNIT ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+43); GUI ← `tests/_fresh_conflict_oracle.py`, `tests/_vs04_theme_child.py`, `tests/test_app_filter_lifetime_t1296.py` (+129); PERSISTENCE ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py` (+52); RECOVERY ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_backup_center_ui_p0.py` (+32); WINDOWS ← `tests/test_instance_lock.py`
+- **DOMAIN_02_PROFILES_GLOBAL_STATE**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+46); GUI ← `tests/_fresh_conflict_oracle.py`, `tests/_vs04_theme_child.py`, `tests/test_app_filter_lifetime_t1296.py` (+101); PERSISTENCE ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+54); RECOVERY ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_backup_center_ui_p0.py` (+35)
+- **DOMAIN_03_PROMPT_MECHANISMS**: UNIT ← `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+33); GUI ← `tests/_fresh_conflict_oracle.py`, `tests/_vs04_theme_child.py`, `tests/test_app_filter_lifetime_t1296.py` (+128); PERSISTENCE ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_audit_bundle_meta_tx_t1436.py` (+46); RECOVERY ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_backup_center_ui_p0.py` (+31)
+- **DOMAIN_04_SEARCH_AND_FILTER**: UNIT ← `tests/test_rust_silo_region_parity.py`, `tests/test_search_mixin.py`, `tests/test_table_engine_t1459.py`; GUI ← `tests/test_chest_input_state_t1478.py`, `tests/test_silo_chest_viewer.py`, `tests/test_table_integrity_stages2_3_4_t1464.py` (+2); PERSISTENCE ← `tests/test_chest_input_state_t1478.py`, `tests/test_silo_chest_viewer.py`, `tests_smoke/test_app_smoke.py`; RECOVERY ← `tests/test_search_mixin.py`, `tests_smoke/test_app_smoke.py`
+- **DOMAIN_05_CATEGORIES_ORDERING**: UNIT ← `tests/test_rust_silo_presets_parity.py`, `tests/test_silo_presets.py`; GUI ← `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`; PERSISTENCE ← `tests/test_silo_presets.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`; RECOVERY ← `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_t1439_mechanism_ledger_red_controls.py`
+- **DOMAIN_06_HOTKEYS**: UNIT ← `tests/test_files_hotkey.py`, `tests/test_hotkey_spec_single_source.py`, `tests/test_master_mute_facade_t1244.py` (+3); GUI ← `tests/test_shortcut_hover_t1410.py`, `tests/test_strict_hybrid_gui_t1601.py`, `tests_smoke/test_app_smoke.py` (+1); PERSISTENCE ← `tests/test_silo_selection_bundle_t1414.py`, `tests_smoke/test_app_smoke.py`, `tests_smoke/test_audit_regressions.py`; RECOVERY ← `tests/test_native_routing_t1598.py`, `tests/test_shortcut_hover_t1410.py`, `tests/test_strict_hybrid_gui_t1601.py` (+2); WINDOWS ← `tests/test_hotkey_filter.py`, `tests/test_hotkeys.py`
+- **DOMAIN_07_THEMES**: UNIT ← `tests/test_cursor_theme.py`, `tests/test_native_routing_t1598.py`, `tests/test_pie_menu.py` (+4); GUI ← `tests/test_font_scale_t1626.py`, `tests/test_main.py`, `tests/test_markdown_highlighter_wave.py` (+11); PERSISTENCE ← `tests/test_cursor_theme.py`, `tests/test_main.py`, `tests/test_state.py` (+2); RECOVERY ← `tests/test_cursor_theme.py`, `tests/test_native_routing_t1598.py`, `tests/test_pie_menu.py` (+6)
+- **DOMAIN_08_SNIPPETS**: UNIT ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core001_trash.py`, `tests/test_core002_retirement_journal.py`; GUI ← `tests/test_mt9141_audit.py`, `tests/test_new_empty_silos.py`, `tests/test_real_silo_click_scale_t1477.py` (+14); PERSISTENCE ← `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py`, `tests/test_user_regressions_20260905.py` (+2); RECOVERY ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py` (+2)
+- **DOMAIN_09_BUNDLES**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_bundle_relref_t1437.py`, `tests/test_audit_bundle_retention_t1437.py` (+24); GUI ← `tests/test_audit_coverage_perf_t1432.py`, `tests/test_silo_bundle_clipboard_t1409.py`, `tests/test_silo_bundle_dialog_t1409.py` (+3); PERSISTENCE ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_bundle_retention_t1437.py`, `tests/test_audit_bundle_stability_t1437.py` (+17); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_native_routing_t1598.py`, `tests/test_silo_bundle_artifact_id_t1433.py` (+5)
 - **DOMAIN_10_COVERAGE_BUNDLE**: UNIT ← `tests/test_audit_core_t1432.py`, `tests/test_audit_selection_attribution_t1435.py`, `tests/test_silo_coverage_t1415.py` (+2); GUI ← `tests/test_audit_coverage_perf_t1432.py`, `tests/test_silo_coverage_ui_t1415.py`, `tests/test_t1438_src135_red_controls.py`; PERSISTENCE ← `tests/test_audit_core_t1432.py`, `tests/test_silo_digest_and_coverage_gates_t1425.py`, `tests/test_t1438_src135_red_controls.py` (+1); RECOVERY ← `tests/test_silo_coverage_ui_t1415.py`, `tests/test_t1438_src135_red_controls.py`, `tests/test_t1444_audit18_red_controls.py`
-- **DOMAIN_11_AMBIENCE**: UNIT ← `tests/test_ambience_engine.py`, `tests/test_ambience_playback_path.py`, `tests/test_master_mute_t1244.py` (+7); GUI ← `tests/test_ambience_rule_reconcile.py`, `tests/test_ambience_runtime.py`, `tests/test_ambience_weather_ownership.py` (+5); PERSISTENCE ← `tests/test_t1437_personal_audio_red_controls.py`, `tests/test_t1444_audit18_red_controls.py`, `tests/test_t1455_computalk1_default.py`; RECOVERY ← `tests/test_ambience_playback_path.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_t1444_audit18_red_controls.py`
-- **DOMAIN_12_VOICE**: UNIT ← `tests/test_t1443_data_root_isolation.py`, `tests/test_voice_engine.py`; GUI ← `tests/test_audio_silo_isolation.py`, `tests/test_t1438_src135_red_controls.py`, `tests/test_voice_runtime.py`; PERSISTENCE ← `tests/test_t1438_src135_red_controls.py`, `tests/test_voice_runtime.py`; RECOVERY ← `tests/test_t1438_src135_red_controls.py`
-- **DOMAIN_13_PROB_LIP**: UNIT ← `tests/test_audio_source_invalidation.py`, `tests/test_master_mute_facade_t1244.py`, `tests/test_problip_core.py` (+4); GUI ← `tests/test_audio_engine_settings.py`, `tests/test_audio_packaging.py`, `tests/test_audio_pcm_transport.py` (+6); PERSISTENCE ← `tests/test_audio_packaging.py`, `tests/test_problip_store.py`; RECOVERY ← `tests/test_problip_settings.py`
-- **DOMAIN_14_AUDIO_SOUND**: UNIT ← `tests/test_addon_sounds_t1457.py`, `tests/test_ambience_playback_path.py`, `tests/test_audio_cache_race.py` (+39); GUI ← `tests/test_ambience_runtime.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_appearance_sounds_t1245.py` (+38); PERSISTENCE ← `tests/test_audio_packaging.py`, `tests/test_audit_soundpack_bounds_t1432.py`, `tests/test_fastprompter_night_upgrade.py` (+15); RECOVERY ← `tests/test_ambience_playback_path.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_appearance_sounds_t1245.py` (+15)
-- **DOMAIN_15_HOTKEYS_THEMES**: UNIT ← `tests/test_fancy_zones_ui_state.py`, `tests/test_pie_menu.py`, `tests/test_second_wave.py` (+3); GUI ← `tests/test_sound_event_icons.py`, `tests/test_t1461_control_rendering.py`, `tests/test_themes.py` (+2); PERSISTENCE ← `tests/test_second_wave.py`, `tests/test_state.py`, `tests_smoke/test_app_smoke.py`; RECOVERY ← `tests/test_pie_menu.py`, `tests/test_second_wave.py`, `tests/test_state.py` (+1); WINDOWS ← `tests/test_hotkey_filter.py`
-- **DOMAIN_16_PROFILE_SWITCHING**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+39); GUI ← `tests/test_app_filter_lifetime_t1296.py`, `tests/test_audit_silo_history_routing_perf_t1432.py`, `tests/test_audit_sync_fresh_cas_t1435.py` (+54); PERSISTENCE ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+38); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_db_durability.py`, `tests/test_editor_paste_shortcut_t1269.py` (+23)
-- **DOMAIN_17_SNIPPET_LIFECYCLE**: UNIT ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core001_trash.py`, `tests/test_core002_retirement_journal.py`; GUI ← `tests/test_mt9141_audit.py`, `tests/test_new_empty_silos.py`, `tests/test_silo_color_gesture.py` (+10); PERSISTENCE ← `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py`, `tests/test_user_regressions_20260905.py` (+2); RECOVERY ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py` (+2)
-- **DOMAIN_18_USAGE_LIMITS**: UNIT ← `tests/test_antigravity_multi_account_consumer_t1402.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_claude_reset_timezone_t1378.py` (+25); GUI ← `tests/test_codex_identity_pinning.py`, `tests/test_codex_multi_pool_ui_t1274.py`, `tests/test_freebuff_compact_prices.py` (+31); PERSISTENCE ← `tests/test_antigravity_multi_account_consumer_t1402.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_codex_identity_pinning.py` (+28); RECOVERY ← `tests/test_limit_alert_copy.py`, `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_reset_offers_t1360.py` (+8)
-- **DOMAIN_19_SYSTRAY_IPC**: UNIT ← `tests/test_audit_core_tickets.py`, `tests/test_ipc_grace.py`, `tests/test_ipc_server.py` (+4); GUI ← `tests/test_src101_w2002_ipc_event_loop.py`, `tests_smoke/test_app_smoke.py`, `tests_smoke/test_pre_exit_finalization_ownership.py`; PERSISTENCE ← `tests/test_instance_lock.py`, `tests/test_t1504_owner_record_read_silence.py`, `tests_smoke/test_app_smoke.py` (+2); RECOVERY ← `tests/test_ipc_server.py`, `tests_smoke/test_app_smoke.py`; WINDOWS ← `tests/test_instance_lock.py`
+- **DOMAIN_11_AMBIENCE**: UNIT ← `tests/test_ambience_engine.py`, `tests/test_ambience_playback_path.py`, `tests/test_master_mute_t1244.py` (+4); GUI ← `tests/test_ambience_rule_reconcile.py`, `tests/test_ambience_runtime.py`, `tests/test_ambience_weather_ownership.py` (+5); PERSISTENCE ← `tests/test_t1437_personal_audio_red_controls.py`, `tests/test_t1444_audit18_red_controls.py`, `tests/test_t1455_computalk1_default.py`; RECOVERY ← `tests/test_ambience_playback_path.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_t1444_audit18_red_controls.py`
+- **DOMAIN_12_VOICE**: UNIT ← `tests/test_rust_voice_store_parity.py`, `tests/test_voice_engine.py`; GUI ← `tests/test_audio_silo_isolation.py`, `tests/test_t1438_src135_red_controls.py`, `tests/test_voice_runtime.py`; PERSISTENCE ← `tests/test_t1438_src135_red_controls.py`, `tests/test_voice_runtime.py`; RECOVERY ← `tests/test_t1438_src135_red_controls.py`
+- **DOMAIN_13_PROB_LIP**: UNIT ← `tests/test_audio_source_invalidation.py`, `tests/test_master_mute_facade_t1244.py`, `tests/test_problip_core.py` (+3); GUI ← `tests/test_audio_engine_settings.py`, `tests/test_audio_packaging.py`, `tests/test_audio_pcm_transport.py` (+6); PERSISTENCE ← `tests/test_audio_packaging.py`, `tests/test_problip_store.py`; RECOVERY ← `tests/test_problip_settings.py`
+- **DOMAIN_14_AUDIO_SOUND**: UNIT ← `tests/test_addon_sounds_t1457.py`, `tests/test_ambience_playback_path.py`, `tests/test_audio_cache_race.py` (+38); GUI ← `tests/test_ambience_runtime.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_appearance_sounds_t1245.py` (+40); PERSISTENCE ← `tests/test_audio_packaging.py`, `tests/test_audit_soundpack_bounds_t1432.py`, `tests/test_bake_safe_resolution_t1478.py` (+16); RECOVERY ← `tests/test_ambience_playback_path.py`, `tests/test_ambience_workspace_ux.py`, `tests/test_appearance_sounds_t1245.py` (+15)
+- **DOMAIN_15_HOTKEYS_THEMES**: UNIT ← `tests/test_fancy_zones_ui_state.py`, `tests/test_native_routing_t1598.py`, `tests/test_pie_menu.py` (+5); GUI ← `tests/test_font_scale_t1626.py`, `tests/test_font_size_persistence_regression_t1472.py`, `tests/test_sound_event_icons.py` (+7); PERSISTENCE ← `tests/test_font_size_persistence_regression_t1472.py`, `tests/test_second_wave.py`, `tests/test_state.py` (+1); RECOVERY ← `tests/test_native_routing_t1598.py`, `tests/test_pie_menu.py`, `tests/test_rust_themes_parity.py` (+4); WINDOWS ← `tests/test_hotkey_filter.py`
+- **DOMAIN_16_PROFILE_SWITCHING**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+45); GUI ← `tests/_fresh_conflict_oracle.py`, `tests/_vs04_theme_child.py`, `tests/test_app_filter_lifetime_t1296.py` (+101); PERSISTENCE ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+54); RECOVERY ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_backup_center_ui_p0.py` (+35)
+- **DOMAIN_17_SNIPPET_LIFECYCLE**: UNIT ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core001_trash.py`, `tests/test_core002_retirement_journal.py`; GUI ← `tests/test_mt9141_audit.py`, `tests/test_new_empty_silos.py`, `tests/test_real_silo_click_scale_t1477.py` (+13); PERSISTENCE ← `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py`, `tests/test_user_regressions_20260905.py` (+2); RECOVERY ← `tests/test_audit_recovery_journal_t1437.py`, `tests/test_core002_retirement_journal.py`, `tests/test_mt9141_audit.py` (+2)
+- **DOMAIN_18_USAGE_LIMITS**: UNIT ← `tests/test_antigravity_multi_account_consumer_t1402.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_claude_reset_timezone_t1378.py` (+29); GUI ← `tests/test_codex_identity_pinning.py`, `tests/test_codex_multi_pool_ui_t1274.py`, `tests/test_freebuff_compact_prices.py` (+34); PERSISTENCE ← `tests/test_antigravity_multi_account_consumer_t1402.py`, `tests/test_audit_13_layer_t1427.py`, `tests/test_codex_cli_missing_t1512.py` (+32); RECOVERY ← `tests/test_limit_alert_copy.py`, `tests/test_modal_dialog_retirement_tnext.py`, `tests/test_reset_offers_t1360.py` (+9)
+- **DOMAIN_19_SYSTRAY_IPC**: UNIT ← `tests/test_audit_core_tickets.py`, `tests/test_ipc_grace.py`, `tests/test_ipc_server.py` (+7); GUI ← `tests/test_src101_w2002_ipc_event_loop.py`, `tests_smoke/test_app_smoke.py`, `tests_smoke/test_pre_exit_finalization_ownership.py`; PERSISTENCE ← `tests/test_instance_lock.py`, `tests/test_ipc_token_publication_t1619.py`, `tests/test_storage_isolation_p0.py` (+5); RECOVERY ← `tests/test_ipc_server.py`, `tests_smoke/test_app_smoke.py`; WINDOWS ← `tests/test_instance_lock.py`
 - **DOMAIN_20_WATCHER**: GUI ← `tests/test_clipboard_interop_t1269.py`, `tests_smoke/test_altw_upward.py`, `tests_smoke/test_ctrlw_preview.py`
-- **DOMAIN_21_INTERNATIONALIZATION**: UNIT ← `tests/test_i18n_contract_t1353.py`, `tests/test_i18n_key_inventory.py`, `tests/test_limit_ui_tr_keys_t1379.py` (+3); GUI ← `tests/test_shortcut_hover_t1410.py`, `tests/test_silo_chest_viewer.py`, `tests/test_t1312_release_ux_repairs.py` (+4); PERSISTENCE ← `tests/test_i18n_key_inventory.py`, `tests/test_limit_ui_tr_keys_t1379.py`, `tests/test_second_wave.py` (+4); RECOVERY ← `tests/test_second_wave.py`, `tests/test_shortcut_hover_t1410.py`, `tests/test_table_ux_t1462.py` (+1)
-- **DOMAIN_22_BACKUPS_RECOVERY**: UNIT ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+39); GUI ← `tests/test_app_filter_lifetime_t1296.py`, `tests/test_audit_silo_history_routing_perf_t1432.py`, `tests/test_audit_sync_fresh_cas_t1435.py` (+60); PERSISTENCE ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py`, `tests/test_audit_overflow.py` (+43); RECOVERY ← `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_recovery_journal_t1437.py`, `tests/test_db_durability.py` (+26)
+- **DOMAIN_21_INTERNATIONALIZATION**: UNIT ← `tests/test_hotkey_spec_single_source.py`, `tests/test_i18n_contract_t1353.py`, `tests/test_i18n_key_inventory.py` (+4); GUI ← `tests/test_shortcut_hover_t1410.py`, `tests/test_silo_chest_viewer.py`, `tests/test_t1312_release_ux_repairs.py` (+4); PERSISTENCE ← `tests/test_i18n_key_inventory.py`, `tests/test_limit_ui_tr_keys_t1379.py`, `tests/test_second_wave.py` (+4); RECOVERY ← `tests/test_second_wave.py`, `tests/test_shortcut_hover_t1410.py`, `tests/test_table_ux_t1462.py` (+1)
+- **DOMAIN_22_BACKUPS_RECOVERY**: UNIT ← `tests/_sandbox.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+82); GUI ← `tests/_fresh_conflict_oracle.py`, `tests/_vs04_theme_child.py`, `tests/test_app_filter_lifetime_t1296.py` (+107); PERSISTENCE ← `tests/_fresh_conflict_oracle.py`, `tests/test_audit_bundle_meta_tx_t1436.py`, `tests/test_audit_core_t1432.py` (+95); RECOVERY ← `tests/_fresh_conflict_oracle.py`, `tests/_sandbox.py`, `tests/test_audit_bundle_meta_tx_t1436.py` (+60); WINDOWS ← `tests/test_instance_lock.py`, `tests/test_t1543_d1_destination_full.py`
 
 ## Behaviour that has not been exercised
 
@@ -202,8 +202,6 @@ looked, so the ledger cannot say either way.
   - WINDOWS: no test executes against the Windows runtime surface
 - **DOMAIN_21_INTERNATIONALIZATION**
   - WINDOWS: no test executes against the Windows runtime surface
-- **DOMAIN_22_BACKUPS_RECOVERY**
-  - WINDOWS: no test executes against the Windows runtime surface
 
 ## Mechanism entrypoints no test reaches
 
@@ -214,11 +212,12 @@ test mentions at all, which no amount of import-edge coverage fixes.
 - **DOMAIN_01_APPLICATION_LIFECYCLE**: `_SettingsGroupBox`, `_SettingsPage`
 - **DOMAIN_03_PROMPT_MECHANISMS**: `_SettingsGroupBox`, `_SettingsPage`
 - **DOMAIN_07_THEMES**: `install_to_system`
-- **DOMAIN_08_SNIPPETS**: `DropVerticalWidget`, `SiloDropWidget`, `SnippetWidget`
+- **DOMAIN_08_SNIPPETS**: `DropVerticalWidget`
 - **DOMAIN_09_BUNDLES**: `show_bundle_dialog`
 - **DOMAIN_14_AUDIO_SOUND**: `AmbienceRuleDialog`
-- **DOMAIN_17_SNIPPET_LIFECYCLE**: `DropVerticalWidget`, `SiloDropWidget`, `SnippetWidget`
+- **DOMAIN_17_SNIPPET_LIFECYCLE**: `DropVerticalWidget`
 - **DOMAIN_18_USAGE_LIMITS**: `install_status`
+- **DOMAIN_22_BACKUPS_RECOVERY**: `BackupHistoryDialog`, `_BackupProgress`
 
 ## LIFECYCLE mechanisms (SRC-129, SRC-131, SRC-132)
 
