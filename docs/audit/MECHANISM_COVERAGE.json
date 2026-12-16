@@ -2,11 +2,148 @@
  "schema_version": 3,
  "audit_campaign": "TOTAL MECHANISM AUDIT AND AUTONOMOUS REPAIR",
  "baseline_version": "0.8.72",
- "source_identity": "22d11969028c971d3087fdf3a8d543a15e7e3f9d",
- "record": null,
+ "source_identity": "483139b410bfdc9d90a234976173ad4894a4fbc8",
+ "record": {
+  "path": "build/evidence/xxiv/full_suite_gate.xml",
+  "sha256": "a50bde0763932ccabd8809e0858de29e8b24f548b74948664751fdf18a9db5de",
+  "module_sha256": {
+   "src/fastprompter/core/ambience_engine.py": "804d06ac83f2d3238ec2ed33f41972cc5eb925235b7278485d3d06f8a1f86897",
+   "src/fastprompter/core/ambience_store.py": "90328316daa76754a1399a2b1a4a5719a8f59544baf0bbaf242bbad6f3bf67db",
+   "src/fastprompter/core/audio_hub.py": "aa663551241b4632fb0050fba0859bcafe828cd5a6390fc7b8245f71640945cf",
+   "src/fastprompter/core/audio_level.py": "2a5edb029a5952fb8cfd5ace5beebd86b060c907e9d10e9ff2a56f5344935465",
+   "src/fastprompter/core/audio_render.py": "819af8f80a58a69e2b66a65acd29b66628fd2def84bf609b70ab4fb1fa4ff767",
+   "src/fastprompter/core/config.py": "886806487a4c2b25dba8407f211291a140eb0cdfe06412ed089b34295ed2517e",
+   "src/fastprompter/core/ctrlw.py": "a6884fe5062424af56f6bf68d9d224aa78feab6d8b15677d46eea32ff890edf7",
+   "src/fastprompter/core/default_profile.py": "f9c33f28c5ff49cea70215071807a17e0902a2293856be30ea664abdce47aba7",
+   "src/fastprompter/core/hotkey_filter.py": "6f54fd11806d2ff9747b13f8a9b3719e7b961796cbb4998b11cf693901e28dc4",
+   "src/fastprompter/core/hotkeys.py": "4c1827090692b012b90b4192f7481635c7e7c2465eb51fe5cd45456a20467358",
+   "src/fastprompter/core/i18n/__init__.py": "3a5afe71d279364708bbb333051dc5133991f92f5472067e76b76422c0db8667",
+   "src/fastprompter/core/i18n/_compat.py": "b56fe8fa03551cbb433ecce6486984686f4561ef962c69e3657c28c0a41e190e",
+   "src/fastprompter/core/i18n/_container.py": "f7e79cfe9c2c00d31c0762d13a8f46ddd09f50f31e861aee35e421f6543db817",
+   "src/fastprompter/core/i18n/_engine.py": "67c695ddf1a81a925a8421b60fbd30f53aa7c089558b5ee1f3c2309ffbc0bc98",
+   "src/fastprompter/core/i18n/ar.py": "7e781f3cae9c4b3055cef705dc0b0a96d7f214ec1a838e04aed829482973f580",
+   "src/fastprompter/core/i18n/bg.py": "7b7fcc24e829667d0c105a9f728a9ca6e630857b97110c1d88990a22beb2257e",
+   "src/fastprompter/core/i18n/cs.py": "10fbe1280936f2b0aa4a996d868206f92e695d189fd19764651675b3cc35079b",
+   "src/fastprompter/core/i18n/da.py": "df820a1b7c99f6687efdc725ff9638e3540902a10a0d2b92efc3ea92ed4e6fb5",
+   "src/fastprompter/core/i18n/de.py": "efafcc8eeffa4c062cd3f16f57231fb9b4f9284a468a9f3a371ba053c20f3573",
+   "src/fastprompter/core/i18n/ded.py": "efbd0796ffb3e401d97c6891322633950cdbd9ba2e763a6d84ee0f3eac334daf",
+   "src/fastprompter/core/i18n/el.py": "11a2f282dda7914e5b2106e75de74b85cbeadda29f9537afe6bbb6e4fa6ac0db",
+   "src/fastprompter/core/i18n/en.py": "bb26bfdcea149335fb3756a0f97d5c8a546d6ca108f8f40053aa2a0f04ff0e76",
+   "src/fastprompter/core/i18n/est.py": "226fe96bc06ee2ff1c6a470158f79f772f4ea87c6f0c36769acf9ed7371c0b7f",
+   "src/fastprompter/core/i18n/fi.py": "f901e5bbaa45e3eaf5e535ae9e4e78b768fd8d61f86fe0069941762314c466a2",
+   "src/fastprompter/core/i18n/fra.py": "d5d6bb693d4e76b3401fb54f51614c1ec54e346e7554ac7075676740197a827b",
+   "src/fastprompter/core/i18n/he.py": "e9fb6a2224ee3c043b1cb7f81bf0e37b9032f12df04741c543db30a3045f9c02",
+   "src/fastprompter/core/i18n/hi.py": "fea33f6d40c0a8072f2a4b00330a170feaaabfcb1f5e78207b188977cff3e6cd",
+   "src/fastprompter/core/i18n/hr.py": "e9057c91645c5a99864c3d2386a7fc5357f0c92880bab050a28e1c954ef08961",
+   "src/fastprompter/core/i18n/hu.py": "9a58f97f3da00696f75d08b6cac93142e3a33490891df6828a4b6d9b0785a02e",
+   "src/fastprompter/core/i18n/id.py": "f80439416ae9ddc36efe4d1de2469aed6e9fb6c2905530f4f1a7842e3a464102",
+   "src/fastprompter/core/i18n/it.py": "ea6584b90024e333735ff141783c997a7e84adec11ba611164e885e208fd7ffe",
+   "src/fastprompter/core/i18n/ja.py": "83a3cad70a490e9f3bddc6d099fbbaa7421e934dc208181e5d46c2e35c6b5eab",
+   "src/fastprompter/core/i18n/ko.py": "0fbe4364d7318040744b3044cee3372def3443258040704415135a416883e14f",
+   "src/fastprompter/core/i18n/nl.py": "acd0847d0f1836285f60cfd54583c85bd1e66eb4ccac48abeec93f7bea30877b",
+   "src/fastprompter/core/i18n/no.py": "7dc28d8ac2cab3885485c459908cbac25ceed56e5a46125d07772d097de71d68",
+   "src/fastprompter/core/i18n/pl.py": "42c4e95398ab39286fe2a9811830e81839ff5cfb18423213750653272510155b",
+   "src/fastprompter/core/i18n/pt.py": "ebd06c66392dddf50fbc84dd1d2c74e8c2f2b696224a3ff284961842b175424e",
+   "src/fastprompter/core/i18n/ro.py": "6dab9c12bef4b4883c9950eed687018a42198e99f0735e8facfbd654630b0b18",
+   "src/fastprompter/core/i18n/ru.py": "8da4db491a9067b566c6419325db2aefd7415e6f9f95b14ad90404057c099010",
+   "src/fastprompter/core/i18n/sk.py": "298d2de4a74b8c1da399f7ae003fe50deee608928868ce3c7c65d95377b37877",
+   "src/fastprompter/core/i18n/spa.py": "a8c602a5e0def4dfe2a187d37b81b5d5bd6d0237495614e3b1c474e352b66326",
+   "src/fastprompter/core/i18n/sv.py": "d547788b188b8bea27e5d8aa038d82111017f7e3f1ff78c0b28fdfd6cdbe647a",
+   "src/fastprompter/core/i18n/th.py": "56a41431a6f094a3e15564e55ec2ceb6453b6c255edfd57b2372aaf0ef31e24b",
+   "src/fastprompter/core/i18n/tur.py": "2d04d9b1b884fe743dc82737d2d848c9f10fbff28c10dd9098a874cdba90e85a",
+   "src/fastprompter/core/i18n/ukr.py": "ef1c6fa38c03b99020e24c7497f446aa6b74822ac2116e7ea6ec2ebbdb84bcdc",
+   "src/fastprompter/core/i18n/vi.py": "51285a9b5129033496ed72ebc0517d1ab5c5de4cd7bab5092791015b740389b0",
+   "src/fastprompter/core/i18n/zh.py": "36cfc3c801c531ebc7dcd4a134107a743a936c291e6f66f5df2b776488807425",
+   "src/fastprompter/core/instance_lock.py": "168bfcf87fdd3fff336d6cb9163a167c0683edee50b68cc8beeda13730467a13",
+   "src/fastprompter/core/ipc_server.py": "fade8f756070d4636f8560608f4a4a937a9e2461dfe6114f38de91738b349178",
+   "src/fastprompter/core/problip.py": "1c0e40f2880f3803f6cc48d0b4773eace47b3e8c5558f64ff9fb937e64e4d6a2",
+   "src/fastprompter/core/problip_store.py": "3a75e4d7938423f7196323a76b6b2c5282c5c6f8cb85aae8a3c549b360c04f71",
+   "src/fastprompter/core/profile_flags.py": "94c0896fd7519c625eef679d362659ac433ba6bd2a5565ec21451df0abd02e54",
+   "src/fastprompter/core/project_sync.py": "a2a623f13f95b9aaaf1d21a6507823fa107722fab70a68a34ecb5a276a8121bd",
+   "src/fastprompter/core/silo_bundle.py": "f661086af129ba28e53447570dd0e768815ee1a9a6a08739214fbf0c145054a7",
+   "src/fastprompter/core/silo_coverage.py": "76ff12e784629845e6dd08f1e409fa257708f85139f0a8db17e6ae7b2cd32e5a",
+   "src/fastprompter/core/silo_export.py": "126c3b706fc2cab3e46a90e6be6e277a51a6ae85308fc38ee4698e666dbff264",
+   "src/fastprompter/core/silo_index.py": "e5034a16dac50b0a0b161d0507f01cf0ccd7b90baacc30cdbb866a7b6b84a468",
+   "src/fastprompter/core/silo_presets.py": "258b5bfcee0b9e576fd154961585f1779f51cf15dc50ec525db8f94e56ee8ea0",
+   "src/fastprompter/core/sound_dependencies.py": "8642a84f5ddb68e5e6d9853a4436df217b63c0e45209ddadfeb46c4721b52e65",
+   "src/fastprompter/core/sound_library.py": "65760bcc1aaa41bcad1ea2abe392b11305f2f318be797747089b21034419206f",
+   "src/fastprompter/core/sound_manager.py": "2bd1fb791f28684555fbb29a6026bb16721e71bfe5d560821ea9c8ae64605f04",
+   "src/fastprompter/core/sound_presets.py": "0f05300b400cf7b697c5a739d994ca491c62e176dc3a657b84eeedcaffe3cffc",
+   "src/fastprompter/core/state.py": "5163fdbc2a00a9897a4605e5fc921aed78ff50bb47f04ea04037a18f0c86b483",
+   "src/fastprompter/core/translations.py": "4bad56a7b625824e3048f1489eeb8c3bb59cf692eeafd5863d32467c9c769653",
+   "src/fastprompter/core/usage_limits/__init__.py": "e2fd55a052c0f4b19868b2838802065589855ac3c155382881131213c764d608",
+   "src/fastprompter/core/usage_limits/claude_statusline.py": "21f62bce86b55c3583808993c16af3d9390a7fb074117e9246a34389957c3fe6",
+   "src/fastprompter/core/usage_limits/cli_tools.py": "3d6ee1acc9775b14520e89148c2bf2107d462ce92e9097926be9f3fee317d977",
+   "src/fastprompter/core/usage_limits/freebuff_format.py": "30397a0ba56b61548235cfa808fd94f8cd84584a34d85f95c38455488f04760d",
+   "src/fastprompter/core/usage_limits/identity.py": "dcd33b8fd932d102d3ac7b864e0620676056093dbd3e098ca535c420f19b430d",
+   "src/fastprompter/core/usage_limits/model.py": "42a40306c69f7e6c60d478b74d14e8338bbc961b9386a24d301a767d1dfd097c",
+   "src/fastprompter/core/usage_limits/notifications.py": "8a53e77bb817539b94bcbe736081fada2941c11db5708fee0b95d3bada16f1d4",
+   "src/fastprompter/core/usage_limits/providers/__init__.py": "17af1419a3e2decfa555b8379fbab6a892bd4925811a7b9b78f01d8680ba0bc0",
+   "src/fastprompter/core/usage_limits/providers/_antigravity_brain.py": "58031ded3e1fea4831d8a2da06daf284813e03d9a1b102ba854a055e501dd972",
+   "src/fastprompter/core/usage_limits/providers/_antigravity_cli.py": "a456f81a9108f4736eb4d3ba065c239f6ab3181f840654a58088ac3f5f436f63",
+   "src/fastprompter/core/usage_limits/providers/_claude_cli.py": "42c7ec05fb3c66d8d6d85e57c7f0013f4e6ff9eb057762f51292c8c64d2dc8bf",
+   "src/fastprompter/core/usage_limits/providers/_claude_desktop.py": "a9d662572ea4a2704c850d5b1f64ee0f49d85e439c77657da497876c8e202c6e",
+   "src/fastprompter/core/usage_limits/providers/_claude_transcripts.py": "ec8728c8be6f9312e02b4e1f94f4d19ea348a0987ea761a34b229ab2ac37c3b6",
+   "src/fastprompter/core/usage_limits/providers/_codex_probe.py": "36e334dea9f35f7db4afe8763bebd5c9721c5d01631c9f38718507eb650f60ce",
+   "src/fastprompter/core/usage_limits/providers/_freebuff_http.py": "96dc4d514b7141194df7f385ad46b034cf7d221c03e507cbcd3734a66b21be7c",
+   "src/fastprompter/core/usage_limits/providers/_zcode_http.py": "8ae806466dd65c441f3ca17bf2506af78de7fbcc610a859925b18810364c9a27",
+   "src/fastprompter/core/usage_limits/providers/antigravity.py": "ba7bd45a5c625d6bcdfe9a0366ef6570ebff054d9912025ea75759caf44876c7",
+   "src/fastprompter/core/usage_limits/providers/claude.py": "1ffe170b340cfc7609364499939b7b1d779a990edd937d7566de07c61aa5f02d",
+   "src/fastprompter/core/usage_limits/providers/codex.py": "78835e5e9edd6ce0fa3671bd3a20046c6858894379e5b316666c687cefdc2fb7",
+   "src/fastprompter/core/usage_limits/providers/freebuff.py": "995ca8b1694783ef9ab3f00279387d4f3474cccb0de832f5018d674a0d69d537",
+   "src/fastprompter/core/usage_limits/providers/shared_snapshot.py": "7760c7a6aba887895ccfacf5ac7d4c4f4126342fb2f8f1ffedcf72086feab130",
+   "src/fastprompter/core/usage_limits/providers/zcode.py": "662891aae672c148135483194aaeb3ee558dfcf6bbb23a17372127a57a78a5ce",
+   "src/fastprompter/core/usage_limits/sai_accounts.py": "257c5b5b13bba0c99794bb6c3f01d43c74f926e5bce62b1aef453607960513d5",
+   "src/fastprompter/core/usage_limits/service.py": "4c62986dccbb54a5e6f4e314702ce4ad82c0d7f77fd9a3d779458c33a42b5a3b",
+   "src/fastprompter/core/usage_limits/troubleshooter.py": "8f7bd101c22b2df942b483cd8741d71c709c1070d7251973a7a10ebea59be5c9",
+   "src/fastprompter/core/voice_engine.py": "f6eb99ee6338f7b98768929f2fe0d3712522c2f9eea17965c126f0cd105b3cd3",
+   "src/fastprompter/core/voice_store.py": "83c605e5ec07b73be76aeb35262bd1cba2619164e3a7d6c773c4b0de280171e3",
+   "src/fastprompter/core/win_clipboard.py": "e18dd05c334957e5ce0c636e38c890ad6c89cc523e91bd55448ab7ca3d811965",
+   "src/fastprompter/main.py": "b747d0541a2eb07b50aa9f67a1fbd3493a7c4d6994d6d0e66ddd474442b30b3c",
+   "src/fastprompter/sound/problip/__init__.py": "2b3a93c5663687444516a2c6707769048431fad8ab34980d7f5be79e7ea2e5d4",
+   "src/fastprompter/sound/problip/catalog.py": "9e3d3c68decea4d5d1bcead57702de50383198ca911fd304a6119ab7d2c34433",
+   "src/fastprompter/theme/themes.py": "e5634c5ff21f0d200173f591d892e3f069943843801e4e91b7c93687098d8f1f",
+   "src/fastprompter/ui/ambience_controller.py": "bce737a204f038f976f05c28bb7596fb89693402f64fb80ac587bd36c603f7c1",
+   "src/fastprompter/ui/audio_hub_pages.py": "17c9ca06002f19d8d85c3ca4c334387de9d7ed426a20bda95999900e396ac54c",
+   "src/fastprompter/ui/backup_dialog.py": "fc08a81ba8ef98867c69e9b344434c9d1f180277abaefa0e64ec473521dd63bb",
+   "src/fastprompter/ui/clipboard_watch.py": "8d2a7673d9877664bcecf6db66519a9a57088ad7e80f5ab17e9ca3d9572ecdad",
+   "src/fastprompter/ui/cursor_theme.py": "2ea0e871dadb79d4809493e6017056c583fdf15cad16294ec37593fc2c630194",
+   "src/fastprompter/ui/fancy_zones.py": "cc317b099aeba63dc467833c8717c808252a603900437d2f44f00e3320015cb9",
+   "src/fastprompter/ui/hotkey_mixin.py": "e32187c6fb366287d156c5d07531bd13328c96d7ec6c79487cbe6efae2878d37",
+   "src/fastprompter/ui/hotkey_spec.py": "11509e85037db109c2317cab006efb4c80a26b130863d6459139bd5a0ca56b91",
+   "src/fastprompter/ui/limit_account_selector.py": "4bbaefc5907c6689ac0871f392e60aa545e75dfac5d6d6806493c48ab5b097dd",
+   "src/fastprompter/ui/limit_gauges.py": "9f686ab63b65c96656763b9903b445306d81157f05941edbd1dc542f047a01cd",
+   "src/fastprompter/ui/limit_hover_card.py": "26eeb583871d908646d0a11384dc1e47f1c09a9043caa2495c654d379460c56a",
+   "src/fastprompter/ui/limit_overview.py": "2f321fe22545effc1a526b0b119537c4b344776de07bf3ade07e38494373dc1b",
+   "src/fastprompter/ui/limit_settings_dialog.py": "dc3c1cf3d14e2e05931dd12e47a9cfa5587adf8b347ca703d614c6a9a5955acc",
+   "src/fastprompter/ui/problip_controller.py": "ca8af3f019de98f0328e0d713109fd8f94f0290830b8a595aa793a63cec65b6e",
+   "src/fastprompter/ui/project_numbox_reorder.py": "9814c39936e68c558df5d8a93cefda6738ef465dd443e0656da03b0771b528d3",
+   "src/fastprompter/ui/qt_lifetime.py": "d667a00ff72b1463e23e985bfae291f70edea58ec02e9caed0e558a04ac16ed7",
+   "src/fastprompter/ui/qt_style.py": "dcd6fef2abb090fbf7486f7b80cde5510531c4d41d58bea6c38f5b5814813cae",
+   "src/fastprompter/ui/search_mixin.py": "f22d57ac40e2fbe84e9b991ac6dde91b1ce9aa6ed129a653c714d1539b2889b1",
+   "src/fastprompter/ui/send_selection_mixin.py": "87118d32315921a06659100137d023474dc61d557e333c9422765a9d0aa99719",
+   "src/fastprompter/ui/shortcut_display.py": "23900b4e5f33e32df9f4d1551b77f491d4439dbba08e8e46117378e62b9b5756",
+   "src/fastprompter/ui/silo_bundle_actions.py": "10c33ac713aeeef29c659cfe6c898c7ee06131c5b2f22695750918ee1fedfa70",
+   "src/fastprompter/ui/silo_bundle_dialog.py": "5c0a78354a84a000cee680fc40e1448acf4b67d5391d295dca22d1ceec333893",
+   "src/fastprompter/ui/silo_chest.py": "530254eab4c84e7171f85b4eaa7c7bb634f6b6d359ea9f4e84ce92e238fbb680",
+   "src/fastprompter/ui/silo_region.py": "65bd1ed1c3d26302b5c4eeca1cc1b3d430fc12dc45e291b3d19a60a1d94a463f",
+   "src/fastprompter/ui/snippet_ops_mixin.py": "8f5ec4214a6d32b6164384dd3cde84c7be5a536e25b78dea90255f3a1fce0cff",
+   "src/fastprompter/ui/snippet_panel.py": "13b6c28af0aa3c36d09235c4725f947e9c93a0cd091ba3bd9cdd5d7297e0bed7",
+   "src/fastprompter/ui/sound_settings_dialog.py": "786308d71213ee3c21ea57c3f77b41d753c63da873ed1629688c8ee0fb62c2b5",
+   "src/fastprompter/ui/theme_mixin.py": "448d7f811fc773d94d6b8efbde4d3290f9e0521f66bfde473b12df4d6dedbd30",
+   "src/fastprompter/ui/tray_mixin.py": "dd490a567168dcccdb19f0bdf5d2d9c802389d56c70a14b4c8e46ac8d1a8b502",
+   "src/fastprompter/ui/voice_controller.py": "36ebfa94f9a7825065d3db4331309fef1c119799999f7291f162496e6ab1405f",
+   "src/fastprompter/ui/windows_autostart.py": "e57b831b76ba5f12585f9f815abf23cfa290a97407e825aeba1b6ee3ec9a5ccc",
+   "src/fastprompter/utils/backup_config.py": "2af003b0b7b2810e5de8a17095428d18029f2e9f62c5015db38665919801b393",
+   "src/fastprompter/utils/db_backup.py": "60b3de72c5dd14a0a396a15d51c7223c8f53c7ac0e420aef74431b8e9946d31b",
+   "src/fastprompter/utils/path_safety.py": "6bb884e085132d82072a436a79e75061bca872b36fbaf57712f3dd036414e474",
+   "src/fastprompter/utils/portable_backup.py": "da6259d90d16882d469e51605f391ad7cc80f0644dc40672084c3d3fa47e2130",
+   "src/fastprompter/utils/storage_context.py": "febd50428441d8993f59b4cc9b182c7ef68302d375de1a6cea4c9585505b7059"
+  }
+ },
  "provenance": {
   "state": "UNKNOWN",
-  "reason": "no JUnit XML supplied"
+  "reason": "no run record beside full_suite_gate.xml"
  },
  "method": {
   "test_selection": "parsed import edges (ast.Import, ast.ImportFrom, plus fastprompter.* string literals); no filename globs",
@@ -212,9 +349,9 @@
     "tests_smoke/test_worker_shutdown_waits.py"
    ],
    "test_count": 2975,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -866,9 +1003,9 @@
     "tests_smoke/test_transfer_wave.py"
    ],
    "test_count": 2654,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1333,9 +1470,9 @@
     "tests_smoke/test_worker_shutdown_waits.py"
    ],
    "test_count": 2837,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1817,9 +1954,9 @@
     "tests_smoke/test_audit_visual_pipeline_perf_t1432.py"
    ],
    "test_count": 657,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1891,9 +2028,9 @@
     "tests/test_t1439_mechanism_ledger_red_controls.py"
    ],
    "test_count": 109,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1971,9 +2108,9 @@
     "tests_smoke/test_audit_regressions.py"
    ],
    "test_count": 732,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2061,9 +2198,9 @@
     "tests_smoke/test_toast_palette.py"
    ],
    "test_count": 970,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2175,9 +2312,9 @@
     "tests_smoke/test_silo_colors_per_tab.py"
    ],
    "test_count": 764,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2325,9 +2462,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 1034,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2456,9 +2593,9 @@
     "tests/test_t1444_audit18_red_controls.py"
    ],
    "test_count": 173,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2535,9 +2672,9 @@
     "tests/test_t1475_ambience_hub_failure.py"
    ],
    "test_count": 299,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2610,9 +2747,9 @@
     "tests/test_voice_runtime.py"
    ],
    "test_count": 107,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2682,9 +2819,9 @@
     "tests/test_problip_store.py"
    ],
    "test_count": 214,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2839,9 +2976,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 1934,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3094,9 +3231,9 @@
     "tests_smoke/test_toast_palette.py"
    ],
    "test_count": 959,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3336,9 +3473,9 @@
     "tests_smoke/test_transfer_wave.py"
    ],
    "test_count": 2640,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3655,9 +3792,9 @@
     "tests_smoke/test_silo_colors_per_tab.py"
    ],
    "test_count": 751,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3841,9 +3978,9 @@
     "tests_smoke/test_header_launch_density.py"
    ],
    "test_count": 1885,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4128,22 +4265,12 @@
    ],
    "acceptance": {
     "behavioural": {
-     "status": "UNSUPPORTED",
-     "reasons": [
-      "tests/test_t1441_hover_compact.py::TestHoverShowsTheDetailTable::test_hover_opens_the_detail_view_not_a_summary: no recorded run to check the case against",
-      "tests/test_t1441_hover_compact.py::TestHoverShowsTheDetailTable::test_the_detail_view_enumerates_every_account: no recorded run to check the case against",
-      "tests/test_t1441_hover_compact.py::TestNoCompactMachineryRemains::test_the_card_has_no_compact_or_expand_state: no recorded run to check the case against",
-      "tests/test_t1441_hover_compact.py::TestRefreshKeepsTheOpenViewCurrent::test_refresh_still_renders_the_detail_view: no recorded run to check the case against",
-      "tests/test_usage_limits_gauge_layout.py::TestIdentityLabelsSurviveACrowdedRow::test_the_fit_check_and_the_painter_agree_on_the_plan: no recorded run to check the case against",
-      "tests/test_usage_limits_gauge_layout.py::TestIdentityLabelsSurviveACrowdedRow::test_labels_are_painted_ink_not_just_reserved_width: no recorded run to check the case against"
-     ]
+     "status": "PARTIAL",
+     "reasons": []
     },
     "visual": {
-     "status": "UNSUPPORTED",
-     "reasons": [
-      "tests/test_t1441_hover_compact.py::TestHoverShowsTheDetailTable::test_twelve_accounts_are_all_present_and_the_card_stays_capped: no recorded run to check the case against",
-      "tests/test_usage_limits_gauge_layout.py::TestIdentityLabelsSurviveACrowdedRow::test_a_crowded_row_still_paints_some_labels: no recorded run to check the case against"
-     ]
+     "status": "PARTIAL",
+     "reasons": []
     }
    }
   },
@@ -4174,9 +4301,9 @@
     "tests_smoke/test_pre_exit_finalization_ownership.py"
    ],
    "test_count": 668,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4249,9 +4376,9 @@
     "tests_smoke/test_ctrlw_preview.py"
    ],
    "test_count": 64,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "NOT_EXERCISED",
     "GUI": "EXERCISED",
@@ -4314,9 +4441,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 858,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4590,9 +4717,9 @@
     "tests_smoke/test_transfer_wave.py"
    ],
    "test_count": 3171,
-   "status": "MAPPED",
+   "status": "VERIFIED",
    "defects": [],
-   "next_action": "record a run: --record <junit.xml>",
+   "next_action": null,
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -5021,16 +5148,16 @@
   "total_test_count": 7459,
   "unmapped_failures": {},
   "by_status": {
-   "MAPPED": 22
+   "VERIFIED": 22
   },
   "by_acceptance": {
    "behavioural": {
     "NOT_EXERCISED": 21,
-    "UNSUPPORTED": 1
+    "PARTIAL": 1
    },
    "visual": {
     "NOT_EXERCISED": 21,
-    "UNSUPPORTED": 1
+    "PARTIAL": 1
    }
   },
   "planes_exercised": {
