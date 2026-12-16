@@ -189,7 +189,6 @@ def _restore_app_typography():
     the accumulated history of the whole suite.
     """
     from PyQt6 import sip
-    from PyQt6.QtCore import QEvent
     from PyQt6.QtWidgets import QApplication
 
     app = QApplication.instance()
@@ -202,15 +201,13 @@ def _restore_app_typography():
         yield
     finally:
         try:
-            for widget in list(app.topLevelWidgets()):
-                if widget in before_tops or sip.isdeleted(widget):
-                    continue
-                try:
-                    widget.close()
-                    widget.deleteLater()
-                except Exception:
-                    pass
-            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            from _qt_retire import retire
+            leaked = [
+                widget for widget in app.topLevelWidgets()
+                if widget not in before_tops and not sip.isdeleted(widget)
+            ]
+            if leaked:
+                retire(*leaked)
         except Exception:
             pass
         try:
