@@ -89,8 +89,13 @@ def test_shutdown_cancels_probes_that_never_started():
         # Wait until the pool is saturated and the rest are queued.
         for _ in range(3):
             assert provider.entered.acquire(timeout=BOUND_S)
-        with service._lock:
-            futures = list(service._active_futures)
+        deadline = time.monotonic() + BOUND_S
+        while time.monotonic() < deadline:
+            with service._lock:
+                futures = list(service._active_futures)
+            if len(futures) == len(accounts):
+                break
+            time.sleep(0.01)
         assert len(futures) == len(accounts)
 
         provider.release.set()
