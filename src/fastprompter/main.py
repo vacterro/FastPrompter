@@ -14323,7 +14323,7 @@ class FastPrompter(
             sizes[idx] = restored
             self.sidebar_visible = True
             self.set_setting(key, list(sizes))
-        self.left_panel.setMinimumWidth(minimum)
+        self.left_panel.setMinimumWidth(0 if collapsed else minimum)
         self.splitter.setSizes(sizes)
         self.mark_dirty("settings")
 

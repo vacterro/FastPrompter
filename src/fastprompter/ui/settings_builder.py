@@ -1290,7 +1290,7 @@ def build_settings_tabs(self):
     hdr_row.addWidget(self.le_hdr_fmt)
     btn_hdr_edit = _tr_button("Edit…", getattr(self, "_current_lang", "EN"))
     _set_tr_tooltip(btn_hdr_edit, "Open the header format editor (placeholders, presets, live preview)", getattr(self, "_current_lang", "EN"))
-    # T-1639: translated labels vary in length ("Muuda…", "Редактировать…");
+    # T-1639: translated labels vary in length ("Muuda..." / Russian Edit);
     # a fixed 44 px clipped them. Let the button take its text size hint.
     btn_hdr_edit.setMinimumWidth(44)
     btn_hdr_edit.clicked.connect(self.open_header_format_editor)

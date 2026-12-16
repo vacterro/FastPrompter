@@ -96,7 +96,15 @@ def test_audit_01_committed_inventory_matches_the_generator(ledger_mod, derived)
     mod = ledger_mod
     ledger = derived
     on_disk = (ROOT / mod.INVENTORY).read_text(encoding="utf-8")
-    assert mod.render_inventory(ledger) == on_disk
+    # The Commit line records the HEAD the document was generated at; a
+    # committed artifact necessarily carries the parent commit hash, so it
+    # moves on the very next commit. Everything else must match byte-for-byte.
+    def _without_commit_stamp(text):
+        return chr(10).join(
+            line for line in text.splitlines()
+            if not line.startswith("Commit: `"))
+    assert (_without_commit_stamp(mod.render_inventory(ledger))
+            == _without_commit_stamp(on_disk))
 
 
 def test_audit_01_verify_exits_zero_on_this_tree():

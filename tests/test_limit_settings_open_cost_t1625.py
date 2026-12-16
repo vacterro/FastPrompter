@@ -1,7 +1,7 @@
 """T-1625: opening AI Limit Settings must not preload the whole sound library.
 
-Operator report: "AI Limit settings открывается 7 секунд и другие подобные
-дополнительные окна. Нужно ускорить."
+Operator report: "AI Limit settings opens in 7 seconds, and other similar
+dialogs too. It must be faster."
 
 Measured cause: every alert row built a QComboBox and pushed ~530 sound
 entries into it while the dialog was being constructed. With one low and one

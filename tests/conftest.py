@@ -177,6 +177,37 @@ def _qt_lifetime_trace(request):
         pass
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _restore_app_typography():
+    """Undo window construction's shared-QApplication side effects per module.
+
+    Building the real FastPrompter window calls ``QApplication.setFont``,
+    ``setStyleSheet`` and (since T-1639) ``setPalette``; closing the window
+    undoes none of them. Left behind, the 10-11pt app font and theme sheet
+    reflow every later QTextDocument (hover geometry, shared-document wrap)
+    and enlarge layouts until clicks miss their targets. Snapshot at module
+    entry and restore at exit, when the module's own window fixtures are gone.
+    """
+    from PyQt6.QtWidgets import QApplication as _QApp
+    app = _QApp.instance()
+    if app is None:
+        yield
+        return
+    font, sheet, palette = app.font(), app.styleSheet(), app.palette()
+    try:
+        yield
+    finally:
+        try:
+            if app.palette() != palette:
+                app.setPalette(palette)
+            if app.font() != font:
+                app.setFont(font)
+            if app.styleSheet() != sheet:
+                app.setStyleSheet(sheet)
+        except RuntimeError:
+            pass
+
+
 @pytest.fixture(autouse=True, scope="session")
 def mute_sounds():
     """Silence all tests by mocking the underlying audio players."""

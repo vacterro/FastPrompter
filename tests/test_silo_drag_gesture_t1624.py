@@ -1,6 +1,6 @@
 """T-1624: dragging a silo row must start an internal silo drag.
 
-Operator report (2026-12-14): "Не работает перетасовка silos перетягиванием" —
+Operator report (2026-12-14): "Dragging silos to reorder them does not work" —
 dragging a silo row does not reorder it.
 
 The existing controls (T-1506, T-1313) drive ``SiloDropWidget.dropEvent``

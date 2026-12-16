@@ -1758,7 +1758,7 @@ class SiloDropWidget(QWidget):
         for i, btn in enumerate(btns):
             near, far, extent = self._axis(btn.geometry())
             if coord <= far:
-                midpoint = near + (extent // 2)
+                midpoint = near + ((extent - 1) // 2)
                 return "move", i if coord < midpoint else i + 1
         return "move", len(btns)
 

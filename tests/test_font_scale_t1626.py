@@ -2,9 +2,9 @@
 
 Operator report (2026-12-14):
 
-* "Изменение размера шрифта меняет лишь шрифт редактора, а должно вообще всё
-  в программе."
-* "Ctrl + (-/+) ничего не делают."
+* "Changing the font size only changes the editor font; it should change the
+  whole program."
+* "Ctrl + (-/+) do nothing."
 
 Two separate defects, both measured on this tree:
 

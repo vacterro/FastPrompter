@@ -212,15 +212,21 @@ def test_del_category_rolls_back_retired_folders_on_cleanup_failure(
 
 
 def test_category_files_dir_returns_none_on_unreachable_root(win, monkeypatch):
+    had_root = "files_root" in win.data
     kept_root = win.data.get("files_root")
     kept_map = dict(win.data.get("category_file_dirs", {}))
+    kept_probe = getattr(win, "_files_root_probe", None)
     try:
         win.data["category_file_dirs"] = {}
         win.data["files_root"] = os.path.join(_tmpdir, "no-such-share")
         assert win._category_files_dir("Main") is None
     finally:
-        win.data["files_root"] = kept_root
+        if had_root:
+            win.data["files_root"] = kept_root
+        else:
+            win.data.pop("files_root", None)
         win.data["category_file_dirs"] = kept_map
+        win._files_root_probe = kept_probe
 
 
 def test_category_files_dir_returns_persisted_component_without_probe(win):
@@ -385,11 +391,23 @@ def test_undo_failure_in_earlier_batch_is_not_masked(win, monkeypatch):
 # ============================ P1-8: hotkey status truth ==================
 
 
+class _FakeUser32:
+    def __init__(self, register=None, unregister=None):
+        self._register = register or (lambda *a: 0)
+        self._unregister = unregister or (lambda *a: 1)
+
+    def RegisterHotKey(self, hwnd, hk_id, mod, vk):
+        return self._register(hwnd, hk_id, mod, vk)
+
+    def UnregisterHotKey(self, hwnd, hk_id):
+        return self._unregister(hwnd, hk_id)
+
+
 def test_hotkey_registration_failure_is_reported(win, monkeypatch):
     from fastprompter.ui import hotkey_mixin as hm
 
-    monkeypatch.setattr(hm.ctypes.windll.user32, "RegisterHotKey",
-                        lambda *a: 0)
+    monkeypatch.setattr(hm.ctypes, "WinDLL",
+                        lambda *a, **k: _FakeUser32(lambda *args: 0))
     assert win._register_single("Alt+X", 1) is False
     assert 1 not in win.registered_hotkeys
 
@@ -397,11 +415,10 @@ def test_hotkey_registration_failure_is_reported(win, monkeypatch):
 def test_hotkey_registration_success_is_reported(win, monkeypatch):
     from fastprompter.ui import hotkey_mixin as hm
 
-    monkeypatch.setattr(hm.ctypes.windll.user32, "RegisterHotKey",
-                        lambda *a: 1)
+    monkeypatch.setattr(hm.ctypes, "WinDLL",
+                        lambda *a, **k: _FakeUser32(lambda *args: 1))
     assert win._register_single("Alt+X", 1) is True
     assert 1 in win.registered_hotkeys
-    hm.ctypes.windll.user32.UnregisterHotKey(0, 0)
     win.registered_hotkeys.clear()
 
 
@@ -421,8 +438,13 @@ def test_hotkey_unregister_failure_is_reported(win, monkeypatch):
     def fake_unregister(hwnd, hk_id):
         return unreg.get(hk_id, 1)
 
-    monkeypatch.setattr(hm.ctypes.windll.user32, "UnregisterHotKey",
-                        fake_unregister)
+    # Re-registration of id 2 must refuse (still bound in the fake OS) and
+    # must NOT create an untracked stale binding; model == fake-OS truth.
+    def fake_register(hwnd, hk_id, mod, vk):
+        return hk_id != 2
+
+    monkeypatch.setattr(hm.ctypes, "WinDLL",
+                        lambda *a, **k: _FakeUser32(fake_register, fake_unregister))
 
     win.registered_hotkeys = [1, 2]
     assert win.unregister_all_hotkeys() is False
@@ -430,13 +452,6 @@ def test_hotkey_unregister_failure_is_reported(win, monkeypatch):
     # so the local model keeps parity with the real OS registrations.
     assert win.registered_hotkeys == [2]
 
-    # Re-registration of id 2 must refuse (still bound in the fake OS) and
-    # must NOT create an untracked stale binding; model == fake-OS truth.
-    def fake_register(hwnd, hk_id, mod, vk):
-        return hk_id != 2
-
-    monkeypatch.setattr(hm.ctypes.windll.user32, "RegisterHotKey",
-                        fake_register)
     assert win.register_all_hotkeys() is False
     assert 2 in win.registered_hotkeys
 

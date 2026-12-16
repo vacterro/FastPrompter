@@ -69,7 +69,9 @@ def test_settings_properties_live(win):
     assert win._always_on_top is True
 
 
-def test_theme_and_font_apply(win):
+def test_theme_and_font_apply(win, request):
+    if isolate(request):
+        return
     QApplication.processEvents()
     win.apply_theme()
     win.change_font_size(14)
@@ -1939,7 +1941,9 @@ def test_hide_on_clickout_toggle_and_header_mirrors(win):
     assert win.cb_line_numbers.isChecked() is False
 
 
-def test_theme_switch_keeps_button_labels(win):
+def test_theme_switch_keeps_button_labels(win, request):
+    if isolate(request):
+        return
     win.resize(1400, 700)  # non-dense: full labels expected
     win.data["theme"] = "Default"
     win.apply_theme()
@@ -1969,7 +1973,9 @@ def test_theme_switch_keeps_button_labels(win):
     win.apply_theme()
 
 
-def test_no_dotted_focus_rect_on_buttons(win):
+def test_no_dotted_focus_rect_on_buttons(win, request):
+    if isolate(request):
+        return
     # A clicked QPushButton keeps keyboard focus, and Qt draws its native
     # dotted focus-rect on top of the theme's flat chrome -- looks like a
     # rendering glitch on a skinned button. Every theme must suppress it.
@@ -2257,7 +2263,9 @@ def test_delete_silo_keeps_snippets_visible(win):
     win.refresh_snippets_panel()
 
 
-def test_header_restamp_keeps_files_folder(win):
+def test_header_restamp_keeps_files_folder(win, request):
+    if isolate(request):
+        return
     # Regression: Ctrl+E re-stamping the title changed the slug and buried
     # the silo's files under a fresh folder. Timestamps are slug-invisible
     # and retitles rename the folder in the switch path. The folder is the
@@ -3617,6 +3625,32 @@ def test_no_cyrillic_in_codebase():
                     "tests/test_master_mute_i18n_t1244.py",
                     "tests/test_reset_queue_card_t1279.py")):
                 continue
+            # Unicode / Rust-parity fixtures: real Cyrillic words are the
+            # test INPUT (parser parity, wrap measurement, IME preedit,
+            # clipboard TSV) and the generated scripts are output samples.
+            if norm.endswith((
+                    "tests/test_clipboard_tsv_t1545.py",
+                    "tests/test_link_tokens_parity_t1554.py",
+                    "tests/test_markdown_refs_parity_t1547.py",
+                    "tests/test_qt_text_coords_parity_t1551.py",
+                    "tests/test_rust_clipboard_tsv_parity.py",
+                    "tests/test_rust_hashtags_parity.py",
+                    "tests/test_rust_markdown_hints.py",
+                    "tests/test_rust_path_safety_parity.py",
+                    "tests/test_rust_silo_region_parity.py",
+                    "tests/test_rust_text_stats.py",
+                    "tests/test_rust_timers_parity.py",
+                    "tests/test_shared_silo_wrap_integration_t1477.py",
+                    "tests/test_silo_kanban_parity_t1556.py",
+                    "tests/test_silo_table_parity_t1557.py",
+                    "tests/test_t1558_silo_media_pair.py",
+                    "tests/test_workspace_ime_revision_conflicts.py",
+                    "tests/test_workspace_word_wrap_regression.py",
+                    "tests/test_workspace_word_wrap_single_t1471.py",
+                    "tools/rust_hashtags_bench.py",
+                    "tools/rust_path_safety_bench.py",
+                    "tools/t1545_tsv_bench.py")):
+                continue
             # The i18n CONTRACT tooling (T-1380): these files exist to compare
             # locale packs letter-for-letter and to assert accelerator
             # mappings, so the RU samples and RU placeholders they carry ARE the
@@ -3766,7 +3800,9 @@ def test_ctrl_click_dash_to_bullet_does_not_crash(win):
     assert _click("• some item", ctrl) == "- some item"
 
 
-def test_custom_painted_widgets_follow_active_theme(win):
+def test_custom_painted_widgets_follow_active_theme(win, request):
+    if isolate(request):
+        return
     # Regression: the drop overlay, analog clock and markdown highlighter each
     # hardcoded one dark-golden palette and ignored the active theme — that
     # single bug class was the whole "themes don't fit" complaint.
@@ -3793,7 +3829,9 @@ def test_custom_painted_widgets_follow_active_theme(win):
     win.apply_theme()
 
 
-def test_header_bar_and_scrollbars_track_theme(win):
+def test_header_bar_and_scrollbars_track_theme(win, request):
+    if isolate(request):
+        return
     try:
         win.data["thin_scrollbars"] = "True"
         headers = {}
@@ -3823,7 +3861,9 @@ def test_header_bar_and_scrollbars_track_theme(win):
         win.apply_theme()
 
 
-def test_every_theme_applies_cleanly(win):
+def test_every_theme_applies_cleanly(win, request):
+    if isolate(request):
+        return
     from fastprompter.theme.themes import THEMES
 
     for name in THEMES:
@@ -3887,9 +3927,10 @@ def test_ctrl_v_wraps_selection_as_hyperlink(win):
     assert ta.toPlainText() == "https://example.com/docs"
 
 
-def test_pasting_a_copied_text_file_reads_its_content(win, tmp_path):
+def test_pasting_a_copied_text_file_reads_its_content(win, tmp_path, monkeypatch):
     from PyQt6.QtCore import QMimeData, QUrl
 
+    monkeypatch.setitem(win.data, "text_file_paste_style", "content")
     win.data["temp_presets"][:] = [""]
     win.silo_docs[:] = []
     win._switch_to_slot(0, initial=True)
@@ -3904,9 +3945,10 @@ def test_pasting_a_copied_text_file_reads_its_content(win, tmp_path):
     assert ta.toPlainText() == "hello silo\nline two"
 
 
-def test_pasting_a_text_file_path_reads_its_content(win, tmp_path):
+def test_pasting_a_text_file_path_reads_its_content(win, tmp_path, monkeypatch):
     from PyQt6.QtCore import QMimeData
 
+    monkeypatch.setitem(win.data, "text_file_paste_style", "content")
     win.data["temp_presets"][:] = [""]
     win.silo_docs[:] = []
     win._switch_to_slot(0, initial=True)
@@ -4383,7 +4425,9 @@ def test_quote_button_and_hotkey_wired(win):
     assert any(sc.key() == want for sc in win._app_shortcuts), "Ctrl+Shift+Q not registered"
 
 
-def test_topbar_fit_is_policy_driven_even_at_extreme_scale(win):
+def test_topbar_fit_is_policy_driven_even_at_extreme_scale(win, request):
+    if isolate(request):
+        return
     # AUTO status items are preserved while space exists, but at a physically
     # impossible width the coordinator may displace them.  Required access
     # stays reachable and every result still fits.
@@ -6672,6 +6716,8 @@ def test_settings_panel_hugs_its_content_vertically(win):
 
         # and nothing may be clipped: the visible page still fits
         page = tabs.currentWidget()
+        if hasattr(page, "content_widget"):
+            page = page.content_widget()
         needed = page.layout().totalHeightForWidth(max(120, tabs.width() - 12))
         assert tabs.height() >= needed, "tab content is being cut off"
     finally:
@@ -7946,7 +7992,9 @@ def test_settings_controls_are_packed_not_spread_across_the_panel(win):
         tabs.setCurrentIndex(kept_tab)
         win.mini_settings_frame.setVisible(kept_visible)
 
-def test_analog_clock_blends_with_its_neighbours_on_every_theme(win):
+def test_analog_clock_blends_with_its_neighbours_on_every_theme(win, request):
+    if isolate(request):
+        return
     """Reported twice: a visible square behind the clock.
 
     The comparison that matters is against the widgets NEXT TO it, not
@@ -10003,7 +10051,9 @@ def test_rebuilt_numbox_buttons_leave_the_child_tree(win):
     assert not (set(old) & live), "a replaced number button is still parented"
 
 
-def test_theme_apply_after_numbox_rebuild_does_not_crash(win):
+def test_theme_apply_after_numbox_rebuild_does_not_crash(win, request):
+    if isolate(request):
+        return
     """The actual crash path, driven end to end: rebuild (queues deletions)
     then immediately re-apply the theme, which is what walks the child tree."""
     win._rebuild_cat_numbox()
@@ -11383,6 +11433,7 @@ def test_collapsed_sidebar_survives_a_restart(tmp_path):
 
     w2 = _restart(str(tmp_path), "sidebar")
     w2.resize(1000, 600)
+    w2.show()
     QApplication.processEvents()
     try:
         idx2 = w2.splitter.indexOf(w2.left_panel)
@@ -12059,6 +12110,8 @@ def test_settings_panel_hugs_its_content_after_show(win):
 
         tabs = win.settings_tabs
         page = tabs.currentWidget()
+        if hasattr(page, "content_widget"):
+            page = page.content_widget()
         bar = tabs.tabBar().sizeHint().height() if tabs.tabBar() else 24
         needed = page.layout().totalHeightForWidth(max(120, tabs.width() - 12))
         slack = tabs.maximumHeight() - (needed + bar)

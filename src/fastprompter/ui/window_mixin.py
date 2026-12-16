@@ -688,6 +688,10 @@ class WindowMixin:
         # the minimum. Hidden panes report zero in splitter.sizes() and their
         # space belongs to the centre; showing one restores its width.
         self.left_panel.setVisible(not collapsed)
+        # A hidden pane must not reserve its visible minimum: on a restart
+        # before the window is shown QSplitter would hand it minWidth and the
+        # collapsed sidebar came back 120px wide until the first show/resize.
+        self.left_panel.setMinimumWidth(0 if collapsed else self._sidebar_min_width())
         if collapsed:
             if sizes[sidebar_idx] < self._sidebar_min_width():
                 sizes[sidebar_idx] = last_width

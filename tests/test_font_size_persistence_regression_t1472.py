@@ -35,6 +35,7 @@ def win(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("t1472_font")
     app_font = _APP.font()
     app_qss = _APP.styleSheet()
+    app_palette = _APP.palette()
     orig_db = state_mod.get_db_path
     orig_backup = backup_mod.run_portable_backup
     state_mod.get_db_path = lambda profile_id=1: str(
@@ -83,6 +84,7 @@ def win(tmp_path_factory):
         # shared-document wrap control) see the same baseline as a fresh run.
         _APP.setFont(app_font)
         _APP.setStyleSheet(app_qss)
+        _APP.setPalette(app_palette)
 
 
 def _db_font(win):

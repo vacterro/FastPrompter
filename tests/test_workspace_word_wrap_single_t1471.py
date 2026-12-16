@@ -49,6 +49,9 @@ def win(tmp_path_factory):
     FastPrompter.setup_single_instance_server = lambda self: None
     FastPrompter.register_all_hotkeys = lambda self: None
     FastPrompter.unregister_all_hotkeys = lambda self: None
+    app_font = _APP.font()
+    app_qss = _APP.styleSheet()
+    app_palette = _APP.palette()
     window = FastPrompter()
     for _ in range(5):
         _APP.processEvents()
@@ -79,6 +82,12 @@ def win(tmp_path_factory):
             setattr(FastPrompter, name, original)
         state_mod.get_db_path = orig_db
         backup_mod.run_portable_backup = orig_backup
+        # T-1639: constructing the real window changes the shared QApplication
+        # typography and stylesheet; leaving them behind reflows every later
+        # QTextDocument (hover geometry and the shared-document wrap controls).
+        _APP.setFont(app_font)
+        _APP.setStyleSheet(app_qss)
+        _APP.setPalette(app_palette)
 
 
 def _seed_silo(window, text):
