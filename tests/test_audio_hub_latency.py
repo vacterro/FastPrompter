@@ -4,7 +4,8 @@ Verifies:
 1. Fast constructor / time-to-first-paint (< 1000 ms).
 2. Progressive row loading: initial rows built immediately, remaining rows populated asynchronously.
 3. Hub tabs (Presets, Playback, Voice, Ambience) are lazy-loaded on demand.
-4. Forced completion of all rows on external operations (filter, auto level all, reset).
+4. External operations (filter, auto level all) never force a synchronous
+   full build; rows streaming in respect the active filter.
 5. STOP ALL SOUND calls controller.stop_runtime_only(), keeping remembered ambience preference.
 """
 
@@ -157,17 +158,71 @@ def test_voice_scan_completes_on_gui_thread(sound_setup):
         retire(dialog)
 
 
-def test_forced_row_completion_on_filter_and_reset(sound_setup):
+def test_filter_does_not_force_sync_build_and_streams_filtered(sound_setup):
     host, data, manager = sound_setup
     dialog = SoundSettingsDialog(host, data, manager)
     try:
         # Initially only the first screenful
         assert dialog._built_events_count == _INITIAL_EVENT_ROWS
 
-        # Applying filter immediately forces all rows to build
+        # Applying a filter immediately must NOT build every remaining row
+        # synchronously on the GUI thread.
         dialog._apply_filter("save")
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+
+        # Rows stream in on the deferred timer and each respects the filter.
+        deadline = time.perf_counter() + 5.0
+        while (dialog._built_events_count < len(EVENT_LABELS)
+               and time.perf_counter() < deadline):
+            QApplication.processEvents()
+            time.sleep(0.002)
         assert dialog._built_events_count == len(EVENT_LABELS)
         assert len(dialog._rows) == len(EVENT_LABELS)
+
+        visible_events = []
+        for event, row in dialog._rows.items():
+            if not dialog.table.isRowHidden(row):
+                visible_events.append(event)
+        assert "save" in visible_events
+        assert all("save" in event or "save" in dialog.table.item(
+            row, 0).text().lower() for event, row in dialog._rows.items()
+            if not dialog.table.isRowHidden(row))
+
+        # Clearing the filter reveals every built row again.
+        dialog._apply_filter("")
+        assert all(
+            not dialog.table.isRowHidden(row)
+            for row in dialog._rows.values())
+    finally:
+        from _qt_retire import retire
+        retire(dialog)
+
+
+def test_close_cancels_deferred_row_building(sound_setup):
+    host, data, manager = sound_setup
+    dialog = SoundSettingsDialog(host, data, manager)
+    try:
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+        dialog.done(0)
+        assert not dialog._build_timer.isActive()
+        deadline = time.perf_counter() + 0.2
+        while time.perf_counter() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.002)
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+    finally:
+        from _qt_retire import retire
+        retire(dialog)
+
+
+def test_library_refresh_does_not_force_full_build(sound_setup):
+    host, data, manager = sound_setup
+    dialog = SoundSettingsDialog(host, data, manager)
+    try:
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+        dialog.reload_sound_library()
+        assert dialog._built_events_count == _INITIAL_EVENT_ROWS
+        assert dialog._sound_model.rowCount() == len(dialog._available)
     finally:
         from _qt_retire import retire
         retire(dialog)

@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -476,29 +476,33 @@ class SoundSettingsDialog(QDialog):
 
         host = self.main_win
         page = None
-        if index == 1:
-            from fastprompter.ui.audio_hub_pages import PresetsPage
-            page = PresetsPage(self, self.lang)
-        elif index == 2:
-            from fastprompter.ui.audio_hub_pages import PlaybackPage
-            page = PlaybackPage(self, self.lang)
-        elif index == 3:
-            from fastprompter.ui.audio_hub_pages import VoicePage
-            page = VoicePage(self, self.lang, getattr(host, "voice_controller", None))
-        elif index == 4:
-            from fastprompter.ui.audio_hub_pages import AmbiencePage
-            page = AmbiencePage(self, self.lang, getattr(host, "ambience_controller", None))
+        suspended = self._suspend_app_event_filters()
+        try:
+            if index == 1:
+                from fastprompter.ui.audio_hub_pages import PresetsPage
+                page = PresetsPage(self, self.lang)
+            elif index == 2:
+                from fastprompter.ui.audio_hub_pages import PlaybackPage
+                page = PlaybackPage(self, self.lang)
+            elif index == 3:
+                from fastprompter.ui.audio_hub_pages import VoicePage
+                page = VoicePage(self, self.lang, getattr(host, "voice_controller", None))
+            elif index == 4:
+                from fastprompter.ui.audio_hub_pages import AmbiencePage
+                page = AmbiencePage(self, self.lang, getattr(host, "ambience_controller", None))
 
-        setattr(self, inst_attr, page)
-        if hasattr(self, "pages") and self.pages.count() > index:
-            placeholder = self.pages.widget(index)
-            if placeholder is not page:
-                title = self.pages.tabText(index)
-                curr = self.pages.currentIndex()
-                self.pages.removeTab(index)
-                self.pages.insertTab(index, page, title)
-                if curr == index:
-                    self.pages.setCurrentIndex(index)
+            setattr(self, inst_attr, page)
+            if hasattr(self, "pages") and self.pages.count() > index:
+                placeholder = self.pages.widget(index)
+                if placeholder is not page:
+                    title = self.pages.tabText(index)
+                    curr = self.pages.currentIndex()
+                    self.pages.removeTab(index)
+                    self.pages.insertTab(index, page, title)
+                    if curr == index:
+                        self.pages.setCurrentIndex(index)
+        finally:
+            self._restore_app_event_filters(suspended)
         self._timings[f"page_{index}"] = (
             (time.perf_counter() - start) * 1000.0)
         return page
@@ -533,6 +537,11 @@ class SoundSettingsDialog(QDialog):
         self._loading = False
         self._built_events_count = 0
         self._all_events = list(EVENT_LABELS)
+        self._filter_needle = ""
+        self._events_closed = False
+        self._build_timer = QTimer(self)
+        self._build_timer.setSingleShot(True)
+        self._build_timer.timeout.connect(self._build_remaining_events)
         self._presets_page_instance = None
         self._playback_page_instance = None
         self._voice_page_instance = None
@@ -655,7 +664,6 @@ class SoundSettingsDialog(QDialog):
         self._global_label = info
         self._last_master = None
         self._refresh_global_label()
-        from PyQt6.QtCore import QTimer
 
         self._master_poll = QTimer(self)
         self._master_poll.setInterval(400)
@@ -713,15 +721,8 @@ class SoundSettingsDialog(QDialog):
 
         events = self._all_events
         self.table.setRowCount(len(events))
-        self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
 
-        # T-1639: build only a small first screenful immediately; the rest
-        # streams in on short event-loop slices so the dialog opens and
-        # paints without a multi-second GUI-thread stall.
-        self._build_events_chunk(0, _INITIAL_EVENT_ROWS)
-
-        self.table.setUpdatesEnabled(True)
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.cellClicked.connect(self._on_cell_clicked)
         header = self.table.horizontalHeader()
@@ -737,11 +738,22 @@ class SoundSettingsDialog(QDialog):
         self.pages.addTab(events_page, tr("Events", self.lang))
         self._build_hub_pages()
 
+        # T-1639: build only a small first screenful immediately; the rest
+        # streams in on short event-loop slices so the dialog opens and
+        # paints without a multi-second GUI-thread stall. Build it AFTER the
+        # tab page is attached: adding a page that already contains a model-
+        # fed combo makes QTabWidget's polish measure the whole picker
+        # (measured ~130 ms at 1818 sounds).
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._build_events_chunk(0, _INITIAL_EVENT_ROWS)
+        finally:
+            self.table.setUpdatesEnabled(True)
+
         # T-1639: let the first paint happen before streaming starts. A 0 ms
         # timer is delivered before posted paint events; the 16 ms delay
         # guarantees the freshly opened dialog is visible immediately.
-        from PyQt6.QtCore import QTimer
-        QTimer.singleShot(16, self._build_remaining_events)
+        self._schedule_remaining_events()
 
         layout = self.layout()
         buttons = QHBoxLayout()
@@ -823,6 +835,10 @@ class SoundSettingsDialog(QDialog):
         file_layout.addWidget(combo, 1)
         file_layout.addWidget(fav_btn, 0)
         self.table.setCellWidget(row, _COL_FILE, file_widget)
+        # PERF: attaching the shared model before the combo is parented makes
+        # the stylesheet polish measure every entry (64 ms/row at 1818 sounds
+        # vs ~7 ms/row after parenting).
+        combo.setModel(self._sound_model)
         
         self._combos[event] = combo
         self._fav_btns[event] = fav_btn
@@ -874,6 +890,11 @@ class SoundSettingsDialog(QDialog):
 
         self._rows[event] = row
         self._load_row_settings(event, row)
+        if self._filter_needle:
+            label = item.text().lower()
+            hidden = (self._filter_needle not in label
+                      and self._filter_needle not in event)
+            self.table.setRowHidden(row, hidden)
 
     def _build_events_chunk(self, start: int, count: int) -> None:
         end = min(len(self._all_events), start + count)
@@ -900,6 +921,20 @@ class SoundSettingsDialog(QDialog):
 
     _ROW_BUILD_SLICE_S = 0.012
 
+    def _schedule_remaining_events(self, delay_ms: int = 16) -> None:
+        if self._events_closed or self._built_events_count >= len(self._all_events):
+            return
+        self._build_timer.start(int(delay_ms))
+
+    def _stop_deferred_build(self) -> None:
+        self._events_closed = True
+        timer = getattr(self, "_build_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except RuntimeError:
+                pass
+
     def _build_remaining_events(self) -> None:
         """Fill remaining event rows in short, event-loop-friendly slices.
 
@@ -910,7 +945,8 @@ class SoundSettingsDialog(QDialog):
         slice, so every turn stays under the 50 ms interaction budget and
         the event loop runs between turns.
         """
-        if sip.isdeleted(self) or self._built_events_count >= len(self._all_events):
+        if (sip.isdeleted(self) or self._events_closed
+                or self._built_events_count >= len(self._all_events)):
             return
         deadline = time.perf_counter() + self._ROW_BUILD_SLICE_S
         suspended = self._suspend_app_event_filters()
@@ -926,11 +962,10 @@ class SoundSettingsDialog(QDialog):
         finally:
             self._restore_app_event_filters(suspended)
         if self._built_events_count < len(self._all_events):
-            from PyQt6.QtCore import QTimer
             # 16 ms between slices (not 0): a zero timer re-arms before the
             # event loop ever delivers a posted paint event, which starved
             # the first paint until every row was built (measured 0.5-1.2 s).
-            QTimer.singleShot(16, self._build_remaining_events)
+            self._schedule_remaining_events()
         else:
             self._timings["remaining_events"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)
@@ -996,6 +1031,9 @@ class SoundSettingsDialog(QDialog):
         if "first_show" not in self._timings:
             self._timings["first_show"] = (
                 (time.perf_counter() - self._open_t0) * 1000.0)
+        if self._events_closed and self._built_events_count < len(self._all_events):
+            self._events_closed = False
+            self._schedule_remaining_events()
 
     def _clear_last_instance(self):
         try:
@@ -1005,6 +1043,7 @@ class SoundSettingsDialog(QDialog):
             pass
 
     def closeEvent(self, event):  # noqa: N802 - Qt naming
+        self._stop_deferred_build()
         self._clear_last_instance()
         super().closeEvent(event)
 
@@ -1021,6 +1060,7 @@ class SoundSettingsDialog(QDialog):
                 poll.stop()
             except RuntimeError:
                 pass
+        self._stop_deferred_build()
         self._clear_last_instance()
         super().done(result)
 
@@ -1034,7 +1074,6 @@ class SoundSettingsDialog(QDialog):
 
     def reload_sound_library(self):
         """The managed library changed: rebuild the shared picker model."""
-        self._ensure_all_events_built()
         self._sound_manager.invalidate_cache()
         self._available = self._collect_available()
         was_loading = self._loading
@@ -1121,15 +1160,31 @@ class SoundSettingsDialog(QDialog):
         return self._dedupe_available(names)
 
     def _rebuild_sound_model(self):
-        """Build the ONE model every file combo shares."""
+        """Build the ONE model every file combo shares.
+
+        Build into a detached model and swap it onto the combos afterwards:
+        appending rows to a model that 69 combo views already observe costs
+        a view update per row (measured ~0.5-2 s for 531 entries).
+        """
         favs = set(self._data.get("sound_favorites", []))
-        self._sound_model.clear()
-        self._model_rows = {}
+        model = QStandardItemModel(self)
+        rows: dict[str, int] = {}
         for name in self._available:
             item = QStandardItem(f"★ {name}" if name in favs else name)
             item.setData(name, Qt.ItemDataRole.UserRole)
-            self._model_rows[name] = self._sound_model.rowCount()
-            self._sound_model.appendRow(item)
+            rows[name] = model.rowCount()
+            model.appendRow(item)
+        previous = getattr(self, "_sound_model", None)
+        self._sound_model = model
+        self._model_rows = rows
+        for combo in getattr(self, "_combos", {}).values():
+            combo.blockSignals(True)
+            try:
+                combo.setModel(model)
+            finally:
+                combo.blockSignals(False)
+        if previous is not None and previous is not model:
+            previous.deleteLater()
 
     def _ensure_model_entry(self, name: str, label: str | None = None) -> int:
         """Index of ``name`` in the shared model, appending it when absent.
@@ -1156,7 +1211,6 @@ class SoundSettingsDialog(QDialog):
         combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(18)
-        combo.setModel(self._sound_model)
 
     def _toggle_favorite(self, is_fav, combo):
         filename = combo.currentData()
@@ -1482,7 +1536,6 @@ class SoundSettingsDialog(QDialog):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
             return
-        self._ensure_all_events_built()
         try:
             from fastprompter.core.default_profile import DEFAULT_PROFILE
             _defaults = DEFAULT_PROFILE.get("sound_events")
@@ -1503,12 +1556,20 @@ class SoundSettingsDialog(QDialog):
         self._touch()
 
     def _apply_filter(self, text):
-        self._ensure_all_events_built()
         needle = (text or "").strip().lower()
-        for event, row in self._rows.items():
-            label = self.table.item(row, _COL_EVENT).text().lower()
+        self._filter_needle = needle
+        for event, row in list(self._rows.items()):
+            item = self.table.item(row, _COL_EVENT)
+            label = item.text().lower() if item is not None else ""
             self.table.setRowHidden(
                 row, bool(needle) and needle not in label and needle not in event)
+        # Unbuilt rows stay hidden while a filter is active; each row is
+        # shown or kept hidden as it finishes building.
+        for row in range(self._built_events_count, self.table.rowCount()):
+            self.table.setRowHidden(row, bool(needle))
+        # Rows still streaming in pick up ``_filter_needle`` as they build;
+        # filtering must never force the synchronous full build on the GUI
+        # thread (measured 2.2 s at 69 events).
 
     # ---- one canonical lifecycle (T-1242 spec A2) ----------------------
 

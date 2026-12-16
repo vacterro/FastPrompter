@@ -27,6 +27,7 @@ import errno
 import json
 import os
 import shutil
+import threading
 import uuid
 
 from fastprompter.core.logging import logger
@@ -514,6 +515,10 @@ def _looks_like_playable_wav(path: str) -> bool:
 #: one scandir pass.
 _LISTING_CACHE: dict = {}
 _SELECTABLE_CACHE: dict = {}
+#: Serializes the catalog walk between the startup warm thread and a dialog
+#: opened before that warm completes: without it both threads walk the addon
+#: tree at once, duplicating the work and interleaving under the GIL.
+_CATALOG_LOCK = threading.RLock()
 
 
 def _tree_stamp(root: str) -> tuple:
@@ -555,13 +560,14 @@ def _tree_stamp(root: str) -> tuple:
 
 def _cached_listing(kind: str, root: str, build) -> list[str]:
     """Run ``build`` only when the tree identity changed since last time."""
-    stamp = _tree_stamp(root)
-    cached = _LISTING_CACHE.get((kind, root))
-    if cached is not None and cached[0] == stamp:
-        return list(cached[1])
-    names = tuple(build())
-    _LISTING_CACHE[(kind, root)] = (stamp, names)
-    return list(names)
+    with _CATALOG_LOCK:
+        stamp = _tree_stamp(root)
+        cached = _LISTING_CACHE.get((kind, root))
+        if cached is not None and cached[0] == stamp:
+            return list(cached[1])
+        names = tuple(build())
+        _LISTING_CACHE[(kind, root)] = (stamp, names)
+        return list(names)
 
 
 def _build_addon_listing(root: str) -> list[str]:
@@ -661,38 +667,39 @@ def list_selectable_sounds(packaged: list[str] | None = None) -> list[str]:
     their identity-stamped listings, so any filesystem change reaches this
     key and invalidates the resolved snapshot.
     """
-    names = list(packaged or ())
-    names += list_managed_sounds()
-    names += list_addon_sounds()
-    personal_enabled, personal_table = _load_personal_config()
-    if personal_enabled:
-        # Dedupe by effective resolution: a packaged synthetic shadowed by a
-        # personal addon original is offered once. The FIRST spelling wins, so
-        # a shipped bare path survives and keeps resolving to the operator's
-        # original -- the namespace in the label does not change the bytes.
-        cache_key = (tuple(names), tuple(sorted(personal_table.items())))
-        cached = _SELECTABLE_CACHE.get(cache_key)
-        if cached is not None:
-            return list(cached)
-        root_cache: dict = {}
-        seen: set[str] = set()
-        out: list[str] = []
-        for ref in names:
-            resolved = _resolve_sound_ref(
-                ref, builtin_root=None, user_root=None, addon_root_path=None,
-                visited=frozenset(), depth=0,
-                _personal=(personal_enabled, personal_table),
-                _root_cache=root_cache)
-            key = resolved or ref
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append(ref)
-        while len(_SELECTABLE_CACHE) >= 8:
-            _SELECTABLE_CACHE.pop(next(iter(_SELECTABLE_CACHE)))
-        _SELECTABLE_CACHE[cache_key] = tuple(out)
-        return out
-    return names
+    with _CATALOG_LOCK:
+        names = list(packaged or ())
+        names += list_managed_sounds()
+        names += list_addon_sounds()
+        personal_enabled, personal_table = _load_personal_config()
+        if personal_enabled:
+            # Dedupe by effective resolution: a packaged synthetic shadowed by a
+            # personal addon original is offered once. The FIRST spelling wins, so
+            # a shipped bare path survives and keeps resolving to the operator's
+            # original -- the namespace in the label does not change the bytes.
+            cache_key = (tuple(names), tuple(sorted(personal_table.items())))
+            cached = _SELECTABLE_CACHE.get(cache_key)
+            if cached is not None:
+                return list(cached)
+            root_cache: dict = {}
+            seen: set[str] = set()
+            out: list[str] = []
+            for ref in names:
+                resolved = _resolve_sound_ref(
+                    ref, builtin_root=None, user_root=None, addon_root_path=None,
+                    visited=frozenset(), depth=0,
+                    _personal=(personal_enabled, personal_table),
+                    _root_cache=root_cache)
+                key = resolved or ref
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(ref)
+            while len(_SELECTABLE_CACHE) >= 8:
+                _SELECTABLE_CACHE.pop(next(iter(_SELECTABLE_CACHE)))
+            _SELECTABLE_CACHE[cache_key] = tuple(out)
+            return out
+        return names
 
 
 def _atomic_no_replace_rename(source: str, target: str) -> None:

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.77 - 2026-12-16
+
+- **Sound Settings immediate interactions no longer stall the GUI thread:**
+  typing in the filter no longer forces every deferred event row to build
+  synchronously (measured 2.2 s -> 0.2 ms); rows streaming in honour the
+  active filter. Library refresh no longer forces a full build (2.9 s -> 2.4 ms)
+  and rebuilds the shared picker model off the view signal storm (settled
+  refresh ~0.5 s -> ~16 ms). The deferred row timer is dialog-owned and is
+  cancelled on close, so hidden dialogs stop building rows.
+- **Sound Settings construction/opening costs removed:** the shared combo
+  model is attached after parenting and the initial row is built after the
+  Events page is added to the tab widget, avoiding Qt stylesheet polish that
+  measured the whole picker on every row/page (warm constructor at 1818
+  packaged+addon sounds ~230 ms -> ~35 ms; warm open ~86 ms).
+- **Hub tab switching stays responsive:** app-wide event filters are suspended
+  while a lazy hub page is constructed and swapped in (Ambience tab ~168 ms ->
+  ~58 ms median).
+- **Catalog warm race serialized:** the startup catalog warm thread and an
+  early Sound Settings open share one catalog lock instead of walking the
+  addon tree twice; open-before-warm measured ~190 ms constructor / ~416 ms
+  first paint with 1818 sounds.
+
 ## 0.8.76 - 2026-12-13
 
 - **Backup maintenance can no longer corrupt surviving sets (XVI §2 P0):**
