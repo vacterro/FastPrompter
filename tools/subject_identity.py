@@ -579,9 +579,30 @@ def _newest(root: pathlib.Path, pattern: str) -> pathlib.Path | None:
     return max(found, key=lambda path: path.stat().st_mtime)
 
 
+def _newest_across(root: pathlib.Path, *patterns: str) -> pathlib.Path | None:
+    """Newest matching receipt across the current and legacy evidence roots.
+
+    T-1639 detachment: new build/probe evidence lands in ``build/`` (and
+    ``build/evidence``), while historical receipts remain under the read-only
+    ``.saipen/evidence`` archive. The live artifact must win over a stale
+    archived receipt without deleting the archive.
+    """
+    found: list[pathlib.Path] = []
+    for pattern in patterns:
+        found.extend(path for path in root.glob(pattern) if path.is_file())
+    if not found:
+        return None
+    return max(found, key=lambda path: path.stat().st_mtime)
+
+
 def artifact_identity(root: pathlib.Path) -> dict:
     """Newest packaged build/probe receipt in this tree (never a copied hash)."""
-    report_path = _newest(root, ".saipen/evidence/**/release/build_report.json")
+    report_path = _newest_across(
+        root,
+        "build/build_report.json",
+        "build/evidence/**/build_report.json",
+        ".saipen/evidence/**/release/build_report.json",
+    )
     artifact: dict = {"present_in_tree": False, "receipt": None, "exe": None}
     if report_path is not None:
         try:
@@ -619,7 +640,12 @@ def artifact_identity(root: pathlib.Path) -> dict:
 
 
 def probe_identity(root: pathlib.Path) -> dict:
-    path = _newest(root, ".saipen/evidence/**/release/probe_release_result.json")
+    path = _newest_across(
+        root,
+        "build/probe_release_result.json",
+        "build/evidence/**/probe_release_result.json",
+        ".saipen/evidence/**/release/probe_release_result.json",
+    )
     if path is None:
         return {"present": False}
     try:
