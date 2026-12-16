@@ -76,9 +76,13 @@ def win(tmp_path, monkeypatch):
         if service is not None:
             service.shutdown()
         w._unregister_custom_fonts()
+        w._in_physical_teardown = True
+        w._push_shutdown()
         if getattr(w, "state", None) is not None:
             w.state.conn = None
         w.close()
+        from _qt_retire import retire
+        retire(w)
 
 
 class TestSetSettingDeclaresOnlyRealChanges:

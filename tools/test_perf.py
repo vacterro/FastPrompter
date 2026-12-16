@@ -432,6 +432,7 @@ def execute_run(
         complete_plane_problem,
         inventory_problem,
         read_previous_baseline,
+        selection_env_value,
     )
 
     full_plane = baseline and scope == "full" and tier is not None and int(tier) >= 3
@@ -609,7 +610,7 @@ def execute_run(
                 or inventory_outcome.get("session_shouldfail")):
             problem = "the execution outcome is not a complete pass"
         if problem is None and (
-                record["environment"].get("PYTEST_ADDOPTS")
+                selection_env_value(record["environment"].get("PYTEST_ADDOPTS"))
                 or record["environment"].get("PYTEST_PLUGINS")):
             problem = "the run inherited selection options or plugins from the environment"
     if problem is not None:

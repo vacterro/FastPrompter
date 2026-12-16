@@ -834,8 +834,22 @@ def test_tier07_explicit_lower_lane_reports_incomplete(tiers, capsys):
     assert "verification incomplete" in (captured.out + captured.err)
 
 
-def test_tier08_commands_match_displayed_plan_metadata(tiers, capsys):
-    code = tiers.main(["1", "--dry-run", "--json"])
+def test_tier08_commands_match_displayed_plan_metadata(tiers, capsys, tmp_path):
+    repo = _temp_repo(tmp_path)
+    (repo / "tools").mkdir()
+    (repo / "tools" / "test_impact_owners.json").write_text(
+        json.dumps({
+            "version": 1, "hubs": [], "broad_impact": [], "full_impact": [],
+            "regression_owners": {}, "invariants": [],
+        }),
+        encoding="utf-8")
+    # A full-impact dirty file forces the complete plane without depending on
+    # whether the checkout happens to carry a local verified-baseline record.
+    (repo / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]" + chr(10), encoding="utf-8")
+    code = tiers.main([
+        "1", "--dry-run", "--json", "--root", str(repo), "--base", "HEAD",
+    ])
     captured = capsys.readouterr()
     assert code == 0
     report = json.loads(captured.out)

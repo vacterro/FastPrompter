@@ -177,6 +177,53 @@ def _qt_lifetime_trace(request):
         pass
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _restore_app_typography():
+    """Isolate shared-QApplication typography between test modules.
+
+    Building the real FastPrompter window changes the application font,
+    stylesheet and palette; closing it undoes none of them. Leaked state
+    reflows later QTextDocuments (hover geometry, word-wrap controls) and
+    changes dialog layouts. Retire any top-level windows the module leaked
+    first so restoring the stylesheet repolishes only live widgets instead of
+    the accumulated history of the whole suite.
+    """
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        yield
+        return
+    font, sheet, palette = app.font(), app.styleSheet(), app.palette()
+    before_tops = set(app.topLevelWidgets())
+    try:
+        yield
+    finally:
+        try:
+            for widget in list(app.topLevelWidgets()):
+                if widget in before_tops or sip.isdeleted(widget):
+                    continue
+                try:
+                    widget.close()
+                    widget.deleteLater()
+                except Exception:
+                    pass
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        except Exception:
+            pass
+        try:
+            if app.palette() != palette:
+                app.setPalette(palette)
+            if app.font() != font:
+                app.setFont(font)
+            if app.styleSheet() != sheet:
+                app.setStyleSheet(sheet)
+        except RuntimeError:
+            pass
+
+
 @pytest.fixture(autouse=True, scope="session")
 def mute_sounds():
     """Silence all tests by mocking the underlying audio players."""

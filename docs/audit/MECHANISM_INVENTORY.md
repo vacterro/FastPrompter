@@ -13,7 +13,7 @@ fails when this document and the tree disagree.
 `src/fastprompter/` — PyQt6 desktop application, SQLite persistence,
 QThread/QThreadPool workers, Windows named mutex single-instance.
 
-Commit: `dd0adab325c6ccf75793f2995e88ebff13ff38f0`
+Commit: `cad14b980407e2cbbede424f79d8fb45f0284384`
 
 ## Method
 
@@ -63,7 +63,7 @@ gate can lower them, never invent them.
 | 11 | DOMAIN_11_AMBIENCE | 3 | 15 | 299 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 12 | DOMAIN_12_VOICE | 3 | 5 | 107 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 13 | DOMAIN_13_PROB_LIP | 3 | 15 | 214 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
-| 14 | DOMAIN_14_AUDIO_SOUND | 9 | 84 | 1920 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
+| 14 | DOMAIN_14_AUDIO_SOUND | 9 | 84 | 1932 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 15 | DOMAIN_15_HOTKEYS_THEMES | 3 | 19 | 959 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 16 | DOMAIN_16_PROFILE_SWITCHING | 3 | 152 | 2640 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 17 | DOMAIN_17_SNIPPET_LIFECYCLE | 2 | 19 | 751 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
@@ -73,7 +73,7 @@ gate can lower them, never invent them.
 | 21 | DOMAIN_21_INTERNATIONALIZATION | 2 | 14 | 858 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 | 22 | DOMAIN_22_BACKUPS_RECOVERY | 8 | 197 | 3171 | MAPPED | NOT_EXERCISED | NOT_EXERCISED |
 
-**Domains: 22. Test files: 467. Collected tests: 7445.**
+**Domains: 22. Test files: 467. Collected tests: 7457.**
 
 Status legend: `VERIFIED` every module on disk with an importing test, a
 non-zero collected count, and zero failing cases in the recorded run;

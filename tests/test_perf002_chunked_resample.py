@@ -27,10 +27,15 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../s
 
 from fastprompter.core import audio_render  # noqa: E402
 
-np = pytest.importorskip("numpy", reason="the chunked path is the NumPy path")
+try:
+    import numpy as np
+except ImportError:  # the pure-Python path is still tested elsewhere
+    np = None
 
-if audio_render._numpy_if_safe() is None:
-    pytest.skip("NumPy is not usable in this environment", allow_module_level=True)
+pytestmark = pytest.mark.skipif(
+    np is None or audio_render._numpy_if_safe() is None,
+    reason="NumPy is not usable in this environment",
+)
 
 
 def _reference_resample(channels, rate_in, rate_out):

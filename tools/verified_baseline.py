@@ -1022,9 +1022,38 @@ def _validate_run_binding(
     if verified.get("untracked") != data.get("untracked"):
         return "the baseline untracked digests contradict the run record"
     environment = run["environment"]
-    if environment.get("PYTEST_ADDOPTS") or environment.get("PYTEST_PLUGINS"):
+    if selection_env_value(environment.get("PYTEST_ADDOPTS")) or environment.get("PYTEST_PLUGINS"):
         return "the run inherited selection options or plugins from the environment"
     return _validate_junit(junit, counts)
+
+
+def selection_env_value(addopts) -> str:
+    """PYTEST_ADDOPTS with reporting-only options removed.
+
+    A complete-plane run may be asked to emit JUnit XML through the
+    environment (CI wrappers do this). That is a report sink, not a test
+    selection; any other option still refuses publication.
+    """
+    import shlex
+    if not addopts:
+        return ""
+    try:
+        tokens = shlex.split(str(addopts))
+    except ValueError:
+        return str(addopts)
+    remaining = []
+    skip_next = False
+    for token in tokens:
+        if skip_next:
+            skip_next = False
+            continue
+        if token == "--junitxml":
+            skip_next = True
+            continue
+        if token.startswith("--junitxml="):
+            continue
+        remaining.append(token)
+    return " ".join(remaining)
 
 
 def _validate_publication(root: Path, data: dict, run: dict) -> str | None:

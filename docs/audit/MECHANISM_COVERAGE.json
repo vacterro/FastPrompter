@@ -2,7 +2,7 @@
  "schema_version": 3,
  "audit_campaign": "TOTAL MECHANISM AUDIT AND AUTONOMOUS REPAIR",
  "baseline_version": "0.8.72",
- "source_identity": "dd0adab325c6ccf75793f2995e88ebff13ff38f0",
+ "source_identity": "cad14b980407e2cbbede424f79d8fb45f0284384",
  "record": null,
  "provenance": {
   "state": "UNKNOWN",
@@ -2838,7 +2838,7 @@
     "tests_smoke/_smoke_support.py",
     "tests_smoke/test_app_smoke.py"
    ],
-   "test_count": 1920,
+   "test_count": 1932,
    "status": "MAPPED",
    "defects": [],
    "next_action": "record a run: --record <junit.xml>",
@@ -3049,7 +3049,6 @@
     }
    ],
    "helper_modules_not_collected": [
-    "tests/test_perf002_chunked_resample.py",
     "tests_smoke/_smoke_support.py"
    ],
    "acceptance": {
@@ -5019,7 +5018,7 @@
  "summary": {
   "total_domains": 22,
   "total_test_files": 467,
-  "total_test_count": 7445,
+  "total_test_count": 7457,
   "unmapped_failures": {},
   "by_status": {
    "MAPPED": 22
