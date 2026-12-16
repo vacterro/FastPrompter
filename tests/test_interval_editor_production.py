@@ -362,7 +362,7 @@ def test_clicking_the_already_selected_row_keeps_the_staged_form():
         d.close()
 
 
-def test_quick_enable_toggle_preserves_staged_edits():
+def test_quick_enable_toggle_preserves_staged_edits(request):
     """T-1566: the quick toggle promises it changes ONLY the enabled flag.
 
     RED (pre-fix): the toggle ended with a full `_interval_reload`, which
@@ -371,6 +371,9 @@ def test_quick_enable_toggle_preserves_staged_edits():
     GREEN: the row still repaints Yes -> No, but the staged form and the dirty
     indicator survive.
     """
+    from _isolated_run import isolate
+    if isolate(request):
+        return
     from PyQt6.QtCore import Qt as _Qt
     from PyQt6.QtTest import QTest
 
