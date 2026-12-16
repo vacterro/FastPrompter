@@ -51,6 +51,22 @@
   no longer overwrites the runtime `font_size` int with the DB text form
   when merging `ui_settings` into `data` (the string clobber made later
   comparisons depend on whether an autosave had already fired).
+- **UI follow-up hardening (T-1639):** generated theme stylesheets keep
+  prose comments outside the QSS string (a `#` line inside it stopped Qt's
+  parser and silently dropped the table and control rules that followed);
+  collapsed sidebar restores at zero width instead of reserving its 120px
+  minimum before the first show; silo drop zones classify the exact centre
+  pixel as the trailing insertion half; settings tests follow the scroll
+  viewport; test modules retire leaked top-level windows and restore
+  `QApplication` typography between modules; reporting-only `--junitxml` in
+  `PYTEST_ADDOPTS` is selection-neutral for complete-plane validation; the
+  NumPy resampler suite skips per test so collection and execution counts
+  agree.
+- **Final release verification (2026-12-16):** `native_included` release
+  gates pass (`compileall`, `ruff`, bandit Medium+, sound allowlist, full
+  pytest 10475 passed / 27 skipped / 1 xfailed in 39:55); mechanism ledger
+  records 22/22 domains VERIFIED from a BOUND JUnit run; evidence under
+  `build/evidence/t1639/` and `docs/SAIHANDOFF_XXIII_FINAL_REPORT.md`.
 - **Release-gate and verification correctness (T-1610..T-1617):**
   deselected tests no longer count as executed coverage; canonical gate
   command/profile/runner identity is enforced; packaged acceptance requires
