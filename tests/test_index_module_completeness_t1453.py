@@ -7,9 +7,10 @@ neither module was in the index or in HEAD. `git checkout-index -a` produced a
 tree whose own `main.py` raised ModuleNotFoundError, so any commit from that
 index would have shipped a broken build.
 
-The control reads the STAGED text (`git show :<path>`), never the working tree,
-because the working tree is what made the defect invisible: the two modules
-were present on disk the whole time.
+The control reads the STAGED text (`git show :<path>`, batched through one
+`git cat-file --batch` process), never the working tree, because the working
+tree is what made the defect invisible: the two modules were present on disk
+the whole time.
 """
 
 from __future__ import annotations
@@ -33,6 +34,35 @@ def _git(*args: str) -> str:
 
 def _indexed_files() -> set[str]:
     return set(_git("ls-files", "-z").split("\0")) - {""}
+
+
+def _staged_texts(paths: list[str]) -> dict[str, str]:
+    """Read every staged path in ONE git process (same content as ``git show``).
+
+    Spawning one ``git show`` per source file made this control take 70-90 s
+    on an idle machine and pushed it past the 180 s pytest timeout under
+    full-suite load; the index content being checked is identical.
+    """
+    if not paths:
+        return {}
+    payload = "".join(f":{path}\n" for path in paths).encode("utf-8")
+    raw = subprocess.run(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=payload,
+        check=True, capture_output=True,
+    ).stdout
+    texts: dict[str, str] = {}
+    pos = 0
+    for path in paths:
+        newline = raw.index(b"\n", pos)
+        header = raw[pos:newline].decode("ascii", "replace")
+        pos = newline + 1
+        if header.endswith(" missing"):
+            texts[path] = ""
+            continue
+        size = int(header.rsplit(" ", 1)[1])
+        texts[path] = raw[pos:pos + size].decode("utf-8", errors="replace")
+        pos += size + 1
+    return texts
 
 
 def _imported_modules(text: str) -> set[str]:
@@ -70,8 +100,9 @@ def test_index_contains_every_module_its_own_sources_import():
     indexed_src = sorted(p for p in indexed if p.startswith(SRC))
 
     offenders: list[str] = []
+    staged_texts = _staged_texts(indexed_src)
     for path in indexed_src:
-        staged = _git("show", f":{path}")
+        staged = staged_texts.get(path, "")
         if not staged:
             continue
         try:
