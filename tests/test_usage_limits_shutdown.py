@@ -238,6 +238,12 @@ def test_no_probe_is_accepted_after_shutdown():
 def test_shutdown_leaves_no_service_worker_threads_alive():
     provider = _BlockingProvider()
     service = _service_with(provider, [_account(f"a{i}") for i in range(4)])
+    # Ignore sweep threads left by earlier tests; only this service's
+    # coordinator must unwind inside the bound.
+    before = {
+        t.ident for t in threading.enumerate()
+        if t.name.startswith("fastprompter-limit-sweep")
+    }
     service.refresh()
     assert provider.entered.acquire(timeout=BOUND_S)
     provider.release.set()
@@ -246,7 +252,8 @@ def test_shutdown_leaves_no_service_worker_threads_alive():
     deadline = time.monotonic() + BOUND_S
     while time.monotonic() < deadline:
         alive = [t.name for t in threading.enumerate()
-                 if t.name.startswith("fastprompter-limit-sweep")]
+                 if t.name.startswith("fastprompter-limit-sweep")
+                 and t.ident not in before]
         if not alive:
             break
         time.sleep(0.02)

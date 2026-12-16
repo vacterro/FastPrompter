@@ -13,7 +13,7 @@ fails when this document and the tree disagree.
 `src/fastprompter/` — PyQt6 desktop application, SQLite persistence,
 QThread/QThreadPool workers, Windows named mutex single-instance.
 
-Commit: `d15cf7753785b870e9f6fb606648c0d6d3d8cf97`
+Commit: `0e0334048d1aa9d7f4e3448ef5b036459e99fe6f`
 
 ## Method
 
