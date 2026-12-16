@@ -324,11 +324,22 @@ def _export_domain(
 
     stale_inputs: list[str] = []
     missing_inputs: list[str] = []
+    ignored_inputs: list[str] = []
     if member_pairs and root is not None:
         archived = dict(member_pairs)
         for rel in SI.build_input_file_set(root):
             if rel not in archived:
-                missing_inputs.append(rel)
+                # Git-ignored generated artifacts (for example an old
+                # src/fastprompter/sound.zip excluded by the privacy contract)
+                # are not part of the canonical export; name them separately.
+                checked = subprocess.run(
+                    ["git", "-C", str(root), "check-ignore", "-q", "--", rel],
+                    capture_output=True, check=False,
+                )
+                if checked.returncode == 0:
+                    ignored_inputs.append(rel)
+                else:
+                    missing_inputs.append(rel)
                 continue
             try:
                 current_sha = SI._sha256_file(root / rel)
@@ -386,6 +397,7 @@ def _export_domain(
         "build_inputs_present": not missing_inputs,
         "stale_build_inputs": stale_inputs[:20],
         "missing_build_inputs": missing_inputs[:20],
+        "ignored_generated_inputs": ignored_inputs[:20],
         "problems": problems,
     }
 
