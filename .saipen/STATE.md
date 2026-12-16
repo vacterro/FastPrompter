@@ -13,9 +13,9 @@ requires:
   - shell
   - git
 schema_version: 3
-last_event: 7443
+last_event: 7445
 style_contract: ded-069a4c52
-updated: "2026-12-15T22:27:21Z"
+updated: "2026-12-16T21:08:36Z"
 transition_from: DONE
 execution_intent: converge
 converge_target: ship

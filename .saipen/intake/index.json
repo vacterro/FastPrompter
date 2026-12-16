@@ -83,9 +83,13 @@
     "SRC-261": {
       "linked_work": "T-1618",
       "source_sha256": "17ecead93b681c23f6be5acbeaa4c6999863cf70077d90df365143b0e4881bbc"
+    },
+    "SRC-262": {
+      "linked_work": "T-1618",
+      "source_sha256": "af1f42300647b2da513c570fbca368379f842561e709596bb3cce1c1741b7fbb"
     }
   },
-  "next_id": 262,
+  "next_id": 263,
   "schema_version": 1,
   "tombstones": {
     "SRC-003": {
