@@ -50,3 +50,21 @@ def run_isolated(nodeid: str, *, timeout: float = 300.0) -> None:
         detail = ((proc.stdout or "") + (proc.stderr or ""))[-2000:]
         raise AssertionError(
             f"isolated child for {nodeid} exited {proc.returncode}:\n{detail}")
+
+def isolate(request, *, timeout: float = 300.0) -> bool:
+    """True when this call is the parent that already spawned the child.
+
+    Usage inside a test that applies a global stylesheet/font::
+
+        def test_x(win, request):
+            if isolate(request):
+                return
+            ... body ...
+
+    The child runs the SAME nodeid with ISOLATED_CHILD=1 and therefore the
+    same body; the parent fails when the child fails.
+    """
+    if os.environ.get(ISOLATED_CHILD) != "1":
+        run_isolated(request.node.nodeid, timeout=timeout)
+        return True
+    return False

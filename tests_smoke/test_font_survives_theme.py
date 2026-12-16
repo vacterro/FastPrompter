@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../s
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from _isolated_run import isolate
 from PyQt6.QtGui import QFont, QTextFormat
 from PyQt6.QtWidgets import QApplication
 
@@ -38,7 +39,9 @@ def win(smoke_win):
     smoke_win.retire(w)
 
 
-def test_the_editor_keeps_the_picked_font_across_a_theme_change(win):
+def test_the_editor_keeps_the_picked_font_across_a_theme_change(win, request):
+    if isolate(request):
+        return
     win.change_font_family(PICKED)
     assert win.text_area.font().family() == PICKED
 
@@ -47,14 +50,18 @@ def test_the_editor_keeps_the_picked_font_across_a_theme_change(win):
     assert win.text_area.document().defaultFont().family() == PICKED
 
 
-def test_it_survives_several_theme_changes(win):
+def test_it_survives_several_theme_changes(win, request):
+    if isolate(request):
+        return
     win.change_font_family(PICKED)
     for name in ("Default", "Amber", "Default"):
         win.change_theme(name)
         assert win.text_area.font().family() == PICKED, name
 
 
-def test_a_font_change_reaches_stylesheeted_widgets_immediately(win):
+def test_a_font_change_reaches_stylesheeted_widgets_immediately(win, request):
+    if isolate(request):
+        return
     """Not only after a theme change happens to re-polish them."""
     win.change_theme("Default")
     win.change_font_family(PICKED)
@@ -62,7 +69,9 @@ def test_a_font_change_reaches_stylesheeted_widgets_immediately(win):
     assert win.btn_save.font().family() == PICKED
 
 
-def test_the_font_the_user_picked_is_what_data_says(win):
+def test_the_font_the_user_picked_is_what_data_says(win, request):
+    if isolate(request):
+        return
     win.change_font_family(PICKED)
     win.change_theme("Amber")
     assert win.data["font_family"] == PICKED
@@ -70,7 +79,9 @@ def test_the_font_the_user_picked_is_what_data_says(win):
     win.change_theme("Default")
 
 
-def test_clear_formatting_keeps_base_font_when_ui_is_scaled(win):
+def test_clear_formatting_keeps_base_font_when_ui_is_scaled(win, request):
+    if isolate(request):
+        return
     win.data["font_size"] = 14
     win.data["ui_scale"] = "0.50"
     win.apply_font()
@@ -84,7 +95,9 @@ def test_clear_formatting_keeps_base_font_when_ui_is_scaled(win):
         QTextFormat.Property.FontPointSize)
 
 
-def test_global_font_is_authority_when_returning_to_a_silo(win):
+def test_global_font_is_authority_when_returning_to_a_silo(win, request):
+    if isolate(request):
+        return
     win.data["font_size"] = 19
     # Simulate the exact stale-widget state left by an old style polish.  The
     # document switch must read persisted settings, not copy this 11pt relic.
@@ -102,7 +115,9 @@ def test_global_font_is_authority_when_returning_to_a_silo(win):
     assert win.text_area.document().defaultFont().pointSize() == 19
 
 
-def test_programmatic_font_restore_updates_the_global_spinbox(win):
+def test_programmatic_font_restore_updates_the_global_spinbox(win, request):
+    if isolate(request):
+        return
     win.font_spin.blockSignals(True)
     win.font_spin.setValue(11)
     win.font_spin.blockSignals(False)

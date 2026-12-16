@@ -326,55 +326,41 @@ class TestApplyButtonSize:
 
 
 class TestAdjustFontSize:
-    def test_increases_size(self):
+    """T-1626: data["font_size"] is the authority; change_font_size applies it."""
+
+    def _mixin(self, base=11):
         m = ScalingMixin()
+        m.data = {"font_size": base}
+        m.change_font_size = MagicMock()
         m.font_spin = MagicMock()
-        m.font_spin.value.return_value = 11
         m.font_spin.minimum.return_value = 8
         m.font_spin.maximum.return_value = 24
+        return m
+
+    def test_increases_size(self):
+        m = self._mixin(11)
         m.adjust_font_size(2)
-        m.font_spin.setValue.assert_called_once_with(13)
+        m.change_font_size.assert_called_once_with(13)
 
     def test_decreases_size(self):
-        m = ScalingMixin()
-        m.font_spin = MagicMock()
-        m.font_spin.value.return_value = 11
-        m.font_spin.minimum.return_value = 8
-        m.font_spin.maximum.return_value = 24
+        m = self._mixin(11)
         m.adjust_font_size(-2)
-        m.font_spin.setValue.assert_called_once_with(9)
+        m.change_font_size.assert_called_once_with(9)
 
     def test_clamps_at_minimum(self):
-        m = ScalingMixin()
-        m.font_spin = MagicMock()
-        m.font_spin.value.return_value = 9
-        m.font_spin.minimum.return_value = 8
-        m.font_spin.maximum.return_value = 24
+        m = self._mixin(9)
         m.adjust_font_size(-5)
-        m.font_spin.setValue.assert_called_once_with(8)
+        m.change_font_size.assert_called_once_with(8)
 
     def test_clamps_at_maximum(self):
-        m = ScalingMixin()
-        m.font_spin = MagicMock()
-        m.font_spin.value.return_value = 22
-        m.font_spin.minimum.return_value = 8
-        m.font_spin.maximum.return_value = 24
+        m = self._mixin(22)
         m.adjust_font_size(5)
-        m.font_spin.setValue.assert_called_once_with(24)
+        m.change_font_size.assert_called_once_with(24)
 
     def test_no_change_when_same(self):
-        m = ScalingMixin()
-        m.font_spin = MagicMock()
-        m.font_spin.value.return_value = 11
-        m.font_spin.minimum.return_value = 8
-        m.font_spin.maximum.return_value = 24
+        m = self._mixin(11)
         m.adjust_font_size(0)
-        m.font_spin.setValue.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# adjust_ui_scale logic
-# ---------------------------------------------------------------------------
+        m.change_font_size.assert_not_called()
 
 
 class TestAdjustUiScale:

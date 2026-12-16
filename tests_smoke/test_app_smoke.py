@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../s
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from _isolated_run import isolate
 from _smoke_support import teardown_smoke_window
 from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
@@ -1255,7 +1256,9 @@ def test_every_slot_indexed_store_is_registered_for_remap(win):
         "silo_view_state_all must have a dedicated remap path")
 
 
-def test_fuzz_ui_surfaces(win):
+def test_fuzz_ui_surfaces(win, request):
+    if isolate(request, timeout=600):
+        return
     """Fuzz round 3: themes, formatting ops on random selections,
     search/replace, unified scale, view modes, focus/sidebar toggles,
     help dialog — mixed with light silo ops and undo."""
@@ -11432,7 +11435,9 @@ def test_closed_files_sidebar_stays_closed(tmp_path):
 
 # --- T-627: cropped toolbar icons on themes with fat button padding ---
 
-def test_icon_buttons_have_room_for_their_glyph(fresh_win):
+def test_icon_buttons_have_room_for_their_glyph(fresh_win, request):
+    if isolate(request):
+        return
     """Vintage Classic asks for a 2px border plus 3px/6px padding. Inside a
     20x20 button that left a 4x10 content rect for a glyph needing 15px, so
     the emoji was painted as a narrow vertical slice — the "cropped icons"
@@ -11475,7 +11480,9 @@ def test_icon_label_detection():
         assert not _is_icon_label(word), word
 
 
-def test_word_buttons_keep_their_padding(fresh_win):
+def test_word_buttons_keep_their_padding(fresh_win, request):
+    if isolate(request):
+        return
     """The rule is about labels, not shapes: NEW and Save are words and the
     theme's padding is right for them."""
     w = fresh_win
@@ -11545,7 +11552,9 @@ def _clipped_buttons(win):
 # taking the results of the other 500 tests with it. A slow test is allowed to
 # be slow; it is not allowed to be the reason nobody can read the gate.
 @pytest.mark.timeout(1800)
-def test_no_button_label_is_clipped_on_any_theme_or_scale(fresh_win):
+def test_no_button_label_is_clipped_on_any_theme_or_scale(fresh_win, request):
+    if isolate(request, timeout=1800):
+        return
     """The cropped-icon bug survived from the alpha because every new theme,
     button and scale was a fresh chance to reintroduce it. This is the guard:
     every theme x every scale, nothing clipped. Before the fit pass this
@@ -11566,7 +11575,9 @@ def test_no_button_label_is_clipped_on_any_theme_or_scale(fresh_win):
     assert not failures, "clipped labels:\n  " + "\n  ".join(failures[:20])
 
 
-def test_fit_pass_reports_what_it_changed(fresh_win):
+def test_fit_pass_reports_what_it_changed(fresh_win, request):
+    if isolate(request):
+        return
     """A second run must find nothing left to do — the pass has to converge,
     not oscillate."""
     w = fresh_win

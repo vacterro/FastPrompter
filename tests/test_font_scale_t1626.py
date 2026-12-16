@@ -69,6 +69,9 @@ def win(tmp_path_factory):
         "unregister_all_hotkeys")}
     for name in originals:
         setattr(FastPrompter, name, lambda self, *a, **k: None)
+    app_font = _APP.font()
+    app_qss = _APP.styleSheet()
+    app_palette = _APP.palette()
     w = FastPrompter()
     w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     w.resize(1100, 760)
@@ -97,6 +100,12 @@ def win(tmp_path_factory):
             setattr(FastPrompter, name, value)
         state_mod.get_db_path = orig_db
         backup_mod.run_portable_backup = orig_backup
+        # T-1639: this module changes the app-wide font/stylesheet; leaving it
+        # behind contaminated later geometry tests (hover grace failed only
+        # after this module ran).
+        _APP.setFont(app_font)
+        _APP.setStyleSheet(app_qss)
+        _APP.setPalette(app_palette)
 
 
 # --- 1. the stylesheet must follow the configured font size -----------------

@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _isolated_run import isolate
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
@@ -71,8 +72,13 @@ def _apply(app, theme_name: str) -> None:
     the frame, which is not an artifact of the style pin -- the app always
     injects it (``thin_scrollbars`` defaults on).
     """
+    from fastprompter.ui.theme_mixin import _apply_theme_palette
     theme = THEMES[theme_name]
     raw = theme["raw_colors"]
+    # T-1639: apply_theme sets the theme palette before the stylesheet so
+    # transparent scrollbar grooves/backgrounds resolve on the theme colour,
+    # never the default white. The rendering controls mirror that contract.
+    _apply_theme_palette(app, raw)
     app.setStyleSheet(
         theme["stylesheet"] + scrollbar_qss(raw) + header_view_qss(raw)
         + control_surfaces_qss(raw))
@@ -141,7 +147,9 @@ class TestThePinIsDeterministic:
 
 class TestThemedControlsRenderWithNoWhiteArtifacts:
     @pytest.mark.parametrize("theme_name", DARK_THEMES)
-    def test_the_themed_table_has_no_near_white_pixels(self, qapp, theme_name):
+    def test_the_themed_table_has_no_near_white_pixels(self, qapp, theme_name, request):
+        if isolate(request):
+            return
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QStandardItem, QStandardItemModel
         from PyQt6.QtWidgets import QTableView
@@ -169,7 +177,9 @@ class TestThemedControlsRenderWithNoWhiteArtifacts:
             f"under style {qapp.style().objectName()!r}")
 
     @pytest.mark.parametrize("theme_name", NO_WHITE_THEMES)
-    def test_the_themed_radio_indicator_has_no_near_white_pixels(self, qapp, theme_name):
+    def test_the_themed_radio_indicator_has_no_near_white_pixels(self, qapp, theme_name, request):
+        if isolate(request):
+            return
         from PyQt6.QtWidgets import QRadioButton
 
         _apply(qapp, theme_name)
@@ -192,7 +202,9 @@ class TestThemedControlsRenderWithNoWhiteArtifacts:
         assert whites == 0, (
             f"{theme_name}: radio indicator painted {whites} near-white px")
 
-    def test_the_pinned_style_is_what_the_running_app_uses(self, qapp):
+    def test_the_pinned_style_is_what_the_running_app_uses(self, qapp, request):
+        if isolate(request):
+            return
         """The suite's own app must be on the deterministic style, otherwise
         every rendering assertion above measures the wrong style.
 
@@ -262,7 +274,9 @@ class TestControlSurfacesFollowTheTheme:
         assert "control_surfaces_qss(raw)" in src, "control surfaces are never injected"
 
     @pytest.mark.parametrize("theme_name", DARK_THEMES)
-    def test_the_checked_radio_dot_uses_the_theme_accent(self, qapp, theme_name):
+    def test_the_checked_radio_dot_uses_the_theme_accent(self, qapp, theme_name, request):
+        if isolate(request):
+            return
         from collections import Counter
 
         from PyQt6.QtWidgets import QRadioButton

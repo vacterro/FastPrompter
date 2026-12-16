@@ -89,7 +89,11 @@ def test_theme_palette_prevents_white_prepaint():
     from fastprompter.ui.theme_mixin import _apply_theme_palette
 
     app = QApplication.instance() or QApplication([])
+    original = app.palette()
     raw = THEMES["Golden Default"]["raw_colors"]
-    _apply_theme_palette(app, raw)
-    assert app.palette().color(QPalette.ColorRole.Window).name().lower() ==         raw["bg_main"].lower()
-    assert app.palette().color(QPalette.ColorRole.Base).name().lower() ==         raw["bg_text"].lower()
+    try:
+        _apply_theme_palette(app, raw)
+        assert app.palette().color(QPalette.ColorRole.Window).name().lower() ==         raw["bg_main"].lower()
+        assert app.palette().color(QPalette.ColorRole.Base).name().lower() ==         raw["bg_text"].lower()
+    finally:
+        app.setPalette(original)
