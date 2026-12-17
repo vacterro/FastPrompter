@@ -149,9 +149,9 @@ def _scale_px_value(value: str, scale: float, is_font: bool) -> str:
         if number == 0:
             return match.group(0)
         if is_font:
-            new = max(UI_MIN_FONT_PX, int(round(number * scale)))
+            new = max(UI_MIN_FONT_PX, int(math.floor(number * scale + 0.5)))
         else:
-            new = max(1, int(round(number * scale)))
+            new = max(1, int(math.floor(number * scale + 0.5)))
         return f"{sign}{new}px"
 
     return re.sub(r"(-?)(\d+(?:\.\d+)?)px", _one, value)
@@ -396,7 +396,15 @@ def rescale_top_level(widget, scale: float | None = None) -> None:
         min_h = getattr(widget, "_fp_base_min_size_h", None)
         if min_w is None or min_h is None:
             size = widget.minimumSize()
-            if size.width() > 0 or size.height() > 0:
+            maximum = widget.maximumSize()
+            # A content-sized popup (hover card, tooltip panel) calls
+            # setFixedSize() per show. Recording that transient width as a
+            # minimum base would pin the NEXT, smaller show to the old wide
+            # width. Only genuine resize minima are recorded.
+            fixed_axis = (
+                (size.width() > 0 and size.width() == maximum.width())
+                or (size.height() > 0 and size.height() == maximum.height()))
+            if ((size.width() > 0 or size.height() > 0) and not fixed_axis):
                 widget._fp_base_min_size_w = size.width()
                 widget._fp_base_min_size_h = size.height()
                 min_w, min_h = size.width(), size.height()

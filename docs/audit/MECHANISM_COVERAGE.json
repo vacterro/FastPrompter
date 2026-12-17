@@ -2,7 +2,7 @@
  "schema_version": 3,
  "audit_campaign": "TOTAL MECHANISM AUDIT AND AUTONOMOUS REPAIR",
  "baseline_version": "0.8.72",
- "source_identity": "04e606dfdd830d0f21190b147a9c27c6575dc07b",
+ "source_identity": "443b216943e5f1643410b599d0044f52eb0b90e3",
  "record": {
   "path": "build/evidence/xxiv/full_suite_gate.xml",
   "sha256": "dcac3edc32db5d81942ec826e13f10c60ef6b0e675e7c489722701ad7573c560",
@@ -14,7 +14,7 @@
    "src/fastprompter/core/audio_render.py": "819af8f80a58a69e2b66a65acd29b66628fd2def84bf609b70ab4fb1fa4ff767",
    "src/fastprompter/core/config.py": "886806487a4c2b25dba8407f211291a140eb0cdfe06412ed089b34295ed2517e",
    "src/fastprompter/core/ctrlw.py": "a6884fe5062424af56f6bf68d9d224aa78feab6d8b15677d46eea32ff890edf7",
-   "src/fastprompter/core/default_profile.py": "f9c33f28c5ff49cea70215071807a17e0902a2293856be30ea664abdce47aba7",
+   "src/fastprompter/core/default_profile.py": "e27e2294cc4983352d6216ca15e8ee414812da8918a7aebb7e955e8aff9a6a6b",
    "src/fastprompter/core/hotkey_filter.py": "6f54fd11806d2ff9747b13f8a9b3719e7b961796cbb4998b11cf693901e28dc4",
    "src/fastprompter/core/hotkeys.py": "4c1827090692b012b90b4192f7481635c7e7c2465eb51fe5cd45456a20467358",
    "src/fastprompter/core/i18n/__init__.py": "3a5afe71d279364708bbb333051dc5133991f92f5472067e76b76422c0db8667",
@@ -28,7 +28,7 @@
    "src/fastprompter/core/i18n/de.py": "efafcc8eeffa4c062cd3f16f57231fb9b4f9284a468a9f3a371ba053c20f3573",
    "src/fastprompter/core/i18n/ded.py": "efbd0796ffb3e401d97c6891322633950cdbd9ba2e763a6d84ee0f3eac334daf",
    "src/fastprompter/core/i18n/el.py": "11a2f282dda7914e5b2106e75de74b85cbeadda29f9537afe6bbb6e4fa6ac0db",
-   "src/fastprompter/core/i18n/en.py": "bb26bfdcea149335fb3756a0f97d5c8a546d6ca108f8f40053aa2a0f04ff0e76",
+   "src/fastprompter/core/i18n/en.py": "4cb8b7f16a1192f4d3150d9c55140b05f1954e54472ef6cd0f78cfff4a061754",
    "src/fastprompter/core/i18n/est.py": "226fe96bc06ee2ff1c6a470158f79f772f4ea87c6f0c36769acf9ed7371c0b7f",
    "src/fastprompter/core/i18n/fi.py": "f901e5bbaa45e3eaf5e535ae9e4e78b768fd8d61f86fe0069941762314c466a2",
    "src/fastprompter/core/i18n/fra.py": "d5d6bb693d4e76b3401fb54f51614c1ec54e346e7554ac7075676740197a827b",
@@ -69,14 +69,14 @@
    "src/fastprompter/core/sound_library.py": "65760bcc1aaa41bcad1ea2abe392b11305f2f318be797747089b21034419206f",
    "src/fastprompter/core/sound_manager.py": "2bd1fb791f28684555fbb29a6026bb16721e71bfe5d560821ea9c8ae64605f04",
    "src/fastprompter/core/sound_presets.py": "0f05300b400cf7b697c5a739d994ca491c62e176dc3a657b84eeedcaffe3cffc",
-   "src/fastprompter/core/state.py": "5163fdbc2a00a9897a4605e5fc921aed78ff50bb47f04ea04037a18f0c86b483",
+   "src/fastprompter/core/state.py": "3c714d5acca723029eca5c6e57d8a36311d52b509b6ebf00f878a22d7aa0241f",
    "src/fastprompter/core/translations.py": "4bad56a7b625824e3048f1489eeb8c3bb59cf692eeafd5863d32467c9c769653",
    "src/fastprompter/core/usage_limits/__init__.py": "e2fd55a052c0f4b19868b2838802065589855ac3c155382881131213c764d608",
    "src/fastprompter/core/usage_limits/claude_statusline.py": "21f62bce86b55c3583808993c16af3d9390a7fb074117e9246a34389957c3fe6",
    "src/fastprompter/core/usage_limits/cli_tools.py": "3d6ee1acc9775b14520e89148c2bf2107d462ce92e9097926be9f3fee317d977",
    "src/fastprompter/core/usage_limits/freebuff_format.py": "30397a0ba56b61548235cfa808fd94f8cd84584a34d85f95c38455488f04760d",
    "src/fastprompter/core/usage_limits/identity.py": "dcd33b8fd932d102d3ac7b864e0620676056093dbd3e098ca535c420f19b430d",
-   "src/fastprompter/core/usage_limits/model.py": "42a40306c69f7e6c60d478b74d14e8338bbc961b9386a24d301a767d1dfd097c",
+   "src/fastprompter/core/usage_limits/model.py": "2b5181e5105d86b9014e57456bfa92a0a86eb054630943be3b5ee554fbd299b1",
    "src/fastprompter/core/usage_limits/notifications.py": "8a53e77bb817539b94bcbe736081fada2941c11db5708fee0b95d3bada16f1d4",
    "src/fastprompter/core/usage_limits/providers/__init__.py": "17af1419a3e2decfa555b8379fbab6a892bd4925811a7b9b78f01d8680ba0bc0",
    "src/fastprompter/core/usage_limits/providers/_antigravity_brain.py": "58031ded3e1fea4831d8a2da06daf284813e03d9a1b102ba854a055e501dd972",
@@ -88,18 +88,18 @@
    "src/fastprompter/core/usage_limits/providers/_freebuff_http.py": "96dc4d514b7141194df7f385ad46b034cf7d221c03e507cbcd3734a66b21be7c",
    "src/fastprompter/core/usage_limits/providers/_zcode_http.py": "8ae806466dd65c441f3ca17bf2506af78de7fbcc610a859925b18810364c9a27",
    "src/fastprompter/core/usage_limits/providers/antigravity.py": "ba7bd45a5c625d6bcdfe9a0366ef6570ebff054d9912025ea75759caf44876c7",
-   "src/fastprompter/core/usage_limits/providers/claude.py": "1ffe170b340cfc7609364499939b7b1d779a990edd937d7566de07c61aa5f02d",
+   "src/fastprompter/core/usage_limits/providers/claude.py": "dff580e080b3627b4bb1e13de7f53b97688c6f1ad154d1db447b92477e0d60a0",
    "src/fastprompter/core/usage_limits/providers/codex.py": "78835e5e9edd6ce0fa3671bd3a20046c6858894379e5b316666c687cefdc2fb7",
    "src/fastprompter/core/usage_limits/providers/freebuff.py": "995ca8b1694783ef9ab3f00279387d4f3474cccb0de832f5018d674a0d69d537",
    "src/fastprompter/core/usage_limits/providers/shared_snapshot.py": "7760c7a6aba887895ccfacf5ac7d4c4f4126342fb2f8f1ffedcf72086feab130",
-   "src/fastprompter/core/usage_limits/providers/zcode.py": "662891aae672c148135483194aaeb3ee558dfcf6bbb23a17372127a57a78a5ce",
+   "src/fastprompter/core/usage_limits/providers/zcode.py": "97b63f6153998ea346e372793deec064e8b71d5abdc353e067f9182831fe665e",
    "src/fastprompter/core/usage_limits/sai_accounts.py": "257c5b5b13bba0c99794bb6c3f01d43c74f926e5bce62b1aef453607960513d5",
    "src/fastprompter/core/usage_limits/service.py": "4c62986dccbb54a5e6f4e314702ce4ad82c0d7f77fd9a3d779458c33a42b5a3b",
    "src/fastprompter/core/usage_limits/troubleshooter.py": "8f7bd101c22b2df942b483cd8741d71c709c1070d7251973a7a10ebea59be5c9",
    "src/fastprompter/core/voice_engine.py": "f6eb99ee6338f7b98768929f2fe0d3712522c2f9eea17965c126f0cd105b3cd3",
    "src/fastprompter/core/voice_store.py": "83c605e5ec07b73be76aeb35262bd1cba2619164e3a7d6c773c4b0de280171e3",
    "src/fastprompter/core/win_clipboard.py": "e18dd05c334957e5ce0c636e38c890ad6c89cc523e91bd55448ab7ca3d811965",
-   "src/fastprompter/main.py": "b747d0541a2eb07b50aa9f67a1fbd3493a7c4d6994d6d0e66ddd474442b30b3c",
+   "src/fastprompter/main.py": "149488532ce9875bf173e6ee20ec45f9f2abe2c3ca9473671530c30ab99a8386",
    "src/fastprompter/sound/problip/__init__.py": "2b3a93c5663687444516a2c6707769048431fad8ab34980d7f5be79e7ea2e5d4",
    "src/fastprompter/sound/problip/catalog.py": "9e3d3c68decea4d5d1bcead57702de50383198ca911fd304a6119ab7d2c34433",
    "src/fastprompter/theme/themes.py": "e5634c5ff21f0d200173f591d892e3f069943843801e4e91b7c93687098d8f1f",
@@ -111,11 +111,11 @@
    "src/fastprompter/ui/fancy_zones.py": "cc317b099aeba63dc467833c8717c808252a603900437d2f44f00e3320015cb9",
    "src/fastprompter/ui/hotkey_mixin.py": "e32187c6fb366287d156c5d07531bd13328c96d7ec6c79487cbe6efae2878d37",
    "src/fastprompter/ui/hotkey_spec.py": "11509e85037db109c2317cab006efb4c80a26b130863d6459139bd5a0ca56b91",
-   "src/fastprompter/ui/limit_account_selector.py": "4bbaefc5907c6689ac0871f392e60aa545e75dfac5d6d6806493c48ab5b097dd",
-   "src/fastprompter/ui/limit_gauges.py": "9f686ab63b65c96656763b9903b445306d81157f05941edbd1dc542f047a01cd",
+   "src/fastprompter/ui/limit_account_selector.py": "cf7ca7600de9696e44cac8a0b8a5155c13674338456bd31f8e24d9a91d11172d",
+   "src/fastprompter/ui/limit_gauges.py": "cdfce72f95138de32ee44f92f106ba87df2d27790f06c6c882174f2506ba3699",
    "src/fastprompter/ui/limit_hover_card.py": "26eeb583871d908646d0a11384dc1e47f1c09a9043caa2495c654d379460c56a",
-   "src/fastprompter/ui/limit_overview.py": "2f321fe22545effc1a526b0b119537c4b344776de07bf3ade07e38494373dc1b",
-   "src/fastprompter/ui/limit_settings_dialog.py": "dc3c1cf3d14e2e05931dd12e47a9cfa5587adf8b347ca703d614c6a9a5955acc",
+   "src/fastprompter/ui/limit_overview.py": "aa04d1632065d64cdd9e43dd96076b05cee0d8b1efe108d0b3ad2f91fd3837eb",
+   "src/fastprompter/ui/limit_settings_dialog.py": "2bb9fa7e51d5ec98873bea7ac5f643397e65ad032b3a04fccaf1305e970f2df1",
    "src/fastprompter/ui/problip_controller.py": "ca8af3f019de98f0328e0d713109fd8f94f0290830b8a595aa793a63cec65b6e",
    "src/fastprompter/ui/project_numbox_reorder.py": "9814c39936e68c558df5d8a93cefda6738ef465dd443e0656da03b0771b528d3",
    "src/fastprompter/ui/qt_lifetime.py": "d667a00ff72b1463e23e985bfae291f70edea58ec02e9caed0e558a04ac16ed7",
@@ -127,10 +127,10 @@
    "src/fastprompter/ui/silo_bundle_dialog.py": "5c0a78354a84a000cee680fc40e1448acf4b67d5391d295dca22d1ceec333893",
    "src/fastprompter/ui/silo_chest.py": "530254eab4c84e7171f85b4eaa7c7bb634f6b6d359ea9f4e84ce92e238fbb680",
    "src/fastprompter/ui/silo_region.py": "65bd1ed1c3d26302b5c4eeca1cc1b3d430fc12dc45e291b3d19a60a1d94a463f",
-   "src/fastprompter/ui/snippet_ops_mixin.py": "8f5ec4214a6d32b6164384dd3cde84c7be5a536e25b78dea90255f3a1fce0cff",
-   "src/fastprompter/ui/snippet_panel.py": "13b6c28af0aa3c36d09235c4725f947e9c93a0cd091ba3bd9cdd5d7297e0bed7",
+   "src/fastprompter/ui/snippet_ops_mixin.py": "5c7357f4289963cc0d6029f90e86e589b54757525019d3a10ee0d95f0d9afed3",
+   "src/fastprompter/ui/snippet_panel.py": "2e49431821d4b73ff8b10f9c188975a466a7887f67be65c18958f6b4fa4843f0",
    "src/fastprompter/ui/sound_settings_dialog.py": "786308d71213ee3c21ea57c3f77b41d753c63da873ed1629688c8ee0fb62c2b5",
-   "src/fastprompter/ui/theme_mixin.py": "448d7f811fc773d94d6b8efbde4d3290f9e0521f66bfde473b12df4d6dedbd30",
+   "src/fastprompter/ui/theme_mixin.py": "6415254e425067df1510f6e173104e56b5a5ee070301bb29aad344a99442ddcb",
    "src/fastprompter/ui/tray_mixin.py": "dd490a567168dcccdb19f0bdf5d2d9c802389d56c70a14b4c8e46ac8d1a8b502",
    "src/fastprompter/ui/voice_controller.py": "36ebfa94f9a7825065d3db4331309fef1c119799999f7291f162496e6ab1405f",
    "src/fastprompter/ui/windows_autostart.py": "e57b831b76ba5f12585f9f815abf23cfa290a97407e825aeba1b6ee3ec9a5ccc",
@@ -248,6 +248,7 @@
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_coverage_ui_t1415.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_history_identity_t1307.py",
     "tests/test_silo_lineage.py",
     "tests/test_silo_owner_stamp_t1465.py",
@@ -348,10 +349,10 @@
     "tests_smoke/test_transfer_wave.py",
     "tests_smoke/test_worker_shutdown_waits.py"
    ],
-   "test_count": 2975,
-   "status": "VERIFIED",
+   "test_count": 2980,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -464,6 +465,7 @@
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_coverage_ui_t1415.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_history_identity_t1307.py",
      "tests/test_silo_owner_stamp_t1465.py",
      "tests/test_silo_pin_order_t1270c.py",
@@ -720,6 +722,7 @@
       "tests/test_silo_color_gesture.py",
       "tests/test_silo_coverage_ui_t1415.py",
       "tests/test_silo_drag_gesture_t1624.py",
+      "tests/test_silo_drag_highlight.py",
       "tests/test_silo_history_identity_t1307.py",
       "tests/test_silo_lineage.py",
       "tests/test_silo_owner_stamp_t1465.py",
@@ -825,6 +828,10 @@
     "tests/_vs04_theme_child.py",
     "tests_smoke/_smoke_support.py"
    ],
+   "unrecorded": [
+    "tests/test_scaling_mixin.py",
+    "tests/test_silo_drag_highlight.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -921,6 +928,7 @@
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_coverage_ui_t1415.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_history_identity_t1307.py",
     "tests/test_silo_home.py",
     "tests/test_silo_lineage.py",
@@ -1002,10 +1010,10 @@
     "tests_smoke/test_silo_folder_identity.py",
     "tests_smoke/test_transfer_wave.py"
    ],
-   "test_count": 2654,
-   "status": "VERIFIED",
+   "test_count": 2658,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1108,6 +1116,7 @@
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_coverage_ui_t1415.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_history_identity_t1307.py",
      "tests/test_silo_owner_stamp_t1465.py",
      "tests/test_silo_pin_order_t1270c.py",
@@ -1281,6 +1290,9 @@
     "tests/_vs04_theme_child.py",
     "tests_smoke/_smoke_support.py"
    ],
+   "unrecorded": [
+    "tests/test_silo_drag_highlight.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -1377,6 +1389,7 @@
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_coverage_ui_t1415.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_history_identity_t1307.py",
     "tests/test_silo_lineage.py",
     "tests/test_silo_owner_stamp_t1465.py",
@@ -1469,10 +1482,10 @@
     "tests_smoke/test_transfer_wave.py",
     "tests_smoke/test_worker_shutdown_waits.py"
    ],
-   "test_count": 2837,
-   "status": "VERIFIED",
+   "test_count": 2842,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -1575,6 +1588,7 @@
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_coverage_ui_t1415.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_history_identity_t1307.py",
      "tests/test_silo_owner_stamp_t1465.py",
      "tests/test_silo_pin_order_t1270c.py",
@@ -1821,6 +1835,7 @@
       "tests/test_silo_color_gesture.py",
       "tests/test_silo_coverage_ui_t1415.py",
       "tests/test_silo_drag_gesture_t1624.py",
+      "tests/test_silo_drag_highlight.py",
       "tests/test_silo_history_identity_t1307.py",
       "tests/test_silo_lineage.py",
       "tests/test_silo_owner_stamp_t1465.py",
@@ -1921,6 +1936,10 @@
     "tests/_fresh_conflict_oracle.py",
     "tests/_vs04_theme_child.py",
     "tests_smoke/_smoke_support.py"
+   ],
+   "unrecorded": [
+    "tests/test_scaling_mixin.py",
+    "tests/test_silo_drag_highlight.py"
    ],
    "acceptance": {
     "behavioural": {
@@ -2298,6 +2317,7 @@
     "tests/test_real_silo_click_scale_t1477.py",
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_pin_order_t1270c.py",
     "tests/test_silo_reorder_page_drop_t1506.py",
     "tests/test_silo_tick_hover_t1270.py",
@@ -2311,10 +2331,10 @@
     "tests_smoke/test_send_selection.py",
     "tests_smoke/test_silo_colors_per_tab.py"
    ],
-   "test_count": 764,
-   "status": "VERIFIED",
+   "test_count": 768,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2334,6 +2354,7 @@
      "tests/test_real_silo_click_scale_t1477.py",
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_pin_order_t1270c.py",
      "tests/test_silo_reorder_page_drop_t1506.py",
      "tests/test_silo_tick_hover_t1270.py",
@@ -2401,7 +2422,16 @@
      "driven_by": [
       "tests/test_real_silo_click_scale_t1477.py"
      ]
+    },
+    {
+     "name": "_SiloDropOverlay",
+     "kind": "widget",
+     "module": "src/fastprompter/ui/snippet_panel.py",
+     "driven_by": []
     }
+   ],
+   "unrecorded": [
+    "tests/test_silo_drag_highlight.py"
    ],
    "acceptance": {
     "behavioural": {
@@ -3391,6 +3421,7 @@
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_coverage_ui_t1415.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_history_identity_t1307.py",
     "tests/test_silo_home.py",
     "tests/test_silo_lineage.py",
@@ -3472,10 +3503,10 @@
     "tests_smoke/test_silo_folder_identity.py",
     "tests_smoke/test_transfer_wave.py"
    ],
-   "test_count": 2640,
-   "status": "VERIFIED",
+   "test_count": 2644,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3577,6 +3608,7 @@
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_coverage_ui_t1415.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_history_identity_t1307.py",
      "tests/test_silo_owner_stamp_t1465.py",
      "tests/test_silo_pin_order_t1270c.py",
@@ -3750,6 +3782,9 @@
     "tests/_vs04_theme_child.py",
     "tests_smoke/_smoke_support.py"
    ],
+   "unrecorded": [
+    "tests/test_silo_drag_highlight.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -3779,6 +3814,7 @@
     "tests/test_real_silo_click_scale_t1477.py",
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_pin_order_t1270c.py",
     "tests/test_silo_reorder_page_drop_t1506.py",
     "tests/test_silo_tick_hover_t1270.py",
@@ -3791,10 +3827,10 @@
     "tests_smoke/test_profile_runtime.py",
     "tests_smoke/test_silo_colors_per_tab.py"
    ],
-   "test_count": 751,
-   "status": "VERIFIED",
+   "test_count": 755,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3814,6 +3850,7 @@
      "tests/test_real_silo_click_scale_t1477.py",
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_pin_order_t1270c.py",
      "tests/test_silo_reorder_page_drop_t1506.py",
      "tests/test_silo_tick_hover_t1270.py",
@@ -3880,7 +3917,16 @@
      "driven_by": [
       "tests/test_real_silo_click_scale_t1477.py"
      ]
+    },
+    {
+     "name": "_SiloDropOverlay",
+     "kind": "widget",
+     "module": "src/fastprompter/ui/snippet_panel.py",
+     "driven_by": []
     }
+   ],
+   "unrecorded": [
+    "tests/test_silo_drag_highlight.py"
    ],
    "acceptance": {
     "behavioural": {
@@ -3958,6 +4004,7 @@
     "tests/test_usage_limits_identity_parity_t1552.py",
     "tests/test_usage_limits_identity_t239.py",
     "tests/test_usage_limits_mistral_vibe_code_t1464.py",
+    "tests/test_usage_limits_no_subscription_ui.py",
     "tests/test_usage_limits_notifications_flood.py",
     "tests/test_usage_limits_plane_contract_live.py",
     "tests/test_usage_limits_quota_floor.py",
@@ -3977,10 +4024,10 @@
     "tests_smoke/test_app_smoke.py",
     "tests_smoke/test_header_launch_density.py"
    ],
-   "test_count": 1885,
-   "status": "VERIFIED",
+   "test_count": 1938,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4052,6 +4099,7 @@
      "tests/test_usage_limits_gauge_layout.py",
      "tests/test_usage_limits_hide_zero.py",
      "tests/test_usage_limits_mistral_vibe_code_t1464.py",
+     "tests/test_usage_limits_no_subscription_ui.py",
      "tests/test_usage_limits_notifications_flood.py",
      "tests/test_usage_limits_shared_badge_t239.py",
      "tests/test_usage_limits_shared_snapshot_ui_t371.py",
@@ -4126,6 +4174,7 @@
      "driven_by": [
       "tests/test_limit_account_order.py",
       "tests/test_sai_accounts_canonical_labels_t1406.py",
+      "tests/test_usage_limits_no_subscription_ui.py",
       "tests/test_usage_limits_shared_badge_t239.py"
      ]
     },
@@ -4145,6 +4194,7 @@
       "tests/test_usage_limits_gauge_layout.py",
       "tests/test_usage_limits_hide_zero.py",
       "tests/test_usage_limits_mistral_vibe_code_t1464.py",
+      "tests/test_usage_limits_no_subscription_ui.py",
       "tests/test_usage_limits_shutdown.py",
       "tests_smoke/test_app_smoke.py"
      ]
@@ -4160,7 +4210,8 @@
       "tests/test_reset_queue_card_t1279.py",
       "tests/test_reset_queue_hover.py",
       "tests/test_t1441_hover_compact.py",
-      "tests/test_t1449_shift_press_red_controls.py"
+      "tests/test_t1449_shift_press_red_controls.py",
+      "tests/test_usage_limits_no_subscription_ui.py"
      ]
     },
     {
@@ -4176,6 +4227,7 @@
       "tests/test_t1268_claude_desktop_attribution.py",
       "tests/test_usage_limits_hide_zero.py",
       "tests/test_usage_limits_mistral_vibe_code_t1464.py",
+      "tests/test_usage_limits_no_subscription_ui.py",
       "tests/test_usage_limits_shared_snapshot_ui_t371.py"
      ]
     },
@@ -4231,6 +4283,7 @@
       "tests/test_usage_limits_gauge_layout.py",
       "tests/test_usage_limits_hide_zero.py",
       "tests/test_usage_limits_identity_t239.py",
+      "tests/test_usage_limits_no_subscription_ui.py",
       "tests/test_usage_limits_notifications_flood.py",
       "tests/test_usage_limits_quota_floor.py",
       "tests/test_usage_limits_tooltip_compact.py",
@@ -4263,14 +4316,29 @@
      "driven_by": []
     }
    ],
+   "unrecorded": [
+    "tests/test_usage_limits_no_subscription_ui.py",
+    "tests/test_usage_limits_visibility_repair_t1462.py"
+   ],
    "acceptance": {
     "behavioural": {
-     "status": "PARTIAL",
-     "reasons": []
+     "status": "UNSUPPORTED",
+     "reasons": [
+      ".saipen/evidence/t1441/captures/hover_12_compact_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/hover_12_expanded_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/gauge_12_accounts_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/measure_hover.py: evidence file is not on disk"
+     ]
     },
     "visual": {
-     "status": "PARTIAL",
-     "reasons": []
+     "status": "UNSUPPORTED",
+     "reasons": [
+      ".saipen/evidence/t1441/captures/hover_12_compact.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/hover_12_compact_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/hover_12_expanded_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/gauge_12_accounts_4x.png: evidence file is not on disk",
+      ".saipen/evidence/t1441/captures/gauge_08_accounts_4x.png: evidence file is not on disk"
+     ]
     }
    }
   },
@@ -4616,6 +4684,7 @@
     "tests/test_silo_bundle_clipboard_t1409.py",
     "tests/test_silo_color_gesture.py",
     "tests/test_silo_drag_gesture_t1624.py",
+    "tests/test_silo_drag_highlight.py",
     "tests/test_silo_history_identity_t1307.py",
     "tests/test_silo_lineage.py",
     "tests/test_silo_owner_stamp_t1465.py",
@@ -4716,10 +4785,10 @@
     "tests_smoke/test_sync_shutdown_integrity_t1450.py",
     "tests_smoke/test_transfer_wave.py"
    ],
-   "test_count": 3171,
-   "status": "VERIFIED",
+   "test_count": 3175,
+   "status": "UNRECORDED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these files postdate it",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4856,6 +4925,7 @@
      "tests/test_silo_bundle_clipboard_t1409.py",
      "tests/test_silo_color_gesture.py",
      "tests/test_silo_drag_gesture_t1624.py",
+     "tests/test_silo_drag_highlight.py",
      "tests/test_silo_history_identity_t1307.py",
      "tests/test_silo_owner_stamp_t1465.py",
      "tests/test_silo_pin_order_t1270c.py",
@@ -5130,6 +5200,9 @@
     "tests/_vs04_theme_child.py",
     "tests_smoke/_smoke_support.py"
    ],
+   "unrecorded": [
+    "tests/test_silo_drag_highlight.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -5144,20 +5217,21 @@
  },
  "summary": {
   "total_domains": 22,
-  "total_test_files": 467,
-  "total_test_count": 7459,
+  "total_test_files": 469,
+  "total_test_count": 7517,
   "unmapped_failures": {},
   "by_status": {
-   "VERIFIED": 22
+   "UNRECORDED": 8,
+   "VERIFIED": 14
   },
   "by_acceptance": {
    "behavioural": {
     "NOT_EXERCISED": 21,
-    "PARTIAL": 1
+    "UNSUPPORTED": 1
    },
    "visual": {
     "NOT_EXERCISED": 21,
-    "PARTIAL": 1
+    "UNSUPPORTED": 1
    }
   },
   "planes_exercised": {

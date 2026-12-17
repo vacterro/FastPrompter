@@ -32,6 +32,8 @@ from path_identity import (
     glob_matches,
 )
 
+LEGACY_POLICY = privacy.REPO_ROOT / ".saipen" / "PRIVACY_CLASSIFICATION.json"
+
 EVIDENCE_MEMBERS = [
     ".saipen/evidence/t1437-audio/snapshot_local_data.db",
     ".saipen/evidence/t1437-audio/snapshot_local_data.db-wal",
@@ -105,6 +107,8 @@ def _problems(tmp_path, members, **contract_kwargs):
         _archive(tmp_path, members), contract, contract.receipt_path)
 
 
+@pytest.mark.skipif(not LEGACY_POLICY.is_file(),
+                    reason="retired legacy SAIPEN privacy classification is absent")
 def test_the_real_tree_satisfies_the_privacy_rules():
     contract = privacy.load_rules(privacy.REPO_ROOT)
     assert contract.problems == ()
@@ -113,6 +117,8 @@ def test_the_real_tree_satisfies_the_privacy_rules():
     assert privacy.rule_problems(contract, candidates) == []
 
 
+@pytest.mark.skipif(not LEGACY_POLICY.is_file(),
+                    reason="retired legacy SAIPEN privacy classification is absent")
 def test_all_thirteen_historical_evidence_members_are_classified():
     contract = privacy.load_rules(privacy.REPO_ROOT)
     by_path = {entry["path"]: entry for entry in contract.entries}

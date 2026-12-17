@@ -316,14 +316,14 @@ def test_double_line_setting_roundtrips_through_db(win):
 def test_button_scale_persists_to_db(win):
     win.data["ui_scale"] = "1.0"
     win.data["button_scale"] = "1.0"
-    win.cycle_button_scale()  # 1.0 -> 1.25, saves to DB (unified scale)
-    assert win.data["button_scale"] == "1.25"
-    assert win.data["ui_scale"] == "1.25"
+    win.cycle_button_scale()  # canonical 5% step: 1.0 -> 1.05, saves to DB
+    assert win.data["button_scale"] == "1.05"
+    assert win.data["ui_scale"] == "1.05"
     import fastprompter.core.state as state_mod
 
     fresh = state_mod.FastPrompterState()
     try:
-        assert fresh.data.get("button_scale") == "1.25"
+        assert fresh.data.get("button_scale") == "1.05"
     finally:
         if fresh.conn:
             fresh.conn.close()
@@ -396,11 +396,11 @@ def test_button_scale_steps_are_distinct(win):
         win.data["button_scale"] = scale
         btn = QPushButton("Clear Fmt")
         win.apply_button_size(btn, 24)
-        sizes[scale] = (btn.height(), btn.font().pointSizeF())
+        sizes[scale] = (btn.height(), btn.font().pixelSize())
     # fonts distinct at every step and never below the readable floor
     fonts = [sizes[k][1] for k in ("0.5", "0.75", "1.0", "1.5")]
     assert fonts == sorted(fonts) and len(set(fonts)) == 4, sizes
-    assert all(pt >= 8.0 for pt in fonts), sizes
+    assert all(px >= 8 for px in fonts), sizes
     # heights monotonically non-decreasing, clearly bigger at 150%
     heights = [sizes[k][0] for k in ("0.5", "0.75", "1.0", "1.5")]
     assert heights == sorted(heights) and heights[-1] > heights[0], sizes
@@ -7159,7 +7159,8 @@ def test_reset_ui_layout_restores_every_layout_choice(win):
     # the Settings controls must agree with the data they display, or the
     # next click on them toggles from the state the user can no longer see
     assert win.cb_sidebar.isChecked() is True
-    assert "50%" in win.btn_button_scale.text()
+    assert win.scale_spin.value() == 100
+    assert "100%" in win.scale_spin.text()
 
     # and the checkbox still works afterwards, from the correct state
     win.cb_sidebar.setChecked(False)

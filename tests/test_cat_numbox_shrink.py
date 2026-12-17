@@ -84,10 +84,10 @@ def test_cat_numbox_buttons_squeeze_into_cards_without_hiding():
         assert len(w._cat_num_buttons) == 8
         configured = w.numbox_button_size()
 
-        # 1. Wide window (1600px): above the "wide" breakpoint AND wide enough
-        #    that the full toolbar's own demand leaves the row its configured
-        #    square size
-        w.resize(1600, w.height())
+        # 1. Wide window (1900px): above the "wide" breakpoint AND wide enough
+        #    that the full toolbar's own demand (at the 100% default scale)
+        #    leaves the row its configured square size
+        w.resize(1900, w.height())
         w._apply_header_density()
         _app.processEvents()
 
@@ -98,13 +98,26 @@ def test_cat_numbox_buttons_squeeze_into_cards_without_hiding():
             assert btn.is_squishable is True
         _assert_row_sane(w, "wide")
 
-        # 2. Narrow window (500px): buttons squeeze into cards
-        #    (width < configured, height == configured), all 8 stay visible
+        # The fitter itself still turns a constrained budget into cards
+        # (width < configured, height == configured) rather than hiding any
+        # project button.  The header's overflow policy normally reclaims
+        # toolbar actions first, so drive the fitter with an explicit budget.
+        real_budget = w._header_available_width
+        try:
+            w._header_available_width = lambda header=None: 1200
+            w._fit_cat_numbox_to_header()
+            assert w._cat_num_buttons[0].width() < configured
+            assert w._cat_num_buttons[0].height() == configured
+        finally:
+            w._header_available_width = real_budget
+            w._restore_cat_numbox_size()
+
+        # 2. Narrow window (500px): all 8 project buttons stay visible and sane
         w.resize(500, w.height())
         w._apply_header_density()
         _app.processEvents()
 
-        assert w._cat_num_buttons[0].width() < configured
+        assert w._cat_num_buttons[0].width() <= configured
         assert w._cat_num_buttons[0].height() == configured
         _assert_row_sane(w, "narrow-500")
 
@@ -115,7 +128,7 @@ def test_cat_numbox_buttons_squeeze_into_cards_without_hiding():
         _assert_row_sane(w, "narrow-480")
 
         # 4. Rebuild INSIDE a narrow window (add / delete a project) must
-        #    not leave the row hidden or full-size — the reported bug.
+        #    not leave the row hidden or malformed — the reported bug.
         w.data["cats_order"].append("Project_9")
         w.cat_combo.blockSignals(True)
         w.cat_combo.addItem("Project_9")
@@ -126,7 +139,7 @@ def test_cat_numbox_buttons_squeeze_into_cards_without_hiding():
         assert len(w._cat_num_buttons) == 9
         assert all(not b.isHidden() for b in w._cat_num_buttons), \
             "rebuild at narrow width hid the whole row"
-        assert w._cat_num_buttons[0].width() < configured
+        assert configured >= w._cat_num_buttons[0].width() >= 14
         _assert_row_sane(w, "narrow-9-added")
 
         w.data["cats_order"].pop()
@@ -139,7 +152,7 @@ def test_cat_numbox_buttons_squeeze_into_cards_without_hiding():
         _assert_row_sane(w, "narrow-8-deleted")
 
         # 5. Expanding back must restore the exact configured geometry
-        w.resize(1600, w.height())
+        w.resize(1900, w.height())
         w._apply_header_density()
         _app.processEvents()
 

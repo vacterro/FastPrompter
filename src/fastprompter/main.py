@@ -2279,19 +2279,33 @@ class FastPrompter(
 
         from PyQt6.QtGui import QFontMetrics
 
-        from fastprompter.ui.ui_scale import ui_px
-        scale = self._effective_scale()
+        from fastprompter.ui.ui_scale import ui_font_px, ui_px, ui_scale_from_data
+        try:
+            scale_getter = getattr(self, "_effective_scale", None)
+            scale = (scale_getter() if callable(scale_getter)
+                     else ui_scale_from_data(getattr(self, "data", None)))
+        except Exception:
+            scale = 1.0
         # Reserve the label width from the canonical chrome font (family +
         # scaled pixel size) and re-evaluate it when density/font/scale
         # changes even if the displayed second did not — otherwise a stale
         # narrow-mode width survives into wide mode and shifts the toolbar.
         dense = bool(getattr(self, "_header_dense", False))
-        width_key = (dense, round(scale, 3),
-                     self.configured_ui_font().family(),
-                     self.configured_ui_font().pixelSize())
+        ui_font = None
+        font_getter = getattr(self, "configured_ui_font", None)
+        if callable(font_getter):
+            try:
+                ui_font = font_getter()
+            except Exception:
+                ui_font = None
+        if ui_font is None:
+            ui_font = QFont()
+            ui_font.setPixelSize(ui_font_px(scale))
+        width_key = (dense, round(scale, 3), ui_font.family(),
+                     ui_font.pixelSize())
         if (self.lbl_date.text() != dt_str
                 or getattr(self, "_date_width_key", None) != width_key):
-            fm = QFontMetrics(self.configured_ui_font())
+            fm = QFontMetrics(ui_font)
             pad = ui_px(2, scale) if dense else ui_px(8, scale)
             needed_width = fm.horizontalAdvance(ref_str) + pad + ui_px(2, scale)
             if (self.lbl_date.minimumWidth() != needed_width
@@ -3490,7 +3504,7 @@ class FastPrompter(
         buttons = getattr(self, "_cat_num_buttons", ())
         if (box is not None and not sip.isdeleted(box)
                 and not box.isHidden() and buttons):
-            cfg = self.numbox_button_size()
+            cfg = self._scaled_numbox_button_size()
             per_row = self.numbox_per_row()
             cols = min(len(buttons), per_row)
             rows = (len(buttons) + per_row - 1) // per_row
@@ -3622,7 +3636,7 @@ class FastPrompter(
         buttons = getattr(self, "_cat_num_buttons", ())
         if (box is None or sip.isdeleted(box) or box.isHidden() or not buttons):
             return
-        configured = self.numbox_button_size()
+        configured = self._scaled_numbox_button_size()
         per_row = self.numbox_per_row()
         cols = min(len(buttons), per_row)
         rows = (len(buttons) + per_row - 1) // per_row
@@ -18096,7 +18110,7 @@ class FastPrompter(
         self._cat_num_buttons = []
         cats = self.visible_categories()
         per_row = self.numbox_per_row()
-        size = self.numbox_button_size()
+        size = self._scaled_numbox_button_size()
         for i, cat in enumerate(cats):
             btn = QPushButton(str(i + 1))
             btn.setFixedSize(size, size)
@@ -18159,7 +18173,7 @@ class FastPrompter(
         cols = min(len(buttons), per_row)
         rows = (len(buttons) + per_row - 1) // per_row
         spacing = self._cat_numbox_layout.spacing()
-        configured = self.numbox_button_size()
+        configured = self._scaled_numbox_button_size()
         gap = max(0, cols - 1) * spacing
         desired_w = cols * configured + gap
 
@@ -18235,6 +18249,15 @@ class FastPrompter(
             return max(14, min(40, int(self.data.get("numbox_btn_size", 22))))
         except (TypeError, ValueError):
             return 22
+
+    def _scaled_numbox_button_size(self):
+        """Configured number-box edge scaled by the canonical UI scale."""
+        from fastprompter.ui.ui_scale import ui_px as _ui_px
+        try:
+            scale = self._effective_scale()
+        except Exception:
+            scale = 1.0
+        return max(14, _ui_px(self.numbox_button_size(), scale))
 
     def _cat_numbox_clicked(self, idx):
         if 0 <= idx < self.cat_combo.count():

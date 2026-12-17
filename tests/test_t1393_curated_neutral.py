@@ -21,6 +21,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -76,6 +78,8 @@ def test_the_four_are_named_in_the_curated_neutral_set():
         )
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_no_unstated_identical_verdicts_remain():
     unstated = _unstated_identicals()
     total = sum(len(v) for v in unstated.values())
@@ -90,6 +94,8 @@ def test_the_naming_is_exact_not_a_pattern():
         )
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_named_values_still_pass_the_blank_excuse():
     """Naming them must not change the gate's verdict on them."""
     en, packs = _packs()

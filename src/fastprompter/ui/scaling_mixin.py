@@ -149,8 +149,8 @@ class ScalingMixin:
         """Set widget size based on the one canonical UI scale.
 
         Base sizes are authored on the historical 12 px reference; the
-        canonical 16 px reference maps them through ``legacy_px`` so a 24 px
-        button is 16 px at 50%, 32 px at 100% and 48 px at 150%.
+        canonical 15 px reference maps them through ``legacy_px`` so a 24 px
+        button is 15 px (floor 16) at 50%, 30 px at 100% and 45 px at 150%.
         """
         scale = self._effective_scale()
         widget._base_size = (base_w, base_h)

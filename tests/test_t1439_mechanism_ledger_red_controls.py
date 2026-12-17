@@ -290,6 +290,10 @@ def test_audit_01_durable_artifacts_stay_out_of_the_audit_inbox(ledger_mod):
         )
 
 
+@pytest.mark.skipif(
+    not (ROOT / ".saipen" / "evidence" / "t1439"
+         / "superseded_ledger_claims.json").is_file(),
+    reason="retired legacy SAIPEN evidence archive is absent")
 def test_audit_01_superseded_generation_fails_the_gates_it_now_passes():
     """RED CONTROL on the artifact itself.
 

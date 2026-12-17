@@ -22,6 +22,8 @@ justification.
 import json
 import pathlib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ALLOWLIST = ROOT / "tools" / "i18n_verified_identical.json"
 LOCALES = ROOT / ".saipen" / "saitranslate" / "locales"
@@ -59,6 +61,8 @@ def stale_verdicts(verdicts=None, english=None):
     return stale
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_no_stale_identical_verdicts():
     stale = stale_verdicts()
     assert stale == {}, (
@@ -79,6 +83,8 @@ def test_allowlist_is_non_empty():
     assert len(verdicts) == 32
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_romanian_pack_still_translates_the_re_adjudicated_keys():
     """T-1391 deleted three ro verdicts; the pack itself must not have moved."""
     pack = _pack("ro")
@@ -87,6 +93,8 @@ def test_romanian_pack_still_translates_the_re_adjudicated_keys():
     assert pack["Silo"] == "Siloz"
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_stale_verdicts_are_detected():
     """Negative control: the scan must fail on a planted stale verdict.
 

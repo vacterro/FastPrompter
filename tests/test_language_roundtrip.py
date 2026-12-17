@@ -116,7 +116,8 @@ def test_every_static_settings_label_keeps_its_english_source(window):
     labels = _stamped_labels(window)
     assert labels, "no settings label carries an English source string"
     stamped = {lbl._en_text for lbl in labels}
-    for expected in ("Font:", "Theme:", "View:", "Volume:", "Silo list"):
+    for expected in ("Editor Font:", "Sidebar Font:", "Theme:", "View:",
+                     "Volume:", "Silo list", "UI Scale:"):
         assert expected in stamped, f"{expected!r} label lost its English base"
 
 

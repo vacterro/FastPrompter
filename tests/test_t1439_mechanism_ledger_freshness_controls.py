@@ -109,11 +109,14 @@ def test_audit_01_committed_inventory_matches_the_generator(ledger_mod, derived)
 
 def test_audit_01_verify_exits_zero_on_this_tree():
     """End-to-end: the documented gate command must pass."""
+    existing_path = __import__("os").environ.get("PYTHONPATH", "")
+    pythonpath = "src" + (__import__("os").pathsep + existing_path
+                          if existing_path else "")
     proc = subprocess.run(
         [sys.executable, str(GENERATOR), "--verify", "--root", str(ROOT)],
         capture_output=True,
         text=True,
-        env={**__import__("os").environ, "PYTHONPATH": "src",
+        env={**__import__("os").environ, "PYTHONPATH": pythonpath,
              "QT_QPA_PLATFORM": "offscreen"},
         # A bulk, read-only audit (collect-only over the whole tree) needs its
         # own bound; 120 s is the child default for a normal test process and

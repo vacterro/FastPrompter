@@ -155,6 +155,9 @@ def test_reject_missing_build_and_probe_evidence():
     assert any("probe" in f.lower() for f in failures)
 
 
+@pytest.mark.skipif(
+    not (REPO_ROOT / ".saipen" / "evidence" / "t1357_receipt_negative_controls.json").is_file(),
+    reason="retired legacy SAIPEN evidence archive is absent")
 @pytest.mark.skipif(not REAL_EXE.is_file(), reason="Real FastPrompter.exe required")
 def test_reproducer_negative_control_fails_validator():
     evidence_path = REPO_ROOT / ".saipen" / "evidence" / "t1357_receipt_negative_controls.json"

@@ -20,6 +20,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -36,6 +38,8 @@ def _english():
     return json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["translations"]
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_no_stale_verdicts_in_any_locale():
     english = _english()
     stale = {
@@ -46,6 +50,8 @@ def test_no_stale_verdicts_in_any_locale():
     assert stale == {}, f"verdicts the packs have outgrown: {stale}"
 
 
+@pytest.mark.skipif(not (LOCALES / "en.json").is_file(),
+                    reason="retired legacy .saipen archive is absent")
 def test_no_orphaned_verdicts_in_any_locale():
     english = _english()
     orphans = {
