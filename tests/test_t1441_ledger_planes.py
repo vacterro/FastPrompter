@@ -203,17 +203,22 @@ def test_s08_a_visual_claim_needs_an_image_not_a_test_log(mod):
     assert any("image capture" in r for r in result["reasons"])
 
 
-def test_s08_a_visual_claim_with_a_real_png_is_not_refused_for_lack_of_image(mod):
+def test_s08_a_visual_claim_with_a_real_png_is_not_refused_for_lack_of_image(mod, tmp_path):
     """The converse: naming a real PNG clears the image rule (other rules may
-    still fire, and that is fine -- this control is only about the image rule)."""
+    still fire, and that is fine -- this control is only about the image rule).
+
+    Uses a disposable PNG rather than the retired legacy SAIPEN capture path so
+    the rule stays tested without restoring the archive.
+    """
+    (tmp_path / "capture.png").write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"PROBE")
     claim = {
         "status": "ACCEPTED",
         "plane": "VISUAL",
         "cases": ["t.py::test_x"],
-        "evidence": [".saipen/evidence/t1441/captures/hover_12_compact_4x.png"],
+        "evidence": ["capture.png"],
         "observation": "inspected the enlarged capture",
     }
-    result = mod.validate_acceptance(claim, ROOT, node_ids={"t.py::test_x"})
+    result = mod.validate_acceptance(claim, tmp_path, node_ids={"t.py::test_x"})
     assert not any("image capture" in r for r in result["reasons"])
 
 

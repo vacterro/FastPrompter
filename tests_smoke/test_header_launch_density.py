@@ -84,12 +84,26 @@ def test_narrow_launch_shrinks_project_buttons_before_clipping(win):
     widths = {button.width() for button in win._cat_num_buttons}
     assert len(widths) == 1
     fitted = widths.pop()
-    assert 14 <= fitted < 22
+    configured = win._scaled_numbox_button_size()
+    assert 14 <= fitted <= configured
     assert win.cat_numbox.width() == fitted * 10 + 9
     assert win.header_widget.sizeHint().width() <= win.header_widget.width()
     assert not win.btn_new.isHidden() and win.btn_new.isEnabled()
     assert not win.cat_numbox.geometry().intersects(win.btn_new.geometry())
     _assert_no_header_intersections(win)
+
+    # A genuinely tight budget still squeezes the cards rather than hiding
+    # project buttons (at 100% scale the overflow policy can reclaim toolbar
+    # actions first, so at 560px the configured width itself may fit).
+    real_budget = win._header_available_width
+    try:
+        win._header_available_width = lambda header=None: 300
+        win._fit_cat_numbox_to_header()
+        tight = win._cat_num_buttons[0].width()
+        assert 14 <= tight < configured
+    finally:
+        win._header_available_width = real_budget
+        win._restore_cat_numbox_size()
 
 
 def test_ctrl_alt_click_new_creates_child_silo(win):
@@ -152,7 +166,8 @@ def test_interactive_shrink_and_expand_resizing(win):
     _app.processEvents()
 
     fitted = win._cat_num_buttons[0].width()
-    assert 14 <= fitted < 22
+    configured = win._scaled_numbox_button_size()
+    assert 14 <= fitted <= configured
     assert win.cat_numbox.width() == fitted * 10 + 9
     assert win.header_widget.sizeHint().width() <= win.header_widget.width()
 

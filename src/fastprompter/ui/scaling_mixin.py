@@ -544,8 +544,9 @@ class ScalingMixin:
         # not allowed to grow at all. A free one only gives up 2pt: past that
         # the box growing is the better trade, since the alternative is a
         # settings panel full of tiny text.
+        is_mark = bool(btn.property("fp_icon_button")) or _is_icon_label(text)
         floor = self.FIT_MIN_FONT_PT
-        if not (fixed_w or fixed_h):
+        if not (fixed_w or fixed_h or is_mark):
             floor = max(floor, btn.font().pointSizeF() - 2.0)
 
         for _ in range(24):                       # 24 half-point steps floor-ward
@@ -569,7 +570,7 @@ class ScalingMixin:
         # complaint T-605 was about — and a free button is one the user can
         # give room by widening the window. Only a FIXED box, which no layout
         # will ever grow, has to be enlarged here.
-        if not (fixed_w or fixed_h):
+        if not (fixed_w or fixed_h or is_mark):
             btn.setProperty("_fit_applied_pt", btn.font().pointSizeF())
             return changed
 

@@ -373,8 +373,9 @@ class ThemeMixin:
         except Exception:
             logger.debug("apply_theme: could not re-apply the font")
 
-        # The padding override is keyed on a dynamic property, which an
-        # already-polished widget does not re-evaluate by itself.
+        # The padding override is keyed on the dynamic fp_icon_button
+        # property, which an already-polished widget does not re-evaluate by
+        # itself.
         try:
             self.repolish_icon_buttons()
         except Exception:

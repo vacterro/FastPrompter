@@ -3706,9 +3706,11 @@ class FastPrompter(
                 available = max(0, available - _ui_px(12, self._effective_scale()))
 
             order = {item.token: index for index, item in enumerate(TOPBAR_ITEMS)}
-            auto = [token for token, rule in requested.items() if rule == "auto"]
+            auto = [token for token, rule in requested.items()
+                    if rule == "auto" and token not in ("cat_numbox", "cat_combo")]
             emergency = [token for token, rule in requested.items()
-                         if rule == "show" and ITEM_BY_TOKEN[token].configurable]
+                         if rule == "show" and ITEM_BY_TOKEN[token].configurable
+                         and token not in ("cat_numbox", "cat_combo")]
             def priority_key(token):
                 return (
                     int(config["items"][token].get(

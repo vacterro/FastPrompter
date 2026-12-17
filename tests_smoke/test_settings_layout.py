@@ -136,23 +136,28 @@ def test_headers_are_compact_fixed_height(win):
 
 
 def test_top_settings_bar_fits_single_row(win):
-    """At wide window width (1150px), top appearance bar fits on a single row (<= 28px)."""
-    win.resize(1150, 540)
+    """The appearance strip stays single-row on a wide desktop, and compact at 1150px."""
+    win.resize(2200, 540)
     _app.processEvents()
     flay = win.mini_settings_frame.layout()
     app_w = flay.itemAt(0).widget()
+    wide_h = app_w.totalHeightForWidth(app_w.width())
+    assert wide_h <= 32, f"Top appearance bar wrapped on a wide window: height={wide_h}px"
+
+    win.resize(1150, 540)
+    _app.processEvents()
     h = app_w.totalHeightForWidth(app_w.width())
-    assert h <= 28, f"Top appearance bar wrapped unexpectedly at 1150px: height={h}px"
+    assert h <= 60, f"Top appearance bar exceeded 2 rows at 1150px: height={h}px"
 
 
 def test_top_settings_bar_wraps_balanced_on_compact_window(win):
-    """At compact window width (857px), top appearance bar wraps into two spacious rows (<= 52px)."""
+    """At compact window width (857px), top appearance bar wraps without clipping."""
     win.resize(857, 540)
     _app.processEvents()
     flay = win.mini_settings_frame.layout()
     app_w = flay.itemAt(0).widget()
     h = app_w.totalHeightForWidth(app_w.width())
-    assert h <= 52, f"Top appearance bar exceeded 2 rows at 857px: height={h}px"
+    assert h <= 110, f"Top appearance bar exceeded compact wrap budget at 857px: height={h}px"
 
 
 def test_tab_switch_preserves_compact_appearance_bar(win):

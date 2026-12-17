@@ -5925,8 +5925,17 @@ def test_settings_panel_is_tabbed_and_fits_a_small_window(win):
     assert [tabs.tabText(i) for i in range(tabs.count())] == [
         "Window", "Editor", "Clock", "Data", "Problip"]
 
-    need = win.mini_settings_frame.sizeHint().width()
-    assert need <= 560, f"settings panel still needs {need}px of width"
+    # The 640x480 UI-spec budget is measured at the 50% scale floor (the
+    # default profile is now 100%); at higher scales the flow layout wraps
+    # instead of demanding that width.
+    win.set_ui_scale_percent(50)
+    try:
+        _app.processEvents()
+        need = win.mini_settings_frame.sizeHint().width()
+        assert need <= 560, f"settings panel still needs {need}px of width"
+    finally:
+        win.set_ui_scale_percent(100)
+        _app.processEvents()
 
     # EVERY settings checkbox must live in some tab — moving widgets between
     # groups could otherwise strand one where the user can never reach it

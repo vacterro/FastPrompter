@@ -2,7 +2,7 @@
  "schema_version": 3,
  "audit_campaign": "TOTAL MECHANISM AUDIT AND AUTONOMOUS REPAIR",
  "baseline_version": "0.8.72",
- "source_identity": "443b216943e5f1643410b599d0044f52eb0b90e3",
+ "source_identity": "cc3b57fbd6dd4a2327ea080c468b9ff52c6480d4",
  "record": {
   "path": "build/evidence/xxiv/full_suite_gate.xml",
   "sha256": "dcac3edc32db5d81942ec826e13f10c60ef6b0e675e7c489722701ad7573c560",
@@ -99,7 +99,7 @@
    "src/fastprompter/core/voice_engine.py": "f6eb99ee6338f7b98768929f2fe0d3712522c2f9eea17965c126f0cd105b3cd3",
    "src/fastprompter/core/voice_store.py": "83c605e5ec07b73be76aeb35262bd1cba2619164e3a7d6c773c4b0de280171e3",
    "src/fastprompter/core/win_clipboard.py": "e18dd05c334957e5ce0c636e38c890ad6c89cc523e91bd55448ab7ca3d811965",
-   "src/fastprompter/main.py": "149488532ce9875bf173e6ee20ec45f9f2abe2c3ca9473671530c30ab99a8386",
+   "src/fastprompter/main.py": "5b084f951d09b19357cec11bc63cff79dc768eacbd9ae121665dd8ca4ebf6b7d",
    "src/fastprompter/sound/problip/__init__.py": "2b3a93c5663687444516a2c6707769048431fad8ab34980d7f5be79e7ea2e5d4",
    "src/fastprompter/sound/problip/catalog.py": "9e3d3c68decea4d5d1bcead57702de50383198ca911fd304a6119ab7d2c34433",
    "src/fastprompter/theme/themes.py": "e5634c5ff21f0d200173f591d892e3f069943843801e4e91b7c93687098d8f1f",
@@ -130,7 +130,7 @@
    "src/fastprompter/ui/snippet_ops_mixin.py": "5c7357f4289963cc0d6029f90e86e589b54757525019d3a10ee0d95f0d9afed3",
    "src/fastprompter/ui/snippet_panel.py": "2e49431821d4b73ff8b10f9c188975a466a7887f67be65c18958f6b4fa4843f0",
    "src/fastprompter/ui/sound_settings_dialog.py": "786308d71213ee3c21ea57c3f77b41d753c63da873ed1629688c8ee0fb62c2b5",
-   "src/fastprompter/ui/theme_mixin.py": "6415254e425067df1510f6e173104e56b5a5ee070301bb29aad344a99442ddcb",
+   "src/fastprompter/ui/theme_mixin.py": "12d4f17284dcf70120c81e8d1c64ce45a0d408b4cce4c68aedd504e31af1c682",
    "src/fastprompter/ui/tray_mixin.py": "dd490a567168dcccdb19f0bdf5d2d9c802389d56c70a14b4c8e46ac8d1a8b502",
    "src/fastprompter/ui/voice_controller.py": "36ebfa94f9a7825065d3db4331309fef1c119799999f7291f162496e6ab1405f",
    "src/fastprompter/ui/windows_autostart.py": "e57b831b76ba5f12585f9f815abf23cfa290a97407e825aeba1b6ee3ec9a5ccc",
@@ -1973,9 +1973,9 @@
     "tests_smoke/test_audit_visual_pipeline_perf_t1432.py"
    ],
    "test_count": 657,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2020,6 +2020,10 @@
      ]
     }
    ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2047,9 +2051,9 @@
     "tests/test_t1439_mechanism_ledger_red_controls.py"
    ],
    "test_count": 109,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2089,6 +2093,10 @@
      ]
     }
    ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2127,9 +2135,9 @@
     "tests_smoke/test_audit_regressions.py"
    ],
    "test_count": 732,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2171,6 +2179,10 @@
    },
    "not_exercised": [],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2217,9 +2229,9 @@
     "tests_smoke/test_toast_palette.py"
    ],
    "test_count": 970,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2286,6 +2298,10 @@
    ],
    "helper_modules_not_collected": [
     "tests_smoke/_theme_matrix_child.py"
+   ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
    ],
    "acceptance": {
     "behavioural": {
@@ -2492,9 +2508,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 1034,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2593,6 +2609,10 @@
      "driven_by": []
     }
    ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2623,9 +2643,9 @@
     "tests/test_t1444_audit18_red_controls.py"
    ],
    "test_count": 173,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2663,6 +2683,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2702,9 +2726,9 @@
     "tests/test_t1475_ambience_hub_failure.py"
    ],
    "test_count": 299,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2748,6 +2772,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2777,9 +2805,9 @@
     "tests/test_voice_runtime.py"
    ],
    "test_count": 107,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2810,6 +2838,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -2849,9 +2881,9 @@
     "tests/test_problip_store.py"
    ],
    "test_count": 214,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -2892,6 +2924,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -3006,9 +3042,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 1934,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3218,6 +3254,10 @@
    "helper_modules_not_collected": [
     "tests_smoke/_smoke_support.py"
    ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -3261,9 +3301,9 @@
     "tests_smoke/test_toast_palette.py"
    ],
    "test_count": 959,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -3326,6 +3366,10 @@
    ],
    "helper_modules_not_collected": [
     "tests_smoke/_theme_matrix_child.py"
+   ],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
    ],
    "acceptance": {
     "behavioural": {
@@ -4369,9 +4413,9 @@
     "tests_smoke/test_pre_exit_finalization_ownership.py"
    ],
    "test_count": 668,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4417,6 +4461,10 @@
    },
    "not_exercised": [],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -4444,9 +4492,9 @@
     "tests_smoke/test_ctrlw_preview.py"
    ],
    "test_count": 64,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "NOT_EXERCISED",
     "GUI": "EXERCISED",
@@ -4472,6 +4520,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -4509,9 +4561,9 @@
     "tests_smoke/test_app_smoke.py"
    ],
    "test_count": 858,
-   "status": "VERIFIED",
+   "status": "REVERIFY_REQUIRED",
    "defects": [],
-   "next_action": null,
+   "next_action": "re-record the run: these modules changed after it: src/fastprompter/main.py, src/fastprompter/ui/theme_mixin.py",
    "planes": {
     "UNIT": "EXERCISED",
     "GUI": "EXERCISED",
@@ -4559,6 +4611,10 @@
     "WINDOWS: no test executes against the Windows runtime surface"
    ],
    "entrypoints": [],
+   "changed_since_record": [
+    "src/fastprompter/main.py",
+    "src/fastprompter/ui/theme_mixin.py"
+   ],
    "acceptance": {
     "behavioural": {
      "status": "NOT_EXERCISED",
@@ -5222,7 +5278,7 @@
   "unmapped_failures": {},
   "by_status": {
    "UNRECORDED": 8,
-   "VERIFIED": 14
+   "REVERIFY_REQUIRED": 14
   },
   "by_acceptance": {
    "behavioural": {
