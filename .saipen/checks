@@ -1,0 +1,5 @@
+# One verification command per line, run from the project root by `saipen check`.
+# `saipen goal done` requires each to pass on the current tree. Examples:
+# cargo test
+# python -m pytest -q
+# npm test
