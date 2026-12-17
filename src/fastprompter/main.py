@@ -147,7 +147,6 @@ from fastprompter.ui.theme_mixin import ThemeMixin
 from fastprompter.ui.tray_mixin import TrayMixin
 from fastprompter.ui.window_mixin import WindowMixin
 from fastprompter.utils.paths import get_data_dir
-from fastprompter.utils.textfit import clip_safe_width
 
 
 class _PreviewTextEdit(QTextEdit):
@@ -2279,6 +2278,7 @@ class FastPrompter(
                 ref_str += " · Morning"
 
         from PyQt6.QtGui import QFontMetrics
+
         from fastprompter.ui.ui_scale import ui_px
         scale = self._effective_scale()
         # Reserve the label width from the canonical chrome font (family +
@@ -3396,7 +3396,9 @@ class FastPrompter(
             if flipped:
                 btn.setText(short if dense else normal)
             if dense:
-                from PyQt6.QtGui import QFont as _QF, QFontMetrics as _QFM
+                from PyQt6.QtGui import QFont as _QF
+                from PyQt6.QtGui import QFontMetrics as _QFM
+
                 from fastprompter.ui.ui_scale import ui_px as _ui_px
                 _df = _QF(btn.font())
                 _df.setBold(True)
@@ -3410,7 +3412,9 @@ class FastPrompter(
             if bt is None or sip.isdeleted(bt):
                 continue
             if dense:
-                from PyQt6.QtGui import QFont as _QF, QFontMetrics as _QFM
+                from PyQt6.QtGui import QFont as _QF
+                from PyQt6.QtGui import QFontMetrics as _QFM
+
                 from fastprompter.ui.ui_scale import ui_px as _ui_px
                 _df = _QF(bt.font())
                 _df.setBold(True)
@@ -3705,7 +3709,8 @@ class FastPrompter(
             # earlier. Re-measure after every mutation and keep displacing
             # until the real sizeHint fits, so resizing and a 1 Hz tick reach
             # the same fixed point (and a control never clips at its edge).
-            from PyQt6.QtCore import QCoreApplication, QEvent as _QEvent
+            from PyQt6.QtCore import QCoreApplication
+            from PyQt6.QtCore import QEvent as _QEvent
             while True:
                 QCoreApplication.sendPostedEvents(header, _QEvent.Type.LayoutRequest)
                 layout.invalidate()
@@ -11790,6 +11795,8 @@ class FastPrompter(
             build_settings_tabs(self)
             from fastprompter.ui.ui_scale import (
                 rescale_layouts as _rl,
+            )
+            from fastprompter.ui.ui_scale import (
                 rescale_widget_tree as _rw,
             )
             _rl(self, self._ui_scale)
@@ -12503,6 +12510,8 @@ class FastPrompter(
                 btn.is_squishable = True
                 from fastprompter.ui.ui_scale import (
                     legacy_px as _legacy_px,
+                )
+                from fastprompter.ui.ui_scale import (
                     scaled_fixed_width as _scaled_fixed_width,
                 )
                 _scaled_fixed_width(btn, _legacy_px(fixed_w, 1.0),
@@ -12603,6 +12612,8 @@ class FastPrompter(
 
         from fastprompter.ui.ui_scale import (
             scale_qss as _scale_qss,
+        )
+        from fastprompter.ui.ui_scale import (
             scaled_min_width as _scaled_min_width,
         )
         for btn, min_w in ((self.btn_colors, 38), (self.btn_drop_zones, 48), (self.btn_hotkeys, 42),
@@ -13142,7 +13153,11 @@ class FastPrompter(
         self.set_lock_state(self.data.get("window_locked", "False") == "True")
         from fastprompter.ui.ui_scale import (
             rescale_layouts as _rescale_layouts,
+        )
+        from fastprompter.ui.ui_scale import (
             rescale_widget_tree as _rescale_widget_tree,
+        )
+        from fastprompter.ui.ui_scale import (
             set_current_ui_scale as _set_current_ui_scale,
         )
         _set_current_ui_scale(self._ui_scale)
@@ -13466,7 +13481,11 @@ class FastPrompter(
         # -- font / theme ----------------------------------------------------
         from fastprompter.ui.ui_scale import (
             rescale_layouts as _rescale_layouts,
+        )
+        from fastprompter.ui.ui_scale import (
             rescale_widget_tree as _rescale_widget_tree,
+        )
+        from fastprompter.ui.ui_scale import (
             set_current_ui_scale as _set_current_ui_scale,
         )
         _set_current_ui_scale(self._ui_scale)
@@ -26987,6 +27006,7 @@ class FastPrompter(
         # P0/P2 Fix: cache line-label QFontMetrics width, keyed by the actual
         # font/scale so a live UI-scale change never reuses stale metrics.
         from PyQt6.QtGui import QFontMetrics
+
         from fastprompter.ui.ui_scale import ui_px
         scale = self._effective_scale()
         font = lbl.font()

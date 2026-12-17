@@ -207,7 +207,6 @@ def scale_html_px(html: str, scale: float | None = None) -> str:
     s = current_ui_scale() if scale is None else clamp_ui_scale(scale)
     if abs(s - 1.0) < 1e-9:
         return html
-    old = _current_scale
 
     def repl(match):
         prefix, quote, body, close = (match.group(1), match.group(2),

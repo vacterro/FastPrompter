@@ -52,7 +52,6 @@ def sip_deleted(widget) -> bool:
         return False
 
 from fastprompter.core.translations import tr
-from fastprompter.ui.ui_scale import ui_px
 from fastprompter.core.usage_limits.freebuff_format import (
     format_amount,
     format_price,
@@ -88,6 +87,7 @@ from fastprompter.ui.limit_account_selector import (
 )
 from fastprompter.ui.limit_colors import limit_palette, reset_color
 from fastprompter.ui.qt_lifetime import weak_qt_callback
+from fastprompter.ui.ui_scale import ui_px
 
 _KNOWN_WINDOW_MIN = {FIVE_HOUR: 300, WEEKLY: 10080, MONTHLY: 43200}
 

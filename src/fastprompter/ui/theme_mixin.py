@@ -28,7 +28,6 @@ from fastprompter.theme.themes import (
 from fastprompter.ui.qt_lifetime import weak_qt_callback
 from fastprompter.ui.ui_scale import (
     UI_BASE_FONT_PX,
-    current_ui_scale,
     scale_qss,
     set_current_ui_scale,
     ui_font_px,

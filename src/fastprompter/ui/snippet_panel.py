@@ -1275,7 +1275,6 @@ class DraggableSiloButton(QWidget):
         self._fcount = fcount
         if fcount > 0 and not self.is_archive:
             self._btn_files.setText(f"📁{fcount}")
-            from fastprompter.utils.textfit import clip_safe_width
             from PyQt6.QtGui import QFontMetrics as _QFM
             text_w = _QFM(tick_font).horizontalAdvance(f"📁{fcount}")
             self._btn_files.setFixedSize(

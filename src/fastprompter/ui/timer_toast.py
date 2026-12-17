@@ -13,8 +13,8 @@ from PyQt6.QtWidgets import (
 )
 
 from fastprompter.core.translations import tr
-from fastprompter.ui.ui_scale import scale_qss
 from fastprompter.theme.themes import blend_hex
+from fastprompter.ui.ui_scale import scale_qss
 
 _MARGIN = 18
 _AUTO_CLOSE_MS = 30000

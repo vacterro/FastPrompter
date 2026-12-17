@@ -12,17 +12,13 @@ from fastprompter.ui.ui_scale import (
     SIDEBAR_FONT_DEFAULT,
     SIDEBAR_FONT_MAX,
     SIDEBAR_FONT_MIN,
-    UI_BASE_FONT_PX,
     UI_SCALE_DEFAULT,
     UI_SCALE_STEP,
     clamp_ui_scale,
     legacy_px,
-    rescale_layouts,
-    rescale_widget_tree,
     scale_qss,
     set_current_ui_scale,
     ui_font_px,
-    ui_font_pt,
     ui_px,
 )
 
@@ -285,6 +281,7 @@ class ScalingMixin:
         # 3. Rescale recorded base geometry and layout metrics everywhere.
         try:
             from PyQt6.QtWidgets import QApplication
+
             from fastprompter.ui.ui_scale import rescale_top_level
             for top in QApplication.topLevelWidgets():
                 if top is None or _is_deleted(top):
@@ -435,14 +432,6 @@ class ScalingMixin:
         else:
             self.data["font_size"] = new_size
             self.apply_font()
-
-    def adjust_ui_scale(self, delta):
-        """Fine-adjust the unified scale (Ctrl+plus / Ctrl+minus)."""
-        try:
-            current = self._ui_scale
-        except Exception:
-            current = 1.0
-        self._set_unified_scale(current + delta)
 
     def apply_scaled_ui(self):
         """Apply UI scale to button heights, fonts, and widths."""

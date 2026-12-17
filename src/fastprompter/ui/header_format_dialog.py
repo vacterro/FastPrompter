@@ -39,8 +39,8 @@ from fastprompter.core import header as header_core
 from fastprompter.core.ctrlw import render_preview
 from fastprompter.core.profile_flags import profile_flag
 from fastprompter.core.translations import tr
-from fastprompter.ui.ui_scale import scale_qss
 from fastprompter.ui.flow_layout import FlowLayout
+from fastprompter.ui.ui_scale import scale_qss
 
 DEFAULT_TEMPLATE = header_core.DEFAULTS["ctrl_e_format"]
 

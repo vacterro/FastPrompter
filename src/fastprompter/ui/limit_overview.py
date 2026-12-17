@@ -28,7 +28,6 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import QMessageBox, QPushButton, QSizePolicy, QWidget
 
 from fastprompter.core.translations import tr
-from fastprompter.ui.ui_scale import ui_px
 from fastprompter.core.usage_limits.model import (
     OK,
     STALE,
@@ -48,6 +47,7 @@ from fastprompter.ui.limit_account_selector import (
 )
 from fastprompter.ui.limit_colors import limit_palette, reset_color
 from fastprompter.ui.limit_gauges import _win_label
+from fastprompter.ui.ui_scale import ui_px
 from fastprompter.utils.fonts import no_aa
 
 _PROVIDER_LABEL = {"codex": "Codex", "claude": "Claude",
