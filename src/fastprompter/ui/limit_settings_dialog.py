@@ -333,7 +333,7 @@ class LimitSettingsDialog(QDialog):
 
         self.lbl_hidden_banked = QLabel("")
         self.lbl_hidden_banked.setStyleSheet(
-            "color: #4FB6A8; font-size: 10px; font-weight: bold;")
+            "color: #4FB6A8; font-weight: bold;")
         self.lbl_hidden_banked.setWordWrap(True)
         self.lbl_hidden_banked.hide()
         bottom_bar.addWidget(self.lbl_hidden_banked)
@@ -476,8 +476,7 @@ class LimitSettingsDialog(QDialog):
         """Small caption colour — one settable role, not four hex constants."""
         if label is None:
             return
-        label.setStyleSheet(f"color: {resolve_hex(self.main_win, 'hint')}; "
-                            "font-size: 10px;")
+        label.setStyleSheet(f"color: {resolve_hex(self.main_win, 'hint')};")
 
     # -- overview --------------------------------------------------------
     def _build_overview_tab(self):
@@ -543,7 +542,7 @@ class LimitSettingsDialog(QDialog):
         card_lay.setSpacing(4)
 
         title_lbl = QLabel(tr('Connect AI Limit Metrics'))
-        title_lbl.setStyleSheet("font-weight: bold; font-size: 12px;")
+        title_lbl.setStyleSheet("font-weight: bold;")
         card_lay.addWidget(title_lbl)
 
         desc_lbl = QLabel(
@@ -2553,7 +2552,7 @@ class LimitSettingsDialog(QDialog):
         if accounts_count > 0:
             succ = QLabel(tr("★ {n} account(s) reporting quota live!").format(
                 n=accounts_count))
-            succ.setStyleSheet("font-weight: bold; font-size: 12px;")
+            succ.setStyleSheet("font-weight: bold;")
             lay.addWidget(succ)
 
         if remaining:

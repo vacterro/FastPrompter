@@ -39,6 +39,7 @@ from fastprompter.core import header as header_core
 from fastprompter.core.ctrlw import render_preview
 from fastprompter.core.profile_flags import profile_flag
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import scale_qss
 from fastprompter.ui.flow_layout import FlowLayout
 
 DEFAULT_TEMPLATE = header_core.DEFAULTS["ctrl_e_format"]
@@ -337,26 +338,26 @@ class HeaderFormatDialog(QDialog):
         hint = QLabel(tr(
             "· marks an empty line, │ the caret. Press Ctrl+E on the left, "
             "get the right.", self._lang))
-        hint.setStyleSheet(_DIM)
+        hint.setStyleSheet(scale_qss(_DIM))
         hint.setWordWrap(True)
         root.addWidget(hint)
 
         grid = QGridLayout()
         grid.setSpacing(4)
         cap_b = QLabel(tr("before", self._lang))
-        cap_b.setStyleSheet(_DIM)
+        cap_b.setStyleSheet(scale_qss(_DIM))
         cap_a = QLabel(tr("after Ctrl+E", self._lang))
-        cap_a.setStyleSheet(_DIM)
+        cap_a.setStyleSheet(scale_qss(_DIM))
         grid.addWidget(cap_b, 0, 0)
         grid.addWidget(cap_a, 0, 2)
         self.pv_before = QLabel()
-        self.pv_before.setStyleSheet(_PREVIEW_CSS)
+        self.pv_before.setStyleSheet(scale_qss(_PREVIEW_CSS))
         self.pv_before.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.pv_before.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         arrow = QLabel("→")
-        arrow.setStyleSheet(_DIM)
+        arrow.setStyleSheet(scale_qss(_DIM))
         self.pv_after = QLabel()
-        self.pv_after.setStyleSheet(_PREVIEW_CSS)
+        self.pv_after.setStyleSheet(scale_qss(_PREVIEW_CSS))
         self.pv_after.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.pv_after.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         # the old single-pane name; kept so callers/tests that ask for "the

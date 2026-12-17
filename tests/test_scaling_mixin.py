@@ -210,14 +210,13 @@ class TestWidthScaleNames:
 
 
 class TestCycleButtonScale:
-    """Test the numeric cycling logic independent of Qt widget updates."""
-
-    SCALES = [0.5, 0.75, 1.0, 1.25, 1.5]
+    """Canonical UI scale stepping: 50..175% in 5% increments."""
 
     def _make_mixin(self, current_scale=1.0):
         m = ScalingMixin()
         m._ui_scale = current_scale
-        m.data = {"button_scale": str(current_scale), "ui_scale": f"{current_scale:.2f}"}
+        m.data = {"button_scale": str(current_scale),
+                  "ui_scale": f"{current_scale:.2f}"}
         m.save_data_to_db = MagicMock()
         m.mark_dirty = MagicMock()
         m.refresh_button_scale = MagicMock()
@@ -226,48 +225,53 @@ class TestCycleButtonScale:
         m.apply_font = MagicMock()
         return m
 
-    def test_cycles_to_next_scale(self):
+    def test_adjust_steps_five_percent(self):
         m = self._make_mixin(1.0)
-        # Call cycle_button_scale — needs btn_button_scale
-        m.btn_button_scale = _MockQPushButton("btn_button_scale")
-        m.cycle_button_scale()
-        assert m.data["ui_scale"] == "1.25"
-        assert m.data["button_scale"] == "1.25"
+        m.adjust_ui_scale(0.05)
+        assert m.data["ui_scale"] == "1.05"
+        assert m.data["button_scale"] == "1.05"
+        assert m.apply_scaled_ui.called
+        assert m.mark_dirty.called
 
-    def test_cycles_wraps_around(self):
-        m = self._make_mixin(1.5)
-        m.btn_button_scale = _MockQPushButton("btn_button_scale")
-        m.cycle_button_scale()
+    def test_steps_down_clamp_at_fifty(self):
+        m = self._make_mixin(0.5)
+        m.adjust_ui_scale(-0.10)
         assert m.data["ui_scale"] == "0.50"
-        assert m.data["button_scale"] == "0.5"
 
-    def test_unknown_scale_defaults_to_1_0(self):
-        m = self._make_mixin(0.0)  # not in scales list
-        m.btn_button_scale = _MockQPushButton("btn_button_scale")
-        m.cycle_button_scale()
-        # 0.0 is closest to 0.5 (idx 0), next cycle is idx 1 = 0.75
-        assert m.data["ui_scale"] == "0.75"
+    def test_steps_up_clamp_at_175(self):
+        m = self._make_mixin(1.75)
+        m.adjust_ui_scale(0.05)
+        assert m.data["ui_scale"] == "1.75"
 
-    def test_persistence_called(self):
+    def test_set_percent_and_reset(self):
         m = self._make_mixin(1.0)
-        m.btn_button_scale = _MockQPushButton("btn_button_scale")
+        m.set_ui_scale_percent(150)
+        assert m.data["ui_scale"] == "1.50"
+        m.reset_ui_scale()
+        assert m.data["ui_scale"] == "1.00"
+
+    def test_persistence_called_by_cycle(self):
+        m = self._make_mixin(1.0)
         m.cycle_button_scale()
+        assert m.data["ui_scale"] == "1.05"
         m.save_data_to_db.assert_called_once()
-        m.refresh_button_scale.assert_called_once()
+        assert m.refresh_button_scale.called
 
     def test_button_text_updated(self):
         m = self._make_mixin(1.0)
         btn = _MockQPushButton("btn_button_scale")
-        btn.text = "Btn Scale: 100%"
         m.btn_button_scale = btn
         m.cycle_button_scale()
-        assert "125%" in btn._text
+        assert "105%" in btn._text
 
-    def test_cycles_from_0_75(self):
-        m = self._make_mixin(0.75)
-        m.btn_button_scale = _MockQPushButton("btn_button_scale")
-        m.cycle_button_scale()
-        assert m.data["ui_scale"] == "1.00"
+    def test_non_finite_and_garbage_values_snap_into_range(self):
+        import math
+        for bad in ("1e999", "Infinity", "-Infinity", "nan", "abc", None):
+            m = self._make_mixin(1.0)
+            m.data["ui_scale"] = bad
+            scale = m._effective_scale()
+            assert math.isfinite(scale), bad
+            assert 0.5 <= scale <= 1.75, bad
 
 
 # ---------------------------------------------------------------------------
@@ -287,37 +291,33 @@ class TestApplyButtonSize:
     def test_scale_applied_to_width_height(self):
         m = ScalingMixin()
         m._ui_scale = 1.5
-        m._ui_scale = 1.5
         btn = _MockQPushButton("test_btn")
         m.apply_button_size(btn, 24, 24)
-        # min_w = max(18, 24*1.5) = 36
-        # min_h = max(18, 24*1.5) = 36
-        assert btn._fixed_size == (36, 36)
+        # Canonical 15 px reference: 24 -> 30 at 100%, 45 at 150%.
+        assert btn._fixed_size == (45, 45)
 
     def test_scale_minimum_clamp(self):
         m = ScalingMixin()
         m._ui_scale = 0.3
-        m._ui_scale = 0.3
         btn = _MockQPushButton("test_btn")
         m.apply_button_size(btn, 20, 20)
-        # min_w = max(20, 20*0.3) = 20 — floor fits 8pt text + borders
-        assert btn._fixed_size == (20, 20)
+        # Clamped to the 50% floor and the readable 16px minimum.
+        assert btn._fixed_size == (16, 16)
 
     def test_squishable_uses_max_height(self):
         m = ScalingMixin()
         m._ui_scale = 1.0
-        m._ui_scale = 1.0
         btn = _MockQPushButton("test_btn")
         btn.is_squishable = True
         m.apply_button_size(btn, 24)
-        assert btn._max_height == 24
+        assert btn._max_height == 30
 
     def test_missing_button_scale_falls_back_to_1(self):
         m = ScalingMixin()
-        # don't set _button_scale — should default to 1.0 via try/except
+        # no _ui_scale set — should default to 1.0 via try/except
         btn = _MockQPushButton("test_btn")
-        m.apply_button_size(btn, 24, 24)
-        assert btn._fixed_size == (24, 24)
+        m.apply_button_size(24, 24) if False else m.apply_button_size(btn, 24, 24)
+        assert btn._fixed_size == (30, 30)
 
 
 # ---------------------------------------------------------------------------

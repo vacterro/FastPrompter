@@ -131,7 +131,7 @@ def test_default_profile_has_user_foundational_settings():
     volume = float(DEFAULT_PROFILE.get("sound_volume"))
     assert 0.0 < volume <= 1.0, f"implausible baked sound_volume {volume}"
     assert DEFAULT_PROFILE.get("fkey_action") == "projects"
-    assert float(DEFAULT_PROFILE.get("ui_scale")) == 0.5
+    assert float(DEFAULT_PROFILE.get("ui_scale")) == 1.0
     # The shipped profile carries whatever sidebar width the user's own
     # settings had when "Set Defaults from Current" last baked it, so pinning
     # the exact number just turns every legitimate re-bake into a red test

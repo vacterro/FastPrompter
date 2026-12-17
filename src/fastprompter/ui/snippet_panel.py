@@ -12,7 +12,14 @@ from PyQt6.QtWidgets import (
 from fastprompter.core.config import extract_bg, extract_border_color, extract_color
 from fastprompter.core.translations import tr
 from fastprompter.theme.themes import THEMES, blend_hex
+from fastprompter.ui.ui_scale import sidebar_font_px, ui_px
 from fastprompter.utils.fonts import no_aa
+
+
+def _sidebar_row_px(main_win, scale=1.0):
+    """Effective sidebar row font pixel size (preference x global scale)."""
+    data = getattr(main_win, "data", None) or {}
+    return sidebar_font_px(data.get("sidebar_font_size", 10), scale)
 
 # One custom MIME type for internal silo/snippet reordering. The old protocol
 # sent "<category>:<slot>" as plain text and parsed it with an unrestricted
@@ -130,14 +137,16 @@ class DraggableButton(QPushButton):
             return super().heightForWidth(width)
         from PyQt6.QtCore import QRect, Qt
         from PyQt6.QtGui import QFontMetrics
-        fm = QFontMetrics(self.font())
-        available_width = max(0, width - 10)
+        fm = QFontMetrics(getattr(self, "_row_font", self.font()))
+        scale = getattr(self, "_row_scale", 1.0)
+        pad = ui_px(8, scale)
+        available_width = max(0, width - ui_px(10, scale))
         if available_width <= 0:
-            available_width = 150
+            available_width = ui_px(150, scale)
         wrapped = _word_wrap_text(fm, self.full_name, available_width)
         bounding = fm.boundingRect(QRect(0, 0, available_width, 0), int(Qt.TextFlag.TextWordWrap), wrapped)
-        needed_height = bounding.height() + 8
-        min_h = fm.height() + 8
+        needed_height = bounding.height() + pad
+        min_h = fm.height() + pad
         return max(min_h, needed_height)
 
     def sizeHint(self):
@@ -151,8 +160,11 @@ class DraggableButton(QPushButton):
     def update_data(self, text_label, cat, global_idx, full_text, color, font_family, scale=1.0,
                     title_bold=False):
         is_editing = getattr(self.main_win, 'editing_snippet', None) == (cat, global_idx)
+        sidebar_pref = (getattr(self.main_win, "data", None) or {}).get(
+            "sidebar_font_size", 10)
         current_state = (text_label, cat, global_idx, full_text, color, font_family, scale,
-                         is_editing, title_bold)
+                         is_editing, title_bold, sidebar_pref)
+        self._row_scale = scale
 
         # MEASURED: update_data ran with title_bold=True and the button came
         # back not bold. The cause is ordering, not the cache — this method
@@ -181,8 +193,9 @@ class DraggableButton(QPushButton):
         bl = raw.get("border_light", "#4d4d4d")
 
         if is_editing:
-            border_norm = f"border: 2px solid; border-top-color: {bd}; border-left-color: {bd}; border-right-color: {bl}; border-bottom-color: {bl};"
-            padding_norm = "padding: 3px 3px 1px 5px;"
+            border_norm = f"border: {ui_px(2, scale)}px solid; border-top-color: {bd}; border-left-color: {bd}; border-right-color: {bl}; border-bottom-color: {bl};"
+            padding_norm = (f"padding: {ui_px(3, scale)}px {ui_px(3, scale)}px "
+                            f"{ui_px(1, scale)}px {ui_px(5, scale)}px;")
             custom_colors = self.main_win.data.get("custom_colors", {})
             if isinstance(custom_colors, str):
                 import ast
@@ -193,24 +206,26 @@ class DraggableButton(QPushButton):
             else:
                 color = "#363b40"
         else:
-            border_norm = f"border: 2px solid; border-top-color: {bl}; border-left-color: {bl}; border-right-color: {bd}; border-bottom-color: {bd};"
-            padding_norm = "padding: 2px 4px;"
+            border_norm = f"border: {ui_px(2, scale)}px solid; border-top-color: {bl}; border-left-color: {bl}; border-right-color: {bd}; border-bottom-color: {bd};"
+            padding_norm = f"padding: {ui_px(2, scale)}px {ui_px(4, scale)}px;"
 
-        border_press = f"border: 2px solid; border-top-color: {bd}; border-left-color: {bd}; border-right-color: {bl}; border-bottom-color: {bl};"
+        border_press = f"border: {ui_px(2, scale)}px solid; border-top-color: {bd}; border-left-color: {bd}; border-right-color: {bl}; border-bottom-color: {bl};"
         pressed_bg = raw.get("btn_pressed", "#141414")
         pressed_fg = raw.get("accent", "#5a7a96")
+        row_px = _sidebar_row_px(self.main_win, scale)
 
         style = f"""
         QPushButton {{
             background-color: {color};
             {padding_norm}
             text-align: left;
+            font-size: {row_px}px;
             {border_norm}
             outline: none;
         }}
         QPushButton:pressed {{
             background-color: {pressed_bg};
-            padding: 3px 3px 1px 5px;
+            padding: {ui_px(3, scale)}px {ui_px(3, scale)}px {ui_px(1, scale)}px {ui_px(5, scale)}px;
             color: {pressed_fg};
             {border_press}
             outline: none;
@@ -225,8 +240,10 @@ class DraggableButton(QPushButton):
     def _apply_title_font(self, font_family, scale, title_bold):
         from PyQt6.QtGui import QFont
         f = no_aa(QFont(font_family))
-        f.setPointSizeF(max(8.0, 10 * scale))   # 10pt base
+        f.setPixelSize(_sidebar_row_px(self.main_win, scale))
         f.setBold(title_bold)
+        self._row_font = f
+        self._row_scale = scale
         self.setFont(f)
 
     def resizeEvent(self, e):
@@ -239,13 +256,15 @@ class DraggableButton(QPushButton):
             return
 
         from PyQt6.QtCore import QRect, Qt
-        fm = QFontMetrics(self.font())
-        available_width = max(0, self.width() - 10)
+        scale = getattr(self, "_row_scale", 1.0)
+        fm = QFontMetrics(getattr(self, "_row_font", self.font()))
+        available_width = max(0, self.width() - ui_px(10, scale))
         wrapped = _word_wrap_text(fm, self.full_name, available_width)
         bounding = fm.boundingRect(QRect(0, 0, available_width, 0), int(Qt.TextFlag.TextWordWrap), wrapped)
-        needed_height = bounding.height() + 8
+        pad = ui_px(8, scale)
+        needed_height = bounding.height() + pad
         self.setText(wrapped)
-        min_h = fm.height() + 8
+        min_h = fm.height() + pad
         new_height = max(min_h, needed_height)
         if self.height() != new_height or self.minimumHeight() != new_height:
             self.setFixedHeight(new_height)
@@ -349,7 +368,7 @@ class SnippetWidget(QWidget):
             # of small — measured 13x13, which is 9px of room for an 11px
             # mark once a 2px-border theme takes its cut.
             btn.setProperty("fp_icon_button", True)
-            btn.setFixedSize(18, 18)
+            btn.setFixedSize(ui_px(18), ui_px(18))
             self.layout.addWidget(btn)
 
     def update_data(self, text_label, cat, global_idx, full_text, color, font_family, scale,
@@ -357,7 +376,9 @@ class SnippetWidget(QWidget):
         self.main_btn.update_data(text_label, cat, global_idx, full_text, color, font_family,
                                   scale, title_bold=title_bold)
 
-        current_state = (text_label, cat, global_idx, full_text, color, font_family, scale, self.main_win.data.get("theme", "Default"), self.main_win.data.get("button_scale", "1.0"), self.main_win.data.get("snippet_arrows", "False"))
+        sidebar_pref = (getattr(self.main_win, "data", None) or {}).get(
+            "sidebar_font_size", 10)
+        current_state = (text_label, cat, global_idx, full_text, color, font_family, scale, self.main_win.data.get("theme", "Default"), sidebar_pref, self.main_win.data.get("snippet_arrows", "False"))
         if getattr(self, '_last_state', None) == current_state:
             self.show()
             return
@@ -369,25 +390,21 @@ class SnippetWidget(QWidget):
         fg = extract_color(theme.get('lbl_title', '')) or '#bfa65e'
         border = extract_border_color(theme.get('btn_save', '')) or '#4a4a4a'
 
-        try: button_scale = float(self.main_win.data.get("button_scale", "1.0"))
-        except Exception: button_scale = 1.0
-
         from PyQt6.QtGui import QFont
+        arrow_px = max(8, int(round(_sidebar_row_px(self.main_win, scale) * 0.9)))
         btn_font = no_aa(QFont(font_family))
-        btn_font.setPointSizeF(max(8.0, 9.0 * scale))
+        btn_font.setPixelSize(arrow_px)
         btn_font.setBold(True)
 
-        btn_style = f"background-color:{bg}; color:{fg}; border: 1px solid {border}; padding:0;"
+        btn_style = (f"background-color:{bg}; color:{fg}; border: 1px solid {border}; "
+                     f"padding:0; font-size:{arrow_px}px;")
 
         arrows_on = self.main_win.data.get("snippet_arrows", "False") == "True"
-        # Size from the FONT, not from a magic 18. These are rebuilt on every
-        # refresh with their own fixed size, so a box picked without asking
-        # how big the glyph is simply clips it again after every repaint —
-        # measured at 9px of room for an 11px mark on the vintage themes.
         from PyQt6.QtGui import QFontMetrics
         fm = QFontMetrics(btn_font)
         glyph = max(fm.height(), max(fm.horizontalAdvance(g) for g in "▲▶▼"))
-        act_size = max(18, int(20 * button_scale), glyph + 4)
+        act_size = max(ui_px(16, scale), glyph + ui_px(4, scale))
+        self.layout.setSpacing(max(1, ui_px(1, scale, minimum=0)))
         for btn in (self.btn_top, self.btn_ins, self.btn_bot):
             btn.setVisible(arrows_on)
             btn.setFont(btn_font)
@@ -840,7 +857,8 @@ class DraggableSiloButton(QWidget):
             self._btn_tick.hide()
             if getattr(self, "_tick_spacer", None) is None:
                 spacer = QWidget(self)
-                spacer.setFixedSize(14, 16)
+                spacer.setFixedSize(ui_px(14, getattr(self, "_row_scale", 1.0)),
+                                    ui_px(16, getattr(self, "_row_scale", 1.0)))
                 spacer.setAttribute(
                     Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
                 spacer.setStyleSheet("background: transparent; border: none;")
@@ -992,11 +1010,13 @@ class DraggableSiloButton(QWidget):
 
     def sizeHint(self):
         from PyQt6.QtCore import QSize
-        return QSize(10, self._lbl_text.fontMetrics().height() + 10)
+        scale = getattr(self, "_row_scale", 1.0)
+        return QSize(10, self._lbl_text.fontMetrics().height() + ui_px(10, scale))
 
     def minimumSizeHint(self):
         from PyQt6.QtCore import QSize
-        return QSize(10, self._lbl_text.fontMetrics().height() + 10)
+        scale = getattr(self, "_row_scale", 1.0)
+        return QSize(10, self._lbl_text.fontMetrics().height() + ui_px(10, scale))
 
     def _refresh_pane_tint(self, bg_color):
         """Repaint only the pane-accent overlay when the active pane moves."""
@@ -1065,29 +1085,35 @@ class DraggableSiloButton(QWidget):
             if w is not None:
                 w.deleteLater()
         labels = []
+        chip_px = max(8, int(round(_sidebar_row_px(self.main_win, scale) * 0.65)))
+        chip_pad = ui_px(4, scale)
         for pane, color in zip(panes, colors):
             lbl = QLabel(str(pane))
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             font = lbl.font()
-            size = max(8, int(round(8 * (scale or 1.0))))
-            font.setPointSize(size)
+            font.setPixelSize(chip_px)
             lbl.setFont(font)
             if color:
                 lbl.setStyleSheet(
-                    f"color: #101010; background: {color}; border-radius: 2px;")
+                    f"color: #101010; background: {color}; border-radius: 2px; font-size: {chip_px}px;")
             else:
                 lbl.setStyleSheet(
-                    "color: #d4c89a; background: transparent; border: 1px solid #5a5040;")
-            lbl.setFixedSize(max(12, size + 4), size + 4)
+                    f"color: #d4c89a; background: transparent; border: 1px solid #5a5040; font-size: {chip_px}px;")
+            lbl.setFixedSize(max(ui_px(12, scale), chip_px + chip_pad),
+                             chip_px + chip_pad)
             lbl.setSizePolicy(_QSP.Policy.Fixed, _QSP.Policy.Fixed)
             layout.addWidget(lbl)
             labels.append(lbl)
         self._pane_chip_labels = labels
         holder.setVisible(bool(panes))
 
-    def update_data(self, text_label, global_idx, bg_color, font_family="Verdana", scale=1.0, line_count_str="", is_pushed=False, title_bold=False, is_child=False, fcount=0, has_children=False, is_collapsed=False, has_hash=False, color_hex="", is_pinned=False, pane_association=None, pane_accent=None):
+    def update_data(self, text_label, global_idx, bg_color, font_family="Verdana", scale=1.0, line_count_str="", is_pushed=False, title_bold=False, is_child=False, fcount=0, has_children=False, is_collapsed=False, has_hash=False, color_hex="", is_pinned=False, pane_association=None, pane_accent=None, group_highlight=0):
         theme_name = self.main_win.data.get("theme", "Default")
+        sidebar_pref = (getattr(self.main_win, "data", None) or {}).get(
+            "sidebar_font_size", 10)
+        self._row_scale = scale
+        self._row_px = _sidebar_row_px(self.main_win, scale)
         ticked_list = self.main_win.data.get("silo_ticked", [])
         is_ticked = isinstance(ticked_list, list) and global_idx in ticked_list
         sel = None
@@ -1113,7 +1139,14 @@ class DraggableSiloButton(QWidget):
                 "active_pane", 1) or 1)
         except (TypeError, ValueError):
             active_pane = 1
-        current_state = (text_label, global_idx, bg_color, font_family, scale, theme_name, line_count_str, is_pushed, title_bold, is_ticked, is_child, fcount, has_children, is_collapsed, has_hash, color_hex, is_pinned, is_selected, tick_reserved, assoc)
+        # group_highlight: 2 = selected/active parent row, 1 = descendant of
+        # one. Kept as the trailing tuple field so callers that unpack the
+        # earlier fixed positions keep working unchanged.
+        try:
+            group_highlight = int(group_highlight or 0)
+        except (TypeError, ValueError):
+            group_highlight = 0
+        current_state = (text_label, global_idx, bg_color, font_family, scale, theme_name, line_count_str, is_pushed, title_bold, is_ticked, is_child, fcount, has_children, is_collapsed, has_hash, color_hex, is_pinned, is_selected, tick_reserved, assoc, sidebar_pref, group_highlight)
         if getattr(self, '_last_state', None) == current_state:
             # Only the active-pane emphasis can change without any row data
             # moving. Refresh just the accent overlay, not the whole row (and
@@ -1143,8 +1176,32 @@ class DraggableSiloButton(QWidget):
         self.global_idx = global_idx
         # constant left margin so the colour column is identical on every row;
         # children get their shift from the spacer after the swatch instead
-        self._silo_layout.setContentsMargins(3, 1, 3, 1)
-        self._indent.setFixedWidth(17 if is_child else 0)
+        self._silo_layout.setContentsMargins(ui_px(3, scale), ui_px(1, scale),
+                                             ui_px(3, scale), ui_px(1, scale))
+        self._silo_layout.setSpacing(ui_px(1, scale, minimum=0))
+        self._indent.setFixedWidth(ui_px(17, scale) if is_child else 0)
+        self._btn_collapse.setFixedSize(ui_px(14, scale), ui_px(16, scale))
+        self._btn_pin.setFixedSize(ui_px(14, scale), ui_px(16, scale))
+        self._btn_archive.setFixedSize(ui_px(14, scale), ui_px(16, scale))
+        self._btn_tick.setFixedSize(ui_px(14, scale), ui_px(16, scale))
+        if getattr(self, "_tick_spacer", None) is not None:
+            self._tick_spacer.setFixedSize(ui_px(14, scale), ui_px(16, scale))
+        self._btn_color_box.setFixedSize(ui_px(12, scale), ui_px(12, scale))
+        icon_px = max(8, int(round(self._row_px * 0.85)))
+        icon_style = (f"background: transparent; border: none; padding: 0; "
+                      f"font-size: {icon_px}px;")
+        self._btn_pin.setStyleSheet(icon_style)
+        self._btn_archive.setStyleSheet(icon_style)
+        self._btn_files.setStyleSheet(icon_style)
+        self._btn_collapse.setStyleSheet(
+            f"background: transparent; border: none; padding: 0; font-size: {icon_px}px;")
+        from PyQt6.QtGui import QFont as _QFont
+        tick_font = _QFont("Segoe UI Emoji")
+        tick_font.setPixelSize(icon_px)
+        self._btn_tick.setFont(tick_font)
+        self._btn_tick.setStyleSheet(
+            "background: transparent; border: none; padding: 0;"
+            f" font-family: 'Segoe UI Emoji'; font-size: {icon_px}px;")
 
         if has_children:
             self._btn_collapse.setText("▸" if is_collapsed else "▾")
@@ -1219,22 +1276,24 @@ class DraggableSiloButton(QWidget):
         if fcount > 0 and not self.is_archive:
             self._btn_files.setText(f"📁{fcount}")
             from fastprompter.utils.textfit import clip_safe_width
+            from PyQt6.QtGui import QFontMetrics as _QFM
+            text_w = _QFM(tick_font).horizontalAdvance(f"📁{fcount}")
             self._btn_files.setFixedSize(
-                max(20, clip_safe_width(self._btn_files.text(),
-                                        self._btn_files.font(), pad=6)), 16)
+                max(ui_px(20, scale), int(text_w) + ui_px(8, scale)),
+                ui_px(16, scale))
             self._btn_files.show()
         else:
             self._btn_files.setText("📁")
-            self._btn_files.setFixedSize(16, 16)
+            self._btn_files.setFixedSize(ui_px(16, scale), ui_px(16, scale))
             self._btn_files.hide()
 
         # Apply font scaling safely
         from PyQt6.QtGui import QFont
         f = no_aa(QFont(font_family))
-        base_size = 10
-        f.setPointSizeF(max(8.0, base_size * scale))
+        f.setPixelSize(self._row_px)
         f.setBold(title_bold)
         f.setStrikeOut(is_ticked)
+        self._row_font = f
         self._lbl_text.setFont(f)
         f2 = QFont(f)
         f2.setBold(False)
@@ -1264,6 +1323,15 @@ class DraggableSiloButton(QWidget):
         # accent is a subtle overlay on the USER colour (never a replacement),
         # and selection/tick/push borders above still take priority.
         row_bg = self._pane_row_bg(bg_color, assoc, self.pane_chip_colors)
+        # A selected/active parent and the children nested inside it get a
+        # small shared tint so the group reads as one unit without competing
+        # with the gold selection border or the Win95 bevel.
+        if group_highlight and str(row_bg).startswith("#"):
+            try:
+                row_bg = blend_hex(row_bg, "#ffd54a",
+                                   0.12 if group_highlight >= 2 else 0.06)
+            except Exception:
+                pass
         self.setStyleSheet(f"""
             #DraggableSiloButton {{
                 background-color:{row_bg}; {border} outline: none;
@@ -1271,8 +1339,14 @@ class DraggableSiloButton(QWidget):
         """)
         # Style the text labels transparent (inherits parent bg/border)
         tick_color = self._dim_color(text_color) if is_ticked else text_color
-        self._lbl_text.setStyleSheet(f"background: transparent; color: {tick_color}; padding: 0 2px; border: none;")
-        self._lbl_count.setStyleSheet(f"background: transparent; color: {text_color}; padding: 0 2px; border: none;")
+        self._lbl_text.setStyleSheet(
+            f"background: transparent; color: {tick_color}; "
+            f"padding: 0 {ui_px(2, scale)}px; border: none; "
+            f"font-size: {self._row_px}px;")
+        self._lbl_count.setStyleSheet(
+            f"background: transparent; color: {text_color}; "
+            f"padding: 0 {ui_px(2, scale)}px; border: none; "
+            f"font-size: {self._row_px}px;")
         self.show()
         # T-1270: the row's state may have changed (tick, pin, selection, tick
         # column reservation, children) while it was ALREADY under a stationary
@@ -1306,7 +1380,10 @@ class DraggableSiloButton(QWidget):
 
         self._lbl_text.setText(self.full_name)
         self._lbl_count.setText(self._line_count_str)
-        new_height = self._lbl_text.fontMetrics().height() + 10
+        from PyQt6.QtGui import QFontMetrics as _QFM
+        scale = getattr(self, "_row_scale", 1.0)
+        fm = _QFM(getattr(self, "_row_font", self._lbl_text.font()))
+        new_height = fm.height() + ui_px(10, scale)
         if self.height() != new_height or self.minimumHeight() != new_height:
             self.setFixedHeight(new_height)
             self.updateGeometry()
@@ -1665,6 +1742,31 @@ class SiloGapBar(QLabel):
         return None if best is None else best[1]
 
 
+class _SiloDropOverlay(QWidget):
+    """Transparent topmost layer that draws the silo drop preview.
+
+    Silo rows are child widgets with opaque backgrounds, so a line painted by
+    the container's own paintEvent disappears behind them. This overlay sits
+    above the rows, ignores mouse input, and delegates drawing to its owner.
+    """
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self._owner = owner
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.hide()
+
+    def paintEvent(self, event):
+        from PyQt6.QtGui import QPainter
+        painter = QPainter(self)
+        try:
+            self._owner._paint_drop_highlight(painter)
+        finally:
+            painter.end()
+
+
 class SiloDropWidget(QWidget):
     """Drop target for silo drag-reorder and cross-container moves."""
 
@@ -1680,6 +1782,7 @@ class SiloDropWidget(QWidget):
         self.layout.setContentsMargins(0, 0, 0, 0)
         self.layout.setSpacing(2)
         self.layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._drop_overlay = None
 
     def set_horizontal(self, horizontal):
         """Lay the silos out as a ROW of tabs instead of a column.
@@ -1712,6 +1815,31 @@ class SiloDropWidget(QWidget):
         self.layout = new
         self.horizontal = horizontal
 
+    def _ensure_drop_overlay(self):
+        overlay = getattr(self, "_drop_overlay", None)
+        if overlay is None:
+            overlay = self._drop_overlay = _SiloDropOverlay(self)
+        return overlay
+
+    def _sync_drop_overlay(self, visible):
+        overlay = getattr(self, "_drop_overlay", None)
+        if not visible:
+            if overlay is not None:
+                overlay.hide()
+            return
+        overlay = self._ensure_drop_overlay()
+        overlay.setGeometry(self.rect())
+        overlay.show()
+        overlay.raise_()
+        overlay.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        overlay = getattr(self, "_drop_overlay", None)
+        if overlay is not None and not overlay.isHidden():
+            overlay.setGeometry(self.rect())
+            overlay.update()
+
     def _axis(self, rect):
         """(near edge, far edge, extent) along the layout's own axis."""
         if self.horizontal:
@@ -1721,6 +1849,7 @@ class SiloDropWidget(QWidget):
     def dragEnterEvent(self, e):
         payload = _decode_internal_drag(e.mimeData())
         if payload is not None and payload[0] in ("silo", "arcsilo"):
+            self._sync_drop_overlay(True)
             e.acceptProposedAction()
 
     def _visible_buttons(self):
@@ -1789,49 +1918,91 @@ class SiloDropWidget(QWidget):
                 and (payload[0] == "arcsilo") != self.is_archive):
             mode, target = self._drop_target_at(e.position().toPoint())
         if mode in ("swap", "nest"):
-            new_state = ("swap", target.geometry())
+            new_state = (mode, target.geometry())
         else:
             new_state = ("move", target)
         if getattr(self, '_drop_state', None) != new_state:
             self._drop_state = new_state
             self.update()
+        self._sync_drop_overlay(True)
         e.acceptProposedAction()
 
     def dragLeaveEvent(self, e):
         self._drop_state = None
+        self._sync_drop_overlay(False)
         self.update()
 
-    def paintEvent(self, e):
-        super().paintEvent(e)
+    def _paint_drop_highlight(self, painter):
         state = getattr(self, '_drop_state', None)
         if not state:
             return
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtGui import QColor, QPainter, QPen
-        painter = QPainter(self)
+        from PyQt6.QtCore import QRect, Qt
+        from PyQt6.QtGui import QColor, QPen
+        accent = "#bfa65e"
         try:
-            accent = "#bfa65e"
             if hasattr(self.main_win, 'data') and "theme" in self.main_win.data:
                 theme_name = self.main_win.data.get("theme", "Default")
                 theme = THEMES.get(theme_name, THEMES.get("Default", {}))
                 accent = extract_color(theme.get('lbl_title', '')) or accent
-            painter.setPen(QPen(QColor(accent), 2, Qt.PenStyle.SolidLine))
+        except Exception:
+            pass
+        try:
+            scale = float(self.main_win._effective_scale())
+        except Exception:
+            scale = 1.0
+        if scale != scale or scale <= 0:
+            scale = 1.0
+        color = QColor(accent)
+        if not color.isValid():
+            color = QColor("#bfa65e")
+        mode, target = state
+        line_w = max(2, ui_px(2, scale))
+        if mode in ("swap", "nest"):
+            # Ctrl drop (nest) / Shift drop (swap): light fill + outline
+            # around the row that will receive the dragged silo.
+            pad = max(1, ui_px(1, scale))
+            try:
+                rect = target.adjusted(pad, pad, -pad, -pad)
+            except Exception:
+                return
+            fill = QColor(color)
+            fill.setAlpha(62 if mode == "nest" else 44)
+            pen = QPen(color, line_w, Qt.PenStyle.DashLine
+                       if mode == "swap" else Qt.PenStyle.SolidLine)
+            painter.setPen(pen)
+            painter.setBrush(fill)
+            painter.drawRect(rect)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            return
+        # Plain drop: insertion target. A soft band across the whole sidebar
+        # plus a sharp center line makes the landing gap unmistakable.
+        at = self._insert_line_coordinate(target)
+        band = max(8, ui_px(12, scale))
+        fill = QColor(color)
+        fill.setAlpha(54)
+        pen = QPen(color, line_w, Qt.PenStyle.SolidLine)
+        if self.horizontal:
+            x = max(0, min(self.width() - 1, at))
+            painter.fillRect(QRect(max(0, x - band // 2), 0,
+                                   band, self.height()), fill)
+            painter.setPen(pen)
+            painter.drawLine(x, 0, x, self.height())
+        else:
+            y = max(0, min(self.height() - 1, at))
+            painter.fillRect(QRect(0, max(0, y - band // 2),
+                                   self.width(), band), fill)
+            painter.setPen(pen)
+            painter.drawLine(0, y, self.width(), y)
 
-            mode, target = state
-            if mode == "swap":
-                # Highlight the hovered silo: drop here swaps places
-                painter.drawRect(target.adjusted(1, 1, -2, -2))
-            else:
-                # Insertion line between silos: drop here reorders. Same
-                # answer the drop itself will use, drawn across whichever
-                # axis the layout runs on.
-                at = self._insert_line_coordinate(target)
-                if self.horizontal:
-                    painter.drawLine(at, 0, at, self.height())
-                else:
-                    painter.drawLine(0, at, self.width(), at)
-        finally:
-            painter.end()
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if getattr(self, '_drop_state', None):
+            from PyQt6.QtGui import QPainter
+            painter = QPainter(self)
+            try:
+                self._paint_drop_highlight(painter)
+            finally:
+                painter.end()
 
     def _insert_line_coordinate(self, target):
         """Where the insertion line belongs for one target row.
@@ -1862,6 +2033,7 @@ class SiloDropWidget(QWidget):
 
     def dropEvent(self, e):
         self._drop_state = None
+        self._sync_drop_overlay(False)
         self.update()
         payload = _decode_internal_drag(e.mimeData())
         if payload is None or payload[0] not in ("silo", "arcsilo"):

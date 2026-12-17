@@ -546,8 +546,8 @@ class WindowMixin:
         self.set_setting("sidebar_collapsed", str(_DP.get("sidebar_collapsed", "False")))
         self.set_setting("sidebar_last_expanded_width",
                          _DP.get("sidebar_last_expanded_width", 258))
-        self.data["ui_scale"] = _DP.get("ui_scale", 0.5)
-        self.data["button_scale"] = _DP.get("button_scale", 1.0)
+        self.data["ui_scale"] = _DP.get("ui_scale", "1.00")
+        self.data["button_scale"] = _DP.get("button_scale", "1.00")
         self.data["last_geometry"] = ""
 
         self.sidebar_visible = True
@@ -581,14 +581,32 @@ class WindowMixin:
             cb.setChecked(self.data.get("sidebar_right", "False") == "True")
             cb.blockSignals(False)
 
-        btn = getattr(self, "btn_button_scale", None)
-        if btn is not None and not sip.isdeleted(btn):
-            # The property is finite and clamped (T-1578); the raw parse used
-            # to let float('1e999')=inf reach int(inf*100), whose OverflowError
-            # the (TypeError, ValueError) tuple did not catch.
+        scale_spin = getattr(self, "scale_spin", None)
+        if scale_spin is not None and not sip.isdeleted(scale_spin):
             pct = int(round(self._ui_scale * 100))
-            btn.setText(
-                f"{tr('Scale', getattr(self, '_current_lang', 'EN'))}: {pct}%")
+            if scale_spin.value() != pct:
+                scale_spin.blockSignals(True)
+                try:
+                    scale_spin.setValue(pct)
+                finally:
+                    scale_spin.blockSignals(False)
+        sidebar_spin = getattr(self, "sidebar_font_spin", None)
+        if sidebar_spin is not None and not sip.isdeleted(sidebar_spin):
+            size = int(getattr(self, "_sidebar_font_size", 10))
+            if sidebar_spin.value() != size:
+                sidebar_spin.blockSignals(True)
+                try:
+                    sidebar_spin.setValue(size)
+                finally:
+                    sidebar_spin.blockSignals(False)
+        legacy_btn = getattr(self, "btn_button_scale", None)
+        if (legacy_btn is not None and not sip.isdeleted(legacy_btn)
+                and scale_spin is None):
+            try:
+                legacy_btn.setText(
+                    f"UI Scale: {int(round(self._ui_scale * 100))}%")
+            except Exception:
+                pass
 
     def _place_sidebar_toggle(self, is_right: bool) -> None:
         """Keep the hamburger on the same side as the sidebar it opens.

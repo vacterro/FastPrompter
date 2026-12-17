@@ -156,6 +156,7 @@ COPY_KEYS: frozenset[str] = frozenset((
     "fancyzones_fast", "fancyzones_fast_idx", "fancyzones_layout",
     "file_panel_docked", "file_panel_view", "files_dock_open",
     "files_dock_width", "fkey_action", "font_family", "font_size",
+    "sidebar_font_size",
     "global_hotkey", "global_hotkey_alt", "header_position",
     "hide_on_clickout_hotkey", "hide_on_clickout_hotkey_alt", "hide_shortkeys",
     "hk_audio_mute", "hk_bold", "hk_divider", "hk_export_silo", "hk_find",

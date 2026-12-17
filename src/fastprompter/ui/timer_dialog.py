@@ -1244,7 +1244,9 @@ class TimerDialog(QDialog):
 
         self.lbl_pomo_clock = QLabel("")
         self.lbl_pomo_clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_pomo_clock.setStyleSheet("font-size: 26px; font-weight: bold;")
+        from fastprompter.ui.ui_scale import scale_qss as _scale_qss
+        self.lbl_pomo_clock.setStyleSheet(_scale_qss(
+            "font-size: 26px; font-weight: bold;"))
         lay.addWidget(self.lbl_pomo_clock)
 
         self.lbl_pomo_state = QLabel("")
@@ -1529,8 +1531,9 @@ class TimerDialog(QDialog):
         colour = "#e0a03c" if t.phase == pomodoro.PHASE_BREAK else "#6aa9ff"
         if t.alarm_pending:
             colour = "#e05555"
-        self.lbl_pomo_clock.setStyleSheet(
-            f"font-size: 26px; font-weight: bold; color: {colour};")
+        from fastprompter.ui.ui_scale import scale_qss as _scale_qss
+        self.lbl_pomo_clock.setStyleSheet(_scale_qss(
+            f"font-size: 26px; font-weight: bold; color: {colour};"))
         self.btn_pomo_silence.setVisible(bool(t.alarm_pending))
 
     # ------------------------------------------------------------------

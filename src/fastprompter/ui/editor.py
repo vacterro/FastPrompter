@@ -6395,14 +6395,25 @@ class VaultTextEdit(QTextEdit):
             return
 
         if mods & Qt.KeyboardModifier.ControlModifier and event.key() in (
-                Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+                Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_Minus,
+                Qt.Key.Key_Underscore, Qt.Key.Key_0):
+            if event.key() == Qt.Key.Key_0:
+                # Ctrl+0 resets the global UI scale (never the editor font).
+                self.main_win.reset_ui_scale()
+                event.accept()
+                return
             zoom_in = event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal)
             try:
                 if hasattr(mw, "play_sound"):
                     mw.play_sound("zoom_in" if zoom_in else "zoom_out")
             except Exception:
                 pass
-            self.main_win.adjust_ui_scale(0.05 if zoom_in else -0.05)
+            if mods & Qt.KeyboardModifier.ShiftModifier:
+                # Ctrl+Shift+Plus/Minus -> editor font size only.
+                self.main_win.adjust_font_size(1 if zoom_in else -1)
+            else:
+                # Ctrl+Plus/Minus -> global UI scale (5% steps).
+                self.main_win.adjust_ui_scale(0.05 if zoom_in else -0.05)
             event.accept()
             return
 

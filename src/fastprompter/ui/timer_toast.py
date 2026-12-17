@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
 )
 
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import scale_qss
 from fastprompter.theme.themes import blend_hex
 
 _MARGIN = 18
@@ -110,7 +111,7 @@ class TimerToast(QWidget):
             accent = p["title"]
 
         self.setObjectName("TimerToast")
-        self.setStyleSheet(f"""
+        self.setStyleSheet(scale_qss(f"""
             QWidget#TimerToast {{
                 background-color: {p['bg']};
                 color: {p['text']};
@@ -181,7 +182,7 @@ class TimerToast(QWidget):
                 border-bottom: 2px solid {p['border']};
                 background-color: {p['btn_pressed']};
             }}
-        """)
+        """))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)

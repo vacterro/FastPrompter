@@ -1496,26 +1496,29 @@ class FastPrompter(
 
     @property
     def _ui_scale(self):
+        from fastprompter.ui.ui_scale import ui_scale_from_data
+        return ui_scale_from_data(self.data)
+
+    @property
+    def _sidebar_font_size(self):
+        from fastprompter.ui.ui_scale import (
+            SIDEBAR_FONT_DEFAULT,
+            SIDEBAR_FONT_MAX,
+            SIDEBAR_FONT_MIN,
+        )
         try:
-            scale = float(self.data.get("ui_scale", 0.5))
+            size = int(float(self.data.get("sidebar_font_size",
+                                           SIDEBAR_FONT_DEFAULT)))
         except (TypeError, ValueError):
-            return 1.0
-        if not math.isfinite(scale):
-            # float("1e999") is inf and float("nan") is nan WITHOUT raising,
-            # so they bypass the except above; every consumer multiplies by
-            # this and int(round(24 * inf)) raises OverflowError in layout.
-            return 1.0
-        # The write path (scaling_mixin._set_unified_scale) clamps to this
-        # documented density range; the read path must not trust old or
-        # hand-edited text that skipped it.
-        return max(0.5, min(1.75, scale))
+            size = SIDEBAR_FONT_DEFAULT
+        return max(SIDEBAR_FONT_MIN, min(SIDEBAR_FONT_MAX, size))
 
     @property
     def _button_scale(self):
         try:
-            return float(self.data.get("button_scale", 1.0))
+            return float(self.data.get("button_scale", self._ui_scale))
         except Exception:
-            return 1.0
+            return self._ui_scale
 
     @property
     def _sidebar_right(self):
@@ -2275,19 +2278,32 @@ class FastPrompter(
                 dt_str += f" · {tr(self._day_part(now.hour), self._current_lang)}"
                 ref_str += " · Morning"
 
-        if self.lbl_date.text() != dt_str:
-            from PyQt6.QtGui import QFontMetrics
-            f = QFont(self.lbl_date.font())
-            f.setPixelSize(11)  # the app stylesheet renders 11px regardless of QFont
-            fm = QFontMetrics(f)
-            pad = 0 if getattr(self, "_header_dense", False) else 8
-            needed_width = fm.horizontalAdvance(ref_str) + pad
-            if self.lbl_date.minimumWidth() != needed_width:
+        from PyQt6.QtGui import QFontMetrics
+        from fastprompter.ui.ui_scale import ui_px
+        scale = self._effective_scale()
+        # Reserve the label width from the canonical chrome font (family +
+        # scaled pixel size) and re-evaluate it when density/font/scale
+        # changes even if the displayed second did not — otherwise a stale
+        # narrow-mode width survives into wide mode and shifts the toolbar.
+        dense = bool(getattr(self, "_header_dense", False))
+        width_key = (dense, round(scale, 3),
+                     self.configured_ui_font().family(),
+                     self.configured_ui_font().pixelSize())
+        if (self.lbl_date.text() != dt_str
+                or getattr(self, "_date_width_key", None) != width_key):
+            fm = QFontMetrics(self.configured_ui_font())
+            pad = ui_px(2, scale) if dense else ui_px(8, scale)
+            needed_width = fm.horizontalAdvance(ref_str) + pad + ui_px(2, scale)
+            if (self.lbl_date.minimumWidth() != needed_width
+                    or self.lbl_date.maximumWidth() != needed_width):
                 self.lbl_date.setMinimumWidth(needed_width)
-                self.lbl_date.setMaximumWidth(needed_width + pad)
+                self.lbl_date.setMaximumWidth(needed_width)
                 from PyQt6.QtCore import Qt
                 self.lbl_date.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.lbl_date.setText(dt_str)
+                self._topbar_reconcile_key_state = None
+            self._date_width_key = width_key
+            if self.lbl_date.text() != dt_str:
+                self.lbl_date.setText(dt_str)
 
         self._apply_date_alert_style()
         self._update_timer_label()
@@ -3380,7 +3396,12 @@ class FastPrompter(
             if flipped:
                 btn.setText(short if dense else normal)
             if dense:
-                btn.setFixedWidth(clip_safe_width(btn.text(), btn.font()))
+                from PyQt6.QtGui import QFont as _QF, QFontMetrics as _QFM
+                from fastprompter.ui.ui_scale import ui_px as _ui_px
+                _df = _QF(btn.font())
+                _df.setBold(True)
+                _w = _QFM(_df).horizontalAdvance(btn.text()) + _ui_px(4, scale)
+                btn.setFixedWidth(max(12, _w))
             elif flipped:
                 btn.setMinimumWidth(0)
                 btn.setMaximumWidth(16777215)
@@ -3389,7 +3410,12 @@ class FastPrompter(
             if bt is None or sip.isdeleted(bt):
                 continue
             if dense:
-                bt.setFixedWidth(clip_safe_width(bt.text(), bt.font()))
+                from PyQt6.QtGui import QFont as _QF, QFontMetrics as _QFM
+                from fastprompter.ui.ui_scale import ui_px as _ui_px
+                _df = _QF(bt.font())
+                _df.setBold(True)
+                bt.setFixedWidth(max(
+                    12, _QFM(_df).horizontalAdvance(bt.text()) + _ui_px(4, scale)))
             elif flipped:
                 bt.setMinimumWidth(0)
                 bt.setMaximumWidth(16777215)
@@ -3399,6 +3425,11 @@ class FastPrompter(
         if _os.environ.get("FP_DENSITY_DEBUG"):
             from fastprompter.core.logging import logger
             logger.debug(f"DENSITY dense={dense} flipped={flipped} save px={self.btn_save.font().pixelSize()} save minW={self.btn_save.minimumWidth()}")
+        if hasattr(self, "cat_combo") and not sip.isdeleted(self.cat_combo):
+            if dense:
+                from fastprompter.ui.ui_scale import ui_px as _ui_px
+                self.cat_combo.setMaximumWidth(
+                    max(60, _ui_px(84, self._effective_scale())))
         if flipped:
             # format squares squeeze 24 -> 20 in dense
             for name in ("btn_bold", "btn_italic", "btn_under", "btn_strike",
@@ -3426,7 +3457,9 @@ class FastPrompter(
                 if dense:
                     self.cat_combo.setStyleSheet("")
                     self.cat_combo.setMinimumWidth(0)
-                    self.cat_combo.setMaximumWidth(100)
+                    from fastprompter.ui.ui_scale import ui_px as _ui_px
+                    self.cat_combo.setMaximumWidth(
+                        max(60, _ui_px(84, self._effective_scale())))
                 else:
                     self.cat_combo.setStyleSheet("")
                     self.cat_combo.setMinimumWidth(0)
@@ -3467,9 +3500,13 @@ class FastPrompter(
         # The density tiers re-set widths and fonts, so the label-fit
         # guarantee has to be re-checked AFTER them — this runs on a 0ms
         # singleShot from apply_theme, i.e. after the theme's own fit pass,
-        # and would otherwise silently undo it.
+        # and would otherwise silently undo it. Fitting can enlarge a fixed
+        # button, so run one authoritative visibility pass afterwards: the
+        # first pass exposes which controls are on the bar, the fit settles
+        # their real widths, and the second pass packs the bar to its budget.
         if hasattr(self, "enforce_button_fit"):
             self.enforce_button_fit()
+            self._apply_topbar_visibility()
 
     # Compatibility names retained for third-party extensions. They are empty:
     # responsive policy lives in core.topbar_visibility.
@@ -3646,6 +3683,9 @@ class FastPrompter(
             layout.activate()
 
             available = self._header_available_width(header)
+            if rid in ("narrow", "ultra"):
+                from fastprompter.ui.ui_scale import ui_px as _ui_px
+                available = max(0, available - _ui_px(12, self._effective_scale()))
 
             order = {item.token: index for index, item in enumerate(TOPBAR_ITEMS)}
             auto = [token for token, rule in requested.items() if rule == "auto"]
@@ -3658,19 +3698,44 @@ class FastPrompter(
                     order[token],
                 )
             displaced = []
-            for token in sorted(auto, key=priority_key) + sorted(
-                    emergency, key=priority_key):
-                if available <= 0 or header.sizeHint().width() <= available:
-                    break
-                widget = widgets.get(token)
-                if widget is None or widget.isHidden():
-                    continue
-                widget.setVisible(False)
-                if ITEM_BY_TOKEN[token].action:
-                    displaced.append(token)
-                    if overflow is not None:
-                        overflow.setVisible(True)
+            remaining = sorted(auto, key=priority_key) + sorted(
+                emergency, key=priority_key)
+            # Restoring the number-tab box and laying out the winning subset
+            # can grow the header back past the room measured one step
+            # earlier. Re-measure after every mutation and keep displacing
+            # until the real sizeHint fits, so resizing and a 1 Hz tick reach
+            # the same fixed point (and a control never clips at its edge).
+            from PyQt6.QtCore import QCoreApplication, QEvent as _QEvent
+            while True:
+                QCoreApplication.sendPostedEvents(header, _QEvent.Type.LayoutRequest)
+                layout.invalidate()
+                header.updateGeometry()
                 layout.activate()
+                self._restore_cat_numbox_size()
+                layout.activate()
+                self._fit_cat_numbox_to_header()
+                layout.invalidate()
+                header.updateGeometry()
+                layout.activate()
+                measured = max(header.sizeHint().width(),
+                               layout.totalSizeHint().width())
+                if available <= 0 or measured <= available:
+                    break
+                hid = False
+                while remaining:
+                    token = remaining.pop(0)
+                    widget = widgets.get(token)
+                    if widget is None or widget.isHidden():
+                        continue
+                    widget.setVisible(False)
+                    if ITEM_BY_TOKEN[token].action:
+                        displaced.append(token)
+                        if overflow is not None:
+                            overflow.setVisible(True)
+                    hid = True
+                    break
+                if not hid:
+                    break
 
             self._topbar_overflow_tokens = tuple(displaced)
             separator = widgets.get("_counter_sep")
@@ -3679,12 +3744,6 @@ class FastPrompter(
                             or widgets[token].isHidden()
                             for token in ("lbl_line_count", "lbl_token_count"))):
                 separator.setVisible(False)
-            # Reclaim any space released by fallback for number tabs, up to
-            # their configured width. The 14 px floor remains clickable.
-            self._restore_cat_numbox_size()
-            layout.activate()
-            self._fit_cat_numbox_to_header()
-            layout.activate()
             self._topbar_visible_tokens = frozenset(
                 token for token, widget in widgets.items() if not widget.isHidden())
         finally:
@@ -4895,10 +4954,12 @@ class FastPrompter(
         # language change the old width is stale, and QWidgetItem::sizeHint
         # expands to the widget's minimum hint — a stale-wide caption can
         # therefore force the strip onto a second row at a width that fits.
+        from fastprompter.ui.ui_scale import ui_px as _ui_px
         for label in getattr(self, "_appearance_captions", ()):
             if label is None or sip.isdeleted(label):
                 continue
-            want = label.fontMetrics().horizontalAdvance(label.text()) + 4
+            want = (label.fontMetrics().horizontalAdvance(label.text())
+                    + _ui_px(6))
             if label.minimumWidth() != want or label.maximumWidth() != want:
                 label.setFixedWidth(want)
         authority = 0
@@ -8455,7 +8516,8 @@ class FastPrompter(
         btn.update_data(row["label"], idx, row["bg_color"], font_family, scale, row["line_str"], True,
                         row["title_bold"], is_child, fcount, has_children, is_collapsed,
                         row["has_hash"], row["color_hex"], is_pinned,
-                        pane_association=row["panes"], pane_accent=PANE_COLORS)
+                        pane_association=row["panes"], pane_accent=PANE_COLORS,
+                        group_highlight=self._silo_group_highlight(idx))
 
     def mark_dirty(self, domain=None):
         self.state.mark_dirty(domain)
@@ -11726,12 +11788,30 @@ class FastPrompter(
         _build_t0 = _build_time.perf_counter()
         try:
             build_settings_tabs(self)
+            from fastprompter.ui.ui_scale import (
+                rescale_layouts as _rl,
+                rescale_widget_tree as _rw,
+            )
+            _rl(self, self._ui_scale)
+            _rw(self, self._ui_scale)
         finally:
             self._last_settings_build_ms = (
                 _build_time.perf_counter() - _build_t0) * 1000.0
             self._restore_app_event_filters(suspended)
 
     def init_ui(self):
+        from fastprompter.ui.ui_scale import (
+            SIDEBAR_FONT_DEFAULT,
+            SIDEBAR_FONT_MAX,
+            SIDEBAR_FONT_MIN,
+            set_current_ui_scale,
+        )
+        set_current_ui_scale(self._ui_scale)
+        try:
+            from fastprompter.ui.ui_scale import install_ui_scale_filter
+            install_ui_scale_filter()
+        except Exception:
+            pass
         import time
         _t_hdr_0 = time.perf_counter()
         flags = Qt.WindowType.Window
@@ -12310,7 +12390,41 @@ class FastPrompter(
             self.font_spin.setValue(int(self.data.get("font_size", "11")))
         except Exception:
             self.font_spin.setValue(11)
+        self.font_spin.setToolTip(tr(
+            "Editor font size in points (independent of the global UI scale)",
+            getattr(self, "_current_lang", "EN")))
         self.font_spin.valueChanged.connect(self.change_font_size)
+
+        self.sidebar_font_spin = QSpinBox()
+        self.sidebar_font_spin.setRange(SIDEBAR_FONT_MIN, SIDEBAR_FONT_MAX)
+        try:
+            self.sidebar_font_spin.setValue(int(self.data.get(
+                "sidebar_font_size", SIDEBAR_FONT_DEFAULT)))
+        except Exception:
+            self.sidebar_font_spin.setValue(SIDEBAR_FONT_DEFAULT)
+        self.sidebar_font_spin.setToolTip(tr(
+            "Sidebar row font size (independent of the editor font, scaled by the global UI scale)",
+            getattr(self, "_current_lang", "EN")))
+        self.sidebar_font_spin.valueChanged.connect(self.change_sidebar_font_size)
+
+        self.scale_spin = QSpinBox()
+        from fastprompter.ui.ui_scale import (
+            UI_SCALE_MAX,
+            UI_SCALE_MIN,
+            UI_SCALE_STEP,
+        )
+        self.scale_spin.setRange(int(round(UI_SCALE_MIN * 100)),
+                                 int(round(UI_SCALE_MAX * 100)))
+        self.scale_spin.setSingleStep(int(round(UI_SCALE_STEP * 100)))
+        self.scale_spin.setSuffix("%")
+        self.scale_spin.setValue(int(round(self._ui_scale * 100)))
+        self.scale_spin.setToolTip(tr(
+            "Global UI scale 50–175% in 5% steps\n"
+            "Ctrl+Plus / Ctrl+Minus adjust it; Ctrl+0 resets to 100%.\n"
+            "Editor font: Ctrl+Shift+Plus / Ctrl+Shift+Minus",
+            getattr(self, "_current_lang", "EN")))
+        self.scale_spin.valueChanged.connect(
+            lambda pct: self.set_ui_scale_percent(pct))
 
         self.preview_combo = QComboBox()
         # The English mode name is stored as itemData and is the SINGLE source
@@ -12387,7 +12501,12 @@ class FastPrompter(
             btn._en_text = text
             if fixed_w is not None:
                 btn.is_squishable = True
-                btn.setFixedWidth(fixed_w)
+                from fastprompter.ui.ui_scale import (
+                    legacy_px as _legacy_px,
+                    scaled_fixed_width as _scaled_fixed_width,
+                )
+                _scaled_fixed_width(btn, _legacy_px(fixed_w, 1.0),
+                                    minimum=12)
             return btn
 
         self.btn_hotkeys = make_action_checkbox("Keys", self.open_hotkey_settings, fixed_w=32)
@@ -12402,14 +12521,11 @@ class FastPrompter(
             "Exit", self.quit_app, fixed_w=32, sound=False)
         self.btn_exit.setToolTip(tr("Exit FastPrompter ({})\nSave all data and quit application.", getattr(self, "_current_lang", "EN")))
 
-        try:
-            current_scale_pct = int(float(self.data.get("ui_scale", "0.5")) * 100)
-        except Exception:
-            current_scale_pct = 100
-        self.btn_button_scale = make_action_checkbox(
-            f"{current_scale_pct}%", self.cycle_button_scale, fixed_w=44
+        from fastprompter.ui.ui_scale import (
+            legacy_px,
+            scaled_fixed_width,
+            scaled_max_width,
         )
-        # T-1484: remote images stay unloaded until this is switched on.
         self.btn_preview_media = make_action_checkbox(
             "IMG+" if self._preview_external_media else "IMG",
             self._toggle_preview_external_media, fixed_w=34)
@@ -12418,28 +12534,27 @@ class FastPrompter(
         # translatable key would have to ship real translations in all 32
         # packs rather than a byte-identical English placeholder.
         self.btn_preview_media.setToolTip("Load External Images")
-        self.btn_button_scale.setToolTip(tr(
-            "Scale the whole program: 50 / 75 / 100 / 125 / 150%\n"
-            "(fine-tune with Ctrl+Plus / Ctrl+Minus)", getattr(self, "_current_lang", "EN"))
-        )
 
         # Load custom font button
         self.btn_load_font = QPushButton("+")
         self.btn_load_font.is_squishable = True
-        self.btn_load_font.setFixedWidth(20)
+        scaled_fixed_width(self.btn_load_font, legacy_px(20, 1.0), minimum=16)
         self.btn_load_font.setToolTip(tr("Load a custom .ttf/.otf font file", getattr(self, "_current_lang", "EN")))
         self.btn_load_font.clicked.connect(self.load_custom_font)
 
         self.btn_clear_fonts = QPushButton("↺")
         self.btn_clear_fonts.is_squishable = True
-        self.btn_clear_fonts.setFixedWidth(20)
+        scaled_fixed_width(self.btn_clear_fonts, legacy_px(20, 1.0), minimum=16)
         self.btn_clear_fonts.setToolTip(tr("Clear all custom fonts from combo (reset to defaults)", getattr(self, "_current_lang", "EN")))
         self.btn_clear_fonts.clicked.connect(self.clear_custom_fonts)
 
-        self.font_combo.setMaximumWidth(105)
-        self.font_spin.setFixedWidth(42)
-        self.cb_theme.setMaximumWidth(125)
-        self.preview_combo.setMaximumWidth(100)
+        scaled_max_width(self.font_combo, legacy_px(105, 1.0), minimum=60)
+        from fastprompter.ui.ui_scale import scaled_min_width as _scaled_min_width
+        _scaled_min_width(self.font_spin, legacy_px(42, 1.0), minimum=44)
+        _scaled_min_width(self.sidebar_font_spin, legacy_px(42, 1.0), minimum=44)
+        _scaled_min_width(self.scale_spin, legacy_px(80, 1.0), minimum=72)
+        scaled_max_width(self.cb_theme, legacy_px(125, 1.0), minimum=70)
+        scaled_max_width(self.preview_combo, legacy_px(100, 1.0), minimum=60)
 
         # Volume slider
         self.spin_volume = QSlider(Qt.Orientation.Horizontal)
@@ -12451,7 +12566,7 @@ class FastPrompter(
             self.spin_volume.setValue(max(0, min(100, int(round(vol * 100)))))
         except Exception:
             self.spin_volume.setValue(15)
-        self.spin_volume.setFixedWidth(100)
+        scaled_fixed_width(self.spin_volume, legacy_px(100, 1.0), minimum=40)
         self.spin_volume.setToolTip(tr("Global volume (0-100)", getattr(self, "_current_lang", "EN")))
         self.spin_volume.valueChanged.connect(
             lambda v: (self.data.update({"sound_volume": f"{v/100:.2f}"}), self.mark_dirty("settings"))
@@ -12464,11 +12579,12 @@ class FastPrompter(
         self.btn_drop_zones.setToolTip(tr("Customize Drop Zones", getattr(self, "_current_lang", "EN")))
 
         self.cb_language = QComboBox()
-        self.cb_language.setMaximumWidth(105)
+        scaled_max_width(self.cb_language, legacy_px(105, 1.0), minimum=70)
         from PyQt6.QtCore import QSize
 
         from fastprompter.ui.flags import flag_icon
-        self.cb_language.setIconSize(QSize(18, 12))
+        from fastprompter.ui.ui_scale import scaled_icon_size as _scaled_icon_size
+        _scaled_icon_size(self.cb_language, 18, 12)
         for code in available_languages():
             native = _LANG_NATIVE_NAMES.get(code, code)
             label = native if code in ("EN",) else f"{native} ({code})"
@@ -12485,10 +12601,14 @@ class FastPrompter(
             lambda i: self._on_language_changed(self.cb_language.itemData(i) or "EN")
         )
 
+        from fastprompter.ui.ui_scale import (
+            scale_qss as _scale_qss,
+            scaled_min_width as _scaled_min_width,
+        )
         for btn, min_w in ((self.btn_colors, 38), (self.btn_drop_zones, 48), (self.btn_hotkeys, 42),
                            (self.btn_backup, 44), (self.btn_restore, 42), (self.btn_exit, 40)):
-            btn.setMinimumWidth(min_w)
-            btn.setStyleSheet("padding: 2px 5px;")
+            _scaled_min_width(btn, legacy_px(min_w, 1.0), minimum=16)
+            btn.setStyleSheet(_scale_qss("padding: 2px 5px;", self._ui_scale))
 
         class _ClusterWidget(QWidget):
             def sizeHint(self):
@@ -12519,11 +12639,16 @@ class FastPrompter(
                 lay.addWidget(it)
             return box
 
-        _lbl_font = QLabel(tr("Font:", getattr(self, "_current_lang", "EN")))
-        _lbl_font._en_text = "Font:"
+        _lbl_font = QLabel(tr("Editor Font:", getattr(self, "_current_lang", "EN")))
+        _lbl_font._en_text = "Editor Font:"
         _lbl_font.setFixedWidth(_lbl_font.fontMetrics().horizontalAdvance(_lbl_font.text()) + 4)
+        _lbl_sidebar_font = QLabel(tr("Sidebar Font:", getattr(self, "_current_lang", "EN")))
+        _lbl_sidebar_font._en_text = "Sidebar Font:"
+        _lbl_sidebar_font.setFixedWidth(
+            _lbl_sidebar_font.fontMetrics().horizontalAdvance(_lbl_sidebar_font.text()) + 4)
         cluster_font = _make_cluster([
             _lbl_font, self.font_combo, self.font_spin,
+            _lbl_sidebar_font, self.sidebar_font_spin,
             self.btn_load_font, self.btn_clear_fonts
         ])
 
@@ -12537,9 +12662,13 @@ class FastPrompter(
         _lbl_view = QLabel(tr("View:", getattr(self, "_current_lang", "EN")))
         _lbl_view._en_text = "View:"
         _lbl_view.setFixedWidth(_lbl_view.fontMetrics().horizontalAdvance(_lbl_view.text()) + 4)
+        _lbl_scale = QLabel(tr("UI Scale:", getattr(self, "_current_lang", "EN")))
+        _lbl_scale._en_text = "UI Scale:"
+        _lbl_scale.setFixedWidth(
+            _lbl_scale.fontMetrics().horizontalAdvance(_lbl_scale.text()) + 4)
         cluster_view = _make_cluster([
             _lbl_view, self.preview_combo, self.preview_syntax_combo,
-            self.btn_button_scale
+            _lbl_scale, self.scale_spin
         ])
 
         cluster_system = _make_cluster([
@@ -12555,7 +12684,8 @@ class FastPrompter(
         # so a stale-wide caption inflates its cluster's minimum and can push
         # the whole strip onto a second row in a window that has room for
         # one. _align_appearance_strip re-derives these from the live font.
-        self._appearance_captions = (_lbl_font, _lbl_theme, _lbl_view)
+        self._appearance_captions = (_lbl_font, _lbl_sidebar_font, _lbl_theme,
+                                     _lbl_view, _lbl_scale)
 
         self.settings_tabs = QTabWidget()
         self.settings_tabs.setDocumentMode(True)
@@ -13010,8 +13140,16 @@ class FastPrompter(
         self.change_preview_mode(self.preview_combo.currentIndex())
         self.on_tray_toggled(self.data.get("tray_visible", "True") == "True")
         self.set_lock_state(self.data.get("window_locked", "False") == "True")
+        from fastprompter.ui.ui_scale import (
+            rescale_layouts as _rescale_layouts,
+            rescale_widget_tree as _rescale_widget_tree,
+            set_current_ui_scale as _set_current_ui_scale,
+        )
+        _set_current_ui_scale(self._ui_scale)
         self.apply_scaled_ui()
         self.apply_font()
+        _rescale_layouts(self, self._ui_scale)
+        _rescale_widget_tree(self, self._ui_scale)
 
         self.splitter.splitterMoved.connect(self.on_splitter_moved)
 
@@ -13326,9 +13464,22 @@ class FastPrompter(
         self._resync_profile_widgets()
 
         # -- font / theme ----------------------------------------------------
+        from fastprompter.ui.ui_scale import (
+            rescale_layouts as _rescale_layouts,
+            rescale_widget_tree as _rescale_widget_tree,
+            set_current_ui_scale as _set_current_ui_scale,
+        )
+        _set_current_ui_scale(self._ui_scale)
         self.apply_font()
         if not initial:
             self.apply_theme()
+            _rescale_layouts(self, self._ui_scale)
+            _rescale_widget_tree(self, self._ui_scale)
+            self.apply_scaled_ui()
+            self.refresh_button_scale()
+            align = getattr(self, "_align_appearance_strip", None)
+            if callable(align):
+                align()
 
         # -- hotkeys: the old profile's native registrations must die --------
         self.unregister_all_hotkeys()
@@ -13474,6 +13625,20 @@ class FastPrompter(
             self.font_spin.blockSignals(True)
             self.font_spin.setValue(size)
             self.font_spin.blockSignals(False)
+        if (hasattr(self, "sidebar_font_spin")
+                and not sip.isdeleted(self.sidebar_font_spin)):
+            try:
+                size = int(float(data.get("sidebar_font_size", 10)))
+            except (TypeError, ValueError):
+                size = 10
+            self.sidebar_font_spin.blockSignals(True)
+            self.sidebar_font_spin.setValue(size)
+            self.sidebar_font_spin.blockSignals(False)
+        if hasattr(self, "scale_spin") and not sip.isdeleted(self.scale_spin):
+            pct = int(round(self._ui_scale * 100))
+            self.scale_spin.blockSignals(True)
+            self.scale_spin.setValue(pct)
+            self.scale_spin.blockSignals(False)
         if hasattr(self, "font_combo") and not sip.isdeleted(self.font_combo):
             saved = data.get("font_family", "Verdana")
             if self.font_combo.findText(saved) >= 0:
@@ -14099,13 +14264,17 @@ class FastPrompter(
             if en_tip:
                 ac.setToolTip(tr(en_tip, lang))
 
-        # Translate button_scale text (compact percentage)
-        if hasattr(self, "btn_button_scale") and not sip.isdeleted(self.btn_button_scale):
+        # Keep the UI-scale control in sync with the canonical value.
+        spin = getattr(self, "scale_spin", None)
+        if spin is not None and not sip.isdeleted(spin):
             try:
-                pct = int(float(self.data.get("ui_scale", "0.5")) * 100)
+                pct = int(round(self._ui_scale * 100))
+                if spin.value() != pct:
+                    spin.blockSignals(True)
+                    spin.setValue(pct)
+                    spin.blockSignals(False)
             except Exception:
-                pct = 100
-            self.btn_button_scale.setText(f"{pct}%")
+                pass
 
         # (The static-label pass that used to live here reverse-mapped the
         # visible text through the Russian dictionary. It could not recover any
@@ -14237,8 +14406,10 @@ class FastPrompter(
 
     def _sidebar_min_width(self):
         """Minimum visible sidebar width, scaled with the UI scale (T-1469)."""
-        scale = self._ui_scale          # already finite and clamped (T-1578)
-        return max(120, int(round(120 * scale)))
+        from fastprompter.ui.ui_scale import ui_px as _ui_px
+        scale = self._ui_scale
+        base = getattr(self, "SIDEBAR_MIN_BASE_PX", 184)
+        return _ui_px(base, scale, minimum=80)
 
     def on_splitter_moved(self, pos, index):
         is_right = getattr(self, "_sidebar_right", False)
@@ -23132,10 +23303,7 @@ class FastPrompter(
         font_family = self._font_family
         hide_keys = self.data.get("hide_shortkeys", "False") == "True"
 
-        try:
-            scale = float(self.data.get("ui_scale", "0.5"))
-        except Exception:
-            scale = 1.0
+        scale = self._ui_scale
 
         self._snippet_widget_cache.clear()
         for i, w in enumerate(self.snippet_buttons):
@@ -23237,10 +23405,7 @@ class FastPrompter(
         if "edit_bg" in custom_colors:
             active_color = custom_colors["edit_bg"]
 
-        try:
-            scale = float(self.data.get("ui_scale", "0.5"))
-        except Exception:
-            scale = 1.0
+        scale = self._ui_scale
         font_family = self._font_family
 
         start_idx = self.arc_silo_page * visible_count
@@ -24239,10 +24404,7 @@ class FastPrompter(
         active_color = THEMES[theme_name]["active_temp_color"]
         inactive_color = THEMES[theme_name]["inactive_temp_color"]
 
-        try:
-            scale = float(self.data.get("ui_scale", "0.5"))
-        except Exception:
-            scale = 1.0
+        scale = self._ui_scale
         font_family = self._font_family
 
         start_idx = self.silo_page * self._visible_silos
@@ -24284,6 +24446,30 @@ class FastPrompter(
             self._hierarchy_cache_key = cache_key
 
         display_order, child_of, label_of, all_kids = self._hierarchy_cache
+
+        # Selected/active silo group tint: the parent row and every descendant
+        # nested inside it share a small highlight so the hierarchy is legible
+        # at a glance. Calculated from the same hierarchy map used to paint.
+        try:
+            selected_set = set(self._silo_sel() or ())
+        except Exception:
+            selected_set = set()
+        active_slot = self.active_temp_slot if (
+            not getattr(self, "active_is_archive", False)
+            and not getattr(self, "editing_snippet", None)
+        ) else -1
+
+        def _silo_group_role(idx):
+            if idx in selected_set or idx == active_slot:
+                return 2
+            parent = child_of.get(idx)
+            seen = set()
+            while parent is not None and parent not in seen:
+                seen.add(parent)
+                if parent in selected_set or parent == active_slot:
+                    return 1
+                parent = child_of.get(parent)
+            return 0
 
         # pagination follows what's actually displayed (collapse shrinks it)
         max_page = max(0, math.ceil(len(display_order) / max(1, self._visible_silos)) - 1)
@@ -24357,7 +24543,7 @@ class FastPrompter(
                 line_count=line_count,
             )
             from fastprompter.ui.silo_workspace import PANE_COLORS as _PANE_COLORS
-            btn.update_data(row["label"], slot_idx, row["bg_color"], font_family, scale, line_count_str=row["line_str"], is_pushed=is_active, title_bold=row["title_bold"], is_child=is_child, fcount=fcount, has_children=len(kids)>0, is_collapsed=slot_idx in collapsed, has_hash=row["has_hash"], color_hex=row["color_hex"], is_pinned=is_pinned, pane_association=row["panes"], pane_accent=_PANE_COLORS)
+            btn.update_data(row["label"], slot_idx, row["bg_color"], font_family, scale, line_count_str=row["line_str"], is_pushed=is_active, title_bold=row["title_bold"], is_child=is_child, fcount=fcount, has_children=len(kids)>0, is_collapsed=slot_idx in collapsed, has_hash=row["has_hash"], color_hex=row["color_hex"], is_pinned=is_pinned, pane_association=row["panes"], pane_accent=_PANE_COLORS, group_highlight=_silo_group_role(slot_idx))
 
         if show_gap and first_unpinned_ui_index != -1:
             # layout contains the buttons, so insertWidget at first_unpinned_ui_index puts it before that button
@@ -24420,7 +24606,9 @@ class FastPrompter(
                     gw.setFixedHeight(h)
                     font = gw.font()
                     font.setBold(True)
-                    font.setPointSize(max(8, self._font_size - 1))
+                    from fastprompter.ui.ui_scale import sidebar_font_px as _sfp
+                    font.setPixelSize(max(8, int(round(
+                        _sfp(self._sidebar_font_size, scale) * 0.85))))
                     gw.setFont(font)
                     
                     try:
@@ -24734,6 +24922,27 @@ class FastPrompter(
         self._apply_new_silo_defaults(new_idx, is_archive=False)
 
     # -- T-589: multi-select silos + batch ops --------------------------------
+    def _silo_group_highlight(self, slot_idx):
+        """2 for a selected/active parent, 1 for its nested descendants, else 0."""
+        if getattr(self, "active_is_archive", False):
+            return 0
+        try:
+            selected = self._silo_sel() or set()
+        except Exception:
+            selected = set()
+        active_slot = self.active_temp_slot if not getattr(
+            self, "editing_snippet", None) else -1
+        if slot_idx in selected or slot_idx == active_slot:
+            return 2
+        parent = self.silo_parent_of(slot_idx)
+        seen = set()
+        while parent is not None and parent not in seen:
+            seen.add(parent)
+            if parent in selected or parent == active_slot:
+                return 1
+            parent = self.silo_parent_of(parent)
+        return 0
+
     def _silo_sel(self):
         """The set of currently latched silo global indices.
 
@@ -26614,19 +26823,28 @@ class FastPrompter(
             shortcut.activated.connect(slot)
             self._app_shortcuts.append(shortcut)
 
-        # T-1626: font zoom used to live ONLY in VaultTextEdit.keyPressEvent,
-        # so Ctrl+Plus/Minus did nothing whenever the editor was not focused.
-        # These are application-wide so one chord works from any widget; the
-        # editor keeps its own handler (it also plays the zoom cue), and the
-        # two never double-fire because a QShortcut is consumed before the
-        # focused widget sees the key.
-        add_fixed("Ctrl+=", lambda: self.adjust_font_size(1),
+        # Global UI scale and editor font are independent controls with
+        # distinct chords:
+        #   Ctrl+Plus / Ctrl+Minus          -> global UI scale (5% step)
+        #   Ctrl+Shift+Plus / Ctrl+Shift+-  -> editor font size only
+        #   Ctrl+0                          -> reset global UI scale to 100%
+        add_fixed("Ctrl+=", lambda: self.adjust_ui_scale(0.05),
                   Qt.ShortcutContext.ApplicationShortcut)
-        add_fixed("Ctrl++", lambda: self.adjust_font_size(1),
+        add_fixed("Ctrl++", lambda: self.adjust_ui_scale(0.05),
                   Qt.ShortcutContext.ApplicationShortcut)
-        add_fixed("Ctrl+-", lambda: self.adjust_font_size(-1),
+        add_fixed("Ctrl+-", lambda: self.adjust_ui_scale(-0.05),
                   Qt.ShortcutContext.ApplicationShortcut)
-        add_fixed("Ctrl+_", lambda: self.adjust_font_size(-1),
+        add_fixed("Ctrl+_", lambda: self.adjust_ui_scale(-0.05),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+0", self.reset_ui_scale,
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+Shift+=", lambda: self.adjust_font_size(1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+Shift++", lambda: self.adjust_font_size(1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+Shift+-", lambda: self.adjust_font_size(-1),
+                  Qt.ShortcutContext.ApplicationShortcut)
+        add_fixed("Ctrl+Shift+_", lambda: self.adjust_font_size(-1),
                   Qt.ShortcutContext.ApplicationShortcut)
         add_fixed("Ctrl+Shift+Z", self._smart_redo)
         # Ctrl+Y was text-only (handled inside the editor), so a data undo had
@@ -26766,18 +26984,27 @@ class FastPrompter(
         doc = self.text_area.document()
         lines = doc.blockCount() if doc.characterCount() > 1 else 0
 
-        # P0/P2 Fix: cache line-label QFontMetrics width
+        # P0/P2 Fix: cache line-label QFontMetrics width, keyed by the actual
+        # font/scale so a live UI-scale change never reuses stale metrics.
+        from PyQt6.QtGui import QFontMetrics
+        from fastprompter.ui.ui_scale import ui_px
+        scale = self._effective_scale()
+        font = lbl.font()
+        metrics_key = (round(scale, 3), font.family(), round(font.pointSizeF(), 2),
+                       font.pixelSize())
         needed_width = getattr(self, "_line_count_width", None)
-        if needed_width is None:
-            from PyQt6.QtGui import QFontMetrics
-            fm = QFontMetrics(lbl.font())
-            needed_width = fm.horizontalAdvance("0 L") + 4
+        if (needed_width is None
+                or getattr(self, "_line_count_metrics_key", None) != metrics_key):
+            fm = QFontMetrics(font)
+            needed_width = fm.horizontalAdvance("0 L") + ui_px(4, scale)
             self._line_count_width = needed_width
+            self._line_count_metrics_key = metrics_key
 
         if lbl.minimumWidth() != needed_width:
             lbl.setMinimumWidth(needed_width)
             from PyQt6.QtCore import Qt
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._topbar_reconcile_key_state = None
 
         new_text = f"{lines} L" if lines else ""
         if lbl.text() != new_text:

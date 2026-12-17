@@ -26,6 +26,13 @@ from fastprompter.theme.themes import (
     settings_group_qss,
 )
 from fastprompter.ui.qt_lifetime import weak_qt_callback
+from fastprompter.ui.ui_scale import (
+    UI_BASE_FONT_PX,
+    current_ui_scale,
+    scale_qss,
+    set_current_ui_scale,
+    ui_font_px,
+)
 from fastprompter.utils.paths import get_resource_path
 
 _is_deleted = sip.isdeleted
@@ -198,91 +205,111 @@ class ThemeMixin:
         self.apply_theme()
 
     def _stylesheet_font_px(self) -> int:
-        """The persisted font size as a QSS pixel value (T-1626)."""
-        try:
-            return max(8, min(48, int(float(self.data.get("font_size", 11)))))
-        except (TypeError, ValueError, AttributeError):
-            return 11
+        """Effective chrome QSS font pixel size at the persisted UI scale."""
+        return ui_font_px(getattr(self, "_ui_scale", 1.0))
 
-    def apply_theme(self):
-        """Apply the active theme stylesheet to all themed widgets."""
-        self._refresh_theme_cache()
+    def _base_theme(self):
+        """Theme palette + unscaled 100%-reference QSS.
+
+        The generator is always asked for the reference 16 px base; the
+        caller scales the whole stylesheet once through ``scale_qss`` so QSS
+        fonts and QSS pixel dimensions share one scale factor and can never
+        drift from each other.
+        """
         theme_name = self.data.get("theme", "Default")
         if theme_name == "Custom":
             c = self._get_custom_colors()
-            if "bg_main" not in c:
-                theme_name = "Default"
-                theme = THEMES["Default"]
+            if "bg_main" in c:
+                theme = generate_custom_theme(c, font_px=UI_BASE_FONT_PX)
             else:
-                theme = generate_custom_theme(
-                    c, font_px=self._stylesheet_font_px())
-            # Update cache so _theme_val() and other consumers get the correct
-            # custom theme instead of the Default fallback from _refresh_theme_cache().
-            self._theme_cache = theme
+                palette = THEMES["Default"].get("raw_colors") or {}
+                theme = generate_custom_theme(palette, font_px=UI_BASE_FONT_PX)
         else:
-            if theme_name not in THEMES:
-                theme_name = "Default"
-            self._refresh_theme_cache()
-            theme = self._theme_cache
-            # T-1626: built-in themes carry a literal 11px in their global
-            # QWidget rule, which beats QApplication.setFont. Rebuild the
-            # same palette with the configured size so one setting scales
-            # every widget instead of only the editor.
-            palette = theme.get("raw_colors") or {}
-            theme = generate_custom_theme(
-                palette, font_px=self._stylesheet_font_px())
+            base = THEMES.get(theme_name, THEMES["Default"])
+            palette = base.get("raw_colors") or {}
+            theme = generate_custom_theme(palette, font_px=UI_BASE_FONT_PX)
+        self._theme_cache = theme
+        return theme
 
-        # Suppress the native dotted focus-rect Qt draws on buttons after a
-        # click — every theme is a solid chrome-less skin, so that rectangle
-        # just looks like a rendering glitch, not a focus indicator.
+    def _theme_extra_qss(self, raw) -> str:
         no_focus_rect_qss = (
             "\nQPushButton:focus, QToolButton:focus, QCheckBox:focus { outline: none; }\n"
-            # Square icon buttons keep the theme's bevel but drop its text
-            # padding: a themed 2px border + 3px/6px padding leaves a 4x10
-            # content rect inside a 20x20 button, and a 15px emoji is then
-            # painted as a narrow vertical slice. This is what "the icons are
-            # cropped" was. Property selector, so it beats the plain
-            # QPushButton rule in every theme without editing all of them.
             "QPushButton[fp_icon_button=\"true\"] { padding: 0px; }\n"
             "QCheckBox::indicator { border-radius: 0px; }\n"
             "QPushButton[fp_numbox=\"true\"] { padding: 0px; }\n"
             "QPushButton[fp_numbox=\"true\"]:pressed, QPushButton[fp_numbox=\"true\"]:checked { padding: 1px 0px 0px 1px; }\n"
         )
-        raw = theme.get("raw_colors") or {}
         extra_qss = no_focus_rect_qss
-        # Thin ghost-until-hovered scrollbars (toggleable). Rebuilt on every
-        # apply_theme, so turning it off cleanly restores the OS default.
         if self.data.get("thin_scrollbars", "True") == "True":
             extra_qss += scrollbar_qss(raw)
-        # Not behind a setting: an unstyled header is a white bar across a
-        # dark dialog, which is a defect rather than a preference.
         extra_qss += header_view_qss(raw)
-        # T-1461: sub-controls no theme sheet ever mentioned (radio dot, combo
-        # and spin arrows, menu ticks). With the style pinned to Fusion these
-        # would otherwise take Fusion's grey; on the native Windows style they
-        # were painted with the OS's near-white chrome.
         extra_qss += control_surfaces_qss(raw)
-        # T-1639: the settings-group card rules live once in the app-level
-        # stylesheet instead of per-widget setStyleSheet calls at build time.
         extra_qss += settings_group_qss()
+        return extra_qss
+
+    def _scaled_theme_qss(self, key: str) -> str:
+        theme = getattr(self, "_theme_cache", None) or {}
+        return scale_qss(theme.get(key, ""), getattr(self, "_ui_scale", 1.0))
+
+    def _apply_theme_widget_sheets(self, theme, scale: float) -> None:
+        def _alive(obj):
+            if obj is None:
+                return False
+            try:
+                return not _is_deleted(obj)
+            except (TypeError, RuntimeError):
+                return True
+
+        for name, key in (("btn_new", "btn_new"), ("btn_save", "btn_save"),
+                          ("btn_help", "lbl_help")):
+            btn = getattr(self, name, None)
+            if _alive(btn):
+                btn.setStyleSheet(scale_qss(theme[key], scale))
+        frame = getattr(self, "mini_settings_frame", None)
+        if _alive(frame):
+            frame.setStyleSheet(scale_qss(theme["mini_settings"], scale))
+        for name in ("snip_label", "silo_label"):
+            lbl = getattr(self, name, None)
+            if _alive(lbl):
+                lbl.setStyleSheet(scale_qss(theme["lbl_title"], scale))
+        archive = getattr(self, "archive_section", None)
+        if _alive(archive):
+            bg = extract_bg(theme.get("mini_settings", "")) or "#1a1a1a"
+            archive.setStyleSheet(
+                f"#ArchiveSection {{ background-color: {bg}; }}")
+
+    def refresh_ui_scale_styles(self):
+        """Apply the global UI scale without a full theme/panel rebuild.
+
+        One app-level stylesheet pass plus the themed button strings is the
+        whole visual refresh; layouts and widget base sizes are rescaled by
+        ScalingMixin.  Calling this instead of ``apply_theme`` avoids
+        rebuilding panels and menus on every 5% step.
+        """
+        scale = getattr(self, "_ui_scale", 1.0)
+        set_current_ui_scale(scale)
+        theme = self._base_theme()
+        raw = theme.get("raw_colors") or {}
         app = QApplication.instance()
-        # T-1639: native windows pre-paint with the palette, not QSS; make
-        # that pre-paint theme-coloured so opening the app or a dialog never
-        # flashes a white rectangle.
         _apply_theme_palette(app, raw)
-        app_qss = theme["stylesheet"] + extra_qss
-        # setStyleSheet repolishes every widget in the process, including Qt
-        # objects waiting for DeferredDelete. Reapplying byte-identical QSS
-        # during rapid close/reopen is wasted work and can enter native style
-        # code with a half-torn-down widget tree.
-        if app.styleSheet() != app_qss:
-            # T-1639: setStyleSheet repolishes every widget in the process,
-            # including objects already scheduled by deleteLater(). A dialog
-            # or test that called deleteLater() without returning to its
-            # event loop leaves a half-torn-down tree that native style code
-            # can access-violate on (measured crash in
-            # test_functional_color_settings_save). Deliver the pending
-            # DeferredDelete events before repolishing.
+        app_qss = scale_qss(theme["stylesheet"] + self._theme_extra_qss(raw), scale)
+        if app is not None and app.styleSheet() != app_qss:
+            from PyQt6.QtCore import QEvent
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            app.setStyleSheet(app_qss)
+        self._apply_theme_widget_sheets(theme, scale)
+
+    def apply_theme(self):
+        """Apply the active theme stylesheet to all themed widgets."""
+        scale = getattr(self, "_ui_scale", 1.0)
+        set_current_ui_scale(scale)
+        theme = self._base_theme()
+        raw = theme.get("raw_colors") or {}
+        extra_qss = self._theme_extra_qss(raw)
+        app = QApplication.instance()
+        _apply_theme_palette(app, raw)
+        app_qss = scale_qss(theme["stylesheet"] + extra_qss, scale)
+        if app is not None and app.styleSheet() != app_qss:
             from PyQt6.QtCore import QEvent
             app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             app.setStyleSheet(app_qss)
@@ -309,21 +336,7 @@ class ThemeMixin:
             self._header_dense = None  # force a full re-pack
             QTimer.singleShot(0, weak_qt_callback(
                 self, type(self)._apply_header_density))
-        # through scale_button_qss: the fixed px font/padding in these
-        # strings is what crushed the labels at small UI scales
-        self.btn_new.setStyleSheet(self.scale_button_qss(theme["btn_new"]))
-        self.btn_save.setStyleSheet(self.scale_button_qss(theme["btn_save"]))
-        self.btn_help.setStyleSheet(theme["lbl_help"])
-        self.mini_settings_frame.setStyleSheet(theme["mini_settings"])
-
-        snip_label = getattr(self, "snip_label", None)
-        if snip_label is not None and not _is_deleted(snip_label):
-            snip_label.setStyleSheet(theme["lbl_title"])
-        if hasattr(self, "silo_label") and not _is_deleted(self.silo_label):
-            self.silo_label.setStyleSheet(theme["lbl_title"])
-        if hasattr(self, "archive_section") and not _is_deleted(self.archive_section):
-            bg = extract_bg(theme.get("mini_settings", "")) or "#1a1a1a"
-            self.archive_section.setStyleSheet(f"#ArchiveSection {{ background-color: {bg}; }}")
+        self._apply_theme_widget_sheets(theme, scale)
 
         if hasattr(self, "tray_icon") and not _is_deleted(self.tray_icon):
             icon_path = get_resource_path("_res", "fastprompter_logo2.png")
@@ -441,25 +454,48 @@ class ThemeMixin:
             )
         return QFont(self._cached_main_font)
 
-    def apply_font(self):
-        """Apply the configured font to every UI surface."""
+    def configured_ui_font(self):
+        """The application chrome font: family + scaled pixel size.
+
+        Independent from the editor's point-size preference: changing the
+        editor font size never moves toolbar/settings/dialog text, and the
+        global UI scale never rewrites the editor preference.
+        """
+        font_name = self._font_family
+        px = ui_font_px(getattr(self, "_ui_scale", 1.0))
+        font_key = (font_name, px)
+        if font_key != getattr(self, "_ui_font_cache_key", None):
+            self._ui_font_cache_key = font_key
+            font = QFont(font_name)
+            font.setPixelSize(px)
+            font.setStyleStrategy(
+                QFont.StyleStrategy.NoAntialias
+                | QFont.StyleStrategy.NoSubpixelAntialias)
+            self._cached_ui_font = font
+        return QFont(self._cached_ui_font)
+
+    def apply_font(self, repolish_stylesheets: bool = True):
+        """Apply chrome and editor fonts to their own independent surfaces."""
+        ui_font = self.configured_ui_font()
         font = self.configured_font()
         font_size = font.pointSize()
-        QApplication.setFont(font)
+        QApplication.setFont(ui_font)
         from PyQt6.QtWidgets import QToolTip
-        QToolTip.setFont(font)
+        QToolTip.setFont(ui_font)
         # QApplication.setFont alone does not reach a widget whose look is
         # driven by its own stylesheet: those keep resolving their family
         # from the app font as it was when the style last ran. Measured with
         # "Courier New" picked - the toolbar buttons stayed Verdana until a
         # theme change happened to re-polish them. Re-polishing here is what
-        # makes the font switch land everywhere at once.
-        style = QApplication.style()
-        if style is not None:
-            for widget in self.findChildren(QWidget):
-                if widget.styleSheet():
-                    style.unpolish(widget)
-                    style.polish(widget)
+        # makes the font switch land everywhere at once. Scale changes come
+        # through one app stylesheet pass instead, so they skip this loop.
+        if repolish_stylesheets:
+            style = QApplication.style()
+            if style is not None:
+                for widget in self.findChildren(QWidget):
+                    if widget.styleSheet():
+                        style.unpolish(widget)
+                        style.polish(widget)
 
         try:
             self.text_area.setFont(font)

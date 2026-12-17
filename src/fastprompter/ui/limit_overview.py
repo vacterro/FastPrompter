@@ -28,6 +28,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import QMessageBox, QPushButton, QSizePolicy, QWidget
 
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import ui_px
 from fastprompter.core.usage_limits.model import (
     OK,
     STALE,
@@ -59,14 +60,37 @@ _PROVIDER_LABEL = {"codex": "Codex", "claude": "Claude",
 class LimitOverview(QWidget):
     """Every discovered account's quota windows as full-width bars."""
 
-    PAD = 4
-    HEADER_H = 18
-    POOL_H = 14
-    ROW_H = 20
-    BAR_H = 12
-    GROUP_GAP = 5
-    LABEL_W = 62
-    VALUE_W = 190
+    @property
+    def PAD(self):
+        return ui_px(4)
+
+    @property
+    def HEADER_H(self):
+        return ui_px(18)
+
+    @property
+    def POOL_H(self):
+        return ui_px(14)
+
+    @property
+    def ROW_H(self):
+        return ui_px(20)
+
+    @property
+    def BAR_H(self):
+        return ui_px(12)
+
+    @property
+    def GROUP_GAP(self):
+        return ui_px(5)
+
+    @property
+    def LABEL_W(self):
+        return ui_px(62)
+
+    @property
+    def VALUE_W(self):
+        return ui_px(190)
 
     def __init__(self, main_win, service, parent=None):
         super().__init__(parent)
@@ -208,9 +232,10 @@ class LimitOverview(QWidget):
                     btn.clicked.connect(
                         lambda checked=False, u=url: self._open_usage_page(u))
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                btn.setStyleSheet(
+                from fastprompter.ui.ui_scale import scale_qss as _scale_qss
+                btn.setStyleSheet(_scale_qss(
                     "QPushButton { font-size: 10px; font-weight: bold; padding: 1px 6px; }"
-                )
+                ))
                 self._buttons.append((btn, y))
                 y += self.ROW_H
             else:
@@ -334,8 +359,10 @@ class LimitOverview(QWidget):
         return value if value in ("remaining", "used") else "remaining"
 
     def _font(self, size: int, bold: bool = False) -> QFont:
+        from fastprompter.ui.ui_scale import ui_font_px as _ui_font_px
         font = no_aa(QFont(self.font()))
-        font.setPointSize(size)
+        px = max(8, int(round(size * _ui_font_px() / 12.0)))
+        font.setPixelSize(px)
         font.setBold(bold)
         return font
 

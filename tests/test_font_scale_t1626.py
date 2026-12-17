@@ -132,55 +132,45 @@ def test_the_stylesheet_carries_the_font_size_it_is_asked_for():
     assert "font-size: 11px" not in sheet
 
 
-def test_a_changed_font_size_reaches_a_plain_widget(win):
-    """The reported symptom: only the editor changed, labels did not."""
+def test_a_changed_ui_scale_reaches_a_plain_widget(win):
+    """A chrome label follows the global UI scale (not the editor font)."""
     label = QLabel("probe", win)
+    before_editor = int(win.data["font_size"])
     try:
-        win.data["font_size"] = 11
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(0.75)
         _APP.processEvents()
         small = _effective_px(label)
 
-        win.data["font_size"] = 20
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(1.50)
         _APP.processEvents()
         large = _effective_px(label)
 
         assert large > small, (small, large)
         assert large >= 18, large
+        # The editor font preference is independent and untouched.
+        assert int(win.data["font_size"]) == before_editor
     finally:
+        win._set_unified_scale(1.00)
         label.deleteLater()
-        win.data["font_size"] = 11
-        win.apply_font()
-        win.apply_theme()
         _APP.processEvents()
 
 
-def test_a_changed_font_size_reaches_a_themed_button(win):
+def test_a_changed_ui_scale_reaches_a_themed_button(win):
     button = QPushButton("OK", win)
     button.show()
     try:
-        win.data["ui_scale"] = "1.00"
-        win.data["font_size"] = 10
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(0.75)
         _APP.processEvents()
         small = _effective_px(button)
 
-        win.data["font_size"] = 22
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(1.50)
         _APP.processEvents()
         large = _effective_px(button)
 
         assert large > small, (small, large)
     finally:
+        win._set_unified_scale(1.00)
         button.deleteLater()
-        win.data["font_size"] = 11
-        win.apply_font()
-        win.apply_theme()
         _APP.processEvents()
 
 
@@ -273,22 +263,16 @@ def test_a_dialog_inherits_the_scaled_size(win):
     layout.addWidget(label)
     dialog.show()
     try:
-        win.data["font_size"] = 10
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(0.75)
         _APP.processEvents()
         small = _effective_px(label)
 
-        win.data["font_size"] = 21
-        win.apply_font()
-        win.apply_theme()
+        win._set_unified_scale(1.50)
         _APP.processEvents()
         large = _effective_px(label)
 
         assert large > small, (small, large)
     finally:
+        win._set_unified_scale(1.00)
         dialog.deleteLater()
-        win.data["font_size"] = 11
-        win.apply_font()
-        win.apply_theme()
         _APP.processEvents()

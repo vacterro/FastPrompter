@@ -34,6 +34,7 @@ from fastprompter.core.topbar_visibility import (
     range_for_width,
 )
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import scale_qss
 
 # -- toggle-button group that replaces QComboBox in every table cell ---------
 
@@ -66,7 +67,7 @@ class RuleButtonGroup(QWidget):
         for i, (label, _data) in enumerate(self._choices):
             btn = QPushButton(label)
             btn.setCheckable(True)
-            btn.setStyleSheet(_BTN_STYLE)
+            btn.setStyleSheet(scale_qss(_BTN_STYLE))
             btn.setSizePolicy(QSizePolicy.Policy.Preferred,
                               QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _checked, idx=i: self._select(idx))

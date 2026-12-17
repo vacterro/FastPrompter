@@ -2239,4 +2239,10 @@ TRANSLATIONS: dict[str, str] = {
     '🧩 Customize Toolbar': '🧩 Customize Toolbar',
     '🧹 Clear': '🧹 Clear',
     '🪟 Normal Window': '🪟 Normal Window',
+    'Editor Font:': 'Editor Font:',
+    'Sidebar Font:': 'Sidebar Font:',
+    'UI Scale:': 'UI Scale:',
+    'Editor font size in points (independent of the global UI scale)': 'Editor font size in points (independent of the global UI scale)',
+    'Sidebar row font size (independent of the editor font, scaled by the global UI scale)': 'Sidebar row font size (independent of the editor font, scaled by the global UI scale)',
+    'Global UI scale 50–175% in 5% steps\nCtrl+Plus / Ctrl+Minus adjust it; Ctrl+0 resets to 100%.\nEditor font: Ctrl+Shift+Plus / Ctrl+Shift+Minus': 'Global UI scale 50–175% in 5% steps\nCtrl+Plus / Ctrl+Minus adjust it; Ctrl+0 resets to 100%.\nEditor font: Ctrl+Shift+Plus / Ctrl+Shift+Minus',
 }

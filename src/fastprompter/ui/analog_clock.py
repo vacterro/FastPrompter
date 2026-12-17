@@ -13,6 +13,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from fastprompter.theme.themes import theme_raw_colors
+from fastprompter.ui.ui_scale import ui_px
 
 # Used only when the theme cache isn't reachable yet.
 _FALLBACK = {"bg_text": "#1e1e1e", "border_light": "#5a4a2a", "accent": "#D9B340"}
@@ -34,8 +35,13 @@ def _theme_palette(main_win):
 
 
 class MiniAnalogClock(QWidget):
-    SIZE = 18
-    PAD = 2
+    @property
+    def SIZE(self):
+        return ui_px(18)
+
+    @property
+    def PAD(self):
+        return ui_px(2)
 
     def __init__(self, main_win):
         parent = main_win if isinstance(main_win, QWidget) else None

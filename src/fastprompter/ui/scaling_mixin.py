@@ -8,6 +8,23 @@ from PyQt6 import sip
 from PyQt6.QtWidgets import QPushButton
 
 from fastprompter.core.logging import logger
+from fastprompter.ui.ui_scale import (
+    SIDEBAR_FONT_DEFAULT,
+    SIDEBAR_FONT_MAX,
+    SIDEBAR_FONT_MIN,
+    UI_BASE_FONT_PX,
+    UI_SCALE_DEFAULT,
+    UI_SCALE_STEP,
+    clamp_ui_scale,
+    legacy_px,
+    rescale_layouts,
+    rescale_widget_tree,
+    scale_qss,
+    set_current_ui_scale,
+    ui_font_px,
+    ui_font_pt,
+    ui_px,
+)
 
 _is_deleted = sip.isdeleted
 
@@ -85,173 +102,309 @@ class ScalingMixin:
         self._button_scale, self._ui_scale, self.data, self.font_spin
     """
 
-    # Text must stay readable at EVERY scale (50-150%): fonts never go
-    # below 8pt and heights never below what an 8pt line + theme borders
-    # need (16px clipped descenders at 50%).
+    # Text must stay readable at EVERY scale (50-175%): fonts never go
+    # below the canonical 8 px floor and heights never below what an 8 px
+    # line + scaled borders need.
     MIN_FONT_PT = 8.0
-    MIN_BTN_PX = 20
-    # A label below this is mush rather than small text - measured at 7px on
-    # Vintage Classic, where "NEW" came out three pixels tall.
-    MIN_LABEL_PX = 9
-    # 12pt at 100% keeps all five steps distinct above the 8pt floor:
-    # 50->8, 75->9, 100->12, 125->15, 150->18
+    MIN_BTN_PX = 16
+    MIN_LABEL_PX = 8
+    # 12pt at 100% keeps all steps distinct above the 8pt floor.
     BASE_FONT_PT = 12.0
+    #: Sidebar's minimum visible width at the 100% reference (scales linearly).
+    SIDEBAR_MIN_BASE_PX = 184
 
     def _effective_scale(self):
-        """The single unified UI scale."""
+        """The one unified, finite, stepped UI scale."""
         try:
-            return self._ui_scale
+            return clamp_ui_scale(self._ui_scale, UI_SCALE_DEFAULT)
         except Exception:
-            return 1.0
+            return UI_SCALE_DEFAULT
 
     def _scale_button_font(self, widget, scale):
-        """Scale a button's font with a readable floor."""
+        """Scale a button's font with the canonical readable floor."""
         try:
             font = widget.font()
-            font.setPointSizeF(max(self.MIN_FONT_PT, self.BASE_FONT_PT * scale))
+            try:
+                font.setPixelSize(ui_font_px(scale))
+            except AttributeError:
+                font.setPointSizeF(max(self.MIN_FONT_PT,
+                                       self.BASE_FONT_PT * scale))
             widget.setFont(font)
         except Exception:
             logger.debug("Failed to scale font on %s", widget)
 
     def scale_button_qss(self, qss):
-        """Scale the px lengths inside a per-button stylesheet.
+        """Scale px lengths in a per-button stylesheet with the global scale."""
+        return scale_qss(qss, self._effective_scale())
 
-        The theme hands out strings like "font-size: 11px; padding: 4px;
-        border: 1px". Those never scaled, while apply_button_size shrank the
-        BOX - so at 50% the box floors at 20px while the stylesheet still
-        wants 11 + 4*2 + 1*2 = 21px of height, and Qt squashes the label to
-        fit. That is the "chewed up" text, and it showed on a theme change
-        because that is when these strings are re-applied.
-        """
-        import re
-
-        scale = self._effective_scale()
-
-        # Budget the box rather than scaling everything blindly. Scaling the
-        # font down with the rest made it 7px on Vintage Classic - a label
-        # three pixels tall, unreadable mush. The font gets a legibility
-        # floor and the PADDING gives way instead, since padding is the part
-        # nobody misses at 50%.
-        border = 0
-        m = re.search(r"border\s*:\s*(\d+)px", qss)
-        if m:
-            border = int(m.group(1))
-        box = max(self.MIN_BTN_PX, int(round(24 * scale)))
-
-        def font_px(value):
-            # never GROWN: the button widths do not scale, and enlarging the
-            # font at 150% made "Save" ask for 64px inside a 60px box
-            return max(self.MIN_LABEL_PX, min(value, int(round(value * scale))))
-
-        sized = re.search(r"font-size\s*:\s*(\d+)px", qss)
-        font = font_px(int(sized.group(1))) if sized else self.MIN_LABEL_PX
-        # what is left of the height once the font and both borders are in
-        room = box - font - 2 * border
-        pad = max(1, room // 2)
-
-        def rewrite(match):
-            prop, value = match.group(1), int(match.group(2))
-            if prop == "font-size":
-                return f"font-size: {font_px(value)}px"
-            # padding gives way only when the box cannot hold it; at a
-            # comfortable size the theme's own value is kept
-            return f"{prop}: {min(value, pad)}px"
-
-        return re.sub(r"(font-size|padding|margin)\s*:\s*(\d+)px",
-                      rewrite, qss)
-
-    def apply_button_size(self, widget, base_w, base_h=None):
-        """Set widget size based on the combined UI x button scale."""
-        scale = self._effective_scale()
-        widget._base_size = (base_w, base_h)
-        min_sz = max(self.MIN_BTN_PX, int(base_w * scale))
-        # An icon button cannot afford the theme's TEXT padding. Vintage
-        # Classic asks for a 2px border plus 3px/6px padding, which inside a
-        # 20x20 button leaves a 4x10 content rect for a glyph that needs 15px
-        # — the emoji was painted as a narrow vertical slice, which is what
-        # "the icons are cropped" was. Golden Default's 1px + 2px/4px leaves
-        # 10x14, which is why the dark themes looked nearly right and the
-        # light one looked broken. Decided by the LABEL, not by the shape:
-        # 📁 is an icon at any size, NEW and Save are words and keep their
-        # padding.
-        widget.setProperty("fp_icon_button", _is_icon_label(widget.text()))
+    def _apply_button_geometry(self, widget, base_w, base_h, scale):
+        min_w = legacy_px(base_w, scale, minimum=self.MIN_BTN_PX)
         if base_h is None:
             if getattr(widget, "is_squishable", False):
-                widget.setMaximumHeight(max(self.MIN_BTN_PX, int(base_w * scale)))
+                widget.setMaximumHeight(max(self.MIN_BTN_PX, min_w))
                 widget.setMinimumHeight(1)
             else:
-                widget.setFixedHeight(min_sz)
+                widget.setFixedHeight(min_w)
         else:
-            sz = max(self.MIN_BTN_PX, int(base_h * scale))
-            widget.setFixedSize(min_sz, sz)
+            sz = legacy_px(base_h, scale, minimum=self.MIN_BTN_PX)
+            widget.setFixedSize(min_w, sz)
+
+    def apply_button_size(self, widget, base_w, base_h=None):
+        """Set widget size based on the one canonical UI scale.
+
+        Base sizes are authored on the historical 12 px reference; the
+        canonical 16 px reference maps them through ``legacy_px`` so a 24 px
+        button is 16 px at 50%, 32 px at 100% and 48 px at 150%.
+        """
+        scale = self._effective_scale()
+        widget._base_size = (base_w, base_h)
+        widget.setProperty("fp_icon_button", _is_icon_label(widget.text()))
+        self._apply_button_geometry(widget, base_w, base_h, scale)
         self._scale_button_font(widget, scale)
 
     def refresh_button_scale(self):
-        """Re-apply the combined scale to all children with _base_size."""
+        """Re-apply the current scale to all children with _base_size."""
         scale = self._effective_scale()
         for widget in self.findChildren(QPushButton):
-            if not _is_deleted(widget) and hasattr(widget, "_base_size") and widget._base_size is not None:
-                base_w, base_h = widget._base_size
-                try:
-                    min_sz = max(self.MIN_BTN_PX, int(base_w * scale))
-                    if base_h is None:
-                        if getattr(widget, "is_squishable", False):
-                            widget.setMaximumHeight(max(self.MIN_BTN_PX, int(base_w * scale)))
-                            widget.setMinimumHeight(1)
-                        else:
-                            widget.setFixedHeight(min_sz)
-                    else:
-                        sz = max(self.MIN_BTN_PX, int(base_h * scale))
-                        widget.setFixedSize(min_sz, sz)
-                    self._scale_button_font(widget, scale)
-                except Exception:
-                    logger.debug("Failed to resize widget: %s", widget)
+            if (_is_deleted(widget) or not hasattr(widget, "_base_size")
+                    or widget._base_size is None):
+                continue
+            base_w, base_h = widget._base_size
+            try:
+                self._apply_button_geometry(widget, base_w, base_h, scale)
+                self._scale_button_font(widget, scale)
+            except Exception:
+                logger.debug("Failed to resize widget: %s", widget)
 
     def cycle_button_scale(self):
-        """Cycle the unified Scale through 50/75/100/125/150%."""
-        scales = [0.5, 0.75, 1.0, 1.25, 1.5]
+        """Legacy hook: advance the scale one 5% step (kept for callers)."""
+        self.adjust_ui_scale(UI_SCALE_STEP)
         try:
-            current = self._ui_scale
+            self.save_data_to_db(force=True)
         except Exception:
-            current = 1.0
+            pass
+
+    def _sync_scale_controls(self, value):
+        pct = int(round(value * 100))
+        for attr in ("scale_spin", "btn_button_scale"):
+            widget = getattr(self, attr, None)
+            if widget is None:
+                continue
+            try:
+                if _is_deleted(widget):
+                    continue
+            except (TypeError, RuntimeError):
+                pass
+            try:
+                widget.blockSignals(True)
+            except Exception:
+                pass
+            try:
+                if hasattr(widget, "setValue"):
+                    widget.setValue(pct)
+                else:
+                    widget.setText(f"UI Scale: {pct}%")
+            except Exception:
+                pass
+            try:
+                widget.blockSignals(False)
+            except Exception:
+                pass
+
+    def _rescale_splitter_widths(self, old_scale, new_scale):
+        """Resize sidebar panes from a scale-1 logical width (no drift)."""
+        if abs(old_scale - new_scale) < 1e-9:
+            return
+        splitter = getattr(self, "splitter", None)
+        if splitter is None or _is_deleted(splitter):
+            return
         try:
-            idx = min(range(len(scales)), key=lambda i: abs(scales[i] - current))
-            next_idx = (idx + 1) % len(scales)
-        except ValueError:
-            next_idx = 2  # default to 100%
-        self._set_unified_scale(scales[next_idx])
-        self.save_data_to_db(force=True)
+            sizes = list(splitter.sizes())
+            if not sizes:
+                return
+            logical = getattr(self, "_splitter_logical_sizes", None)
+            if logical is None or len(logical) != len(sizes):
+                logical = [s / old_scale for s in sizes]
+            else:
+                # Keep user drags: current sizes are authoritative for the
+                # old scale if they differ from our last projection.
+                projected = [int(round(v * old_scale)) for v in logical]
+                if projected != sizes:
+                    logical = [s / old_scale for s in sizes]
+            self._splitter_logical_sizes = logical
+            scaled = [max(1, int(round(v * new_scale))) if v > 0 else 0
+                      for v in logical]
+            total = sum(sizes)
+            if all(v == 0 for v in scaled):
+                return
+            # Preserve the total window split: let the centre absorb rounding.
+            diff = total - sum(scaled)
+            centre_idx = splitter.indexOf(getattr(self, "center_panel", None))
+            if 0 <= centre_idx < len(scaled) and scaled[centre_idx] + diff > 0:
+                scaled[centre_idx] += diff
+            for idx, panel_attr in enumerate(("left_panel", "center_panel",
+                                              "files_dock")):
+                pass
+            splitter.setSizes(scaled)
+        except Exception:
+            logger.debug("splitter rescale failed", exc_info=True)
 
     def _set_unified_scale(self, value):
-        """One knob scales the whole program: app font, editor font,
-        every sized button, sidebar rows, pie menu, window minimum."""
-        value = max(0.5, min(1.75, round(float(value), 2)))
+        """One canonical knob scales every UI surface live.
+
+        The editor font is deliberately NOT touched here (it has its own
+        independent Editor Font control, and T-1472/fs04 pins that contract).
+        """
+        old_scale = self._effective_scale()
+        value = clamp_ui_scale(value, UI_SCALE_DEFAULT)
         self.data["ui_scale"] = f"{value:.2f}"
-        # kept equal for backward compatibility with old data readers
-        self.data["button_scale"] = str(value)
+        self.data["button_scale"] = f"{value:.2f}"
+        self._sync_scale_controls(value)
         self.mark_dirty("settings")
-        if hasattr(self, "btn_button_scale") and not _is_deleted(self.btn_button_scale):
-            self.btn_button_scale.setText(f"Scale: {int(value * 100)}%")
+        set_current_ui_scale(value)
+
+        # 1. One app-level QSS pass + palette; then theme button strings.
+        try:
+            styles = getattr(self, "refresh_ui_scale_styles", None)
+            if callable(styles):
+                styles()
+        except Exception:
+            logger.debug("_set_unified_scale: QSS refresh failed",
+                         exc_info=True)
+        # 2. Chrome font scaled; editor font left at its own preference.
+        try:
+            font = getattr(self, "apply_font", None)
+            if callable(font):
+                try:
+                    font(repolish_stylesheets=False)
+                except TypeError:
+                    font()
+        except Exception:
+            logger.debug("_set_unified_scale: font refresh failed",
+                         exc_info=True)
+        # 3. Rescale recorded base geometry and layout metrics everywhere.
+        try:
+            from PyQt6.QtWidgets import QApplication
+            from fastprompter.ui.ui_scale import rescale_top_level
+            for top in QApplication.topLevelWidgets():
+                if top is None or _is_deleted(top):
+                    continue
+                rescale_top_level(top, value)
+        except Exception:
+            logger.debug("_set_unified_scale: widget rescale failed",
+                         exc_info=True)
         self.apply_scaled_ui()
         self.refresh_button_scale()
-        self.apply_font()
-        # The sidebar rows carry their own scaled font, and the sidebar's
-        # layout minimum is the splitter's floor in the settings-overflow
-        # regime (T-1505). Leaving the rows at the previous scale made the
-        # SAME window geometry produce a different splitter position until
-        # some unrelated refresh happened, so re-render them now and re-fit
-        # an open Settings panel from the new minimum.
+        try:
+            self._rescale_splitter_widths(old_scale, value)
+        except Exception:
+            logger.debug("_set_unified_scale: splitter rescale failed")
+        # 4. Sidebar/snippet rows carry their own scaled fonts; rebuild now.
         try:
             self.refresh_temp_presets()
         except Exception:
             logger.debug("_set_unified_scale: silo row refresh failed")
+        try:
+            self.refresh_snippets_panel()
+        except Exception:
+            logger.debug("_set_unified_scale: snippet row refresh failed")
+        try:
+            header_density = getattr(self, "_apply_header_density", None)
+            if callable(header_density):
+                self._header_dense = None
+                header_density()
+        except Exception:
+            logger.debug("_set_unified_scale: header density failed")
+        # 4b. Custom-painted header widgets repaint at the new geometry.
+        for attr in ("limit_gauges", "analog_clock"):
+            widget = getattr(self, attr, None)
+            if widget is None or _is_deleted(widget):
+                continue
+            try:
+                if attr == "limit_gauges":
+                    widget._update_width()
+                    widget.refresh_hover_card()
+                else:
+                    widget.setFixedWidth(widget.SIZE + 2 * widget.PAD)
+                    widget.setMinimumHeight(widget.SIZE)
+                widget.updateGeometry()
+                widget.update()
+            except Exception:
+                logger.debug("_set_unified_scale: %s refresh failed", attr)
+        # 5. Live settings strip, dialogs and window minimum.
+        align = getattr(self, "_align_appearance_strip", None)
+        if callable(align):
+            try:
+                align()
+            except Exception:
+                pass
         frame = getattr(self, "mini_settings_frame", None)
         fit = getattr(self, "_fit_settings_tabs", None)
         if (frame is not None and not _is_deleted(frame) and frame.isVisible()
                 and callable(fit)):
-            fit()
+            try:
+                fit()
+            except Exception:
+                pass
         if not getattr(self, "is_locked", False):
-            self.setMinimumSize(max(320, int(480 * value)), max(240, int(320 * value)))
+            self.setMinimumSize(max(320, ui_px(480, value)),
+                                max(240, ui_px(320, value)))
+
+    def set_ui_scale_percent(self, pct):
+        """Set the global UI scale from a 50..175 percentage value."""
+        try:
+            value = float(pct) / 100.0
+        except (TypeError, ValueError):
+            return
+        self._set_unified_scale(value)
+
+    def reset_ui_scale(self):
+        """Ctrl+0: return the global UI scale to 100%."""
+        self._set_unified_scale(UI_SCALE_DEFAULT)
+
+    def adjust_ui_scale(self, delta):
+        """Step the global UI scale by ``delta`` (0.05 per Ctrl+Plus/Minus)."""
+        self._set_unified_scale(self._effective_scale() + delta)
+
+    def change_sidebar_font_size(self, size):
+        """Independent sidebar row font preference (8..24 logical pt)."""
+        try:
+            size = int(float(size))
+        except (TypeError, ValueError):
+            size = SIDEBAR_FONT_DEFAULT
+        size = max(SIDEBAR_FONT_MIN, min(SIDEBAR_FONT_MAX, size))
+        self.data["sidebar_font_size"] = size
+        spin = getattr(self, "sidebar_font_spin", None)
+        if spin is not None and not _is_deleted(spin):
+            try:
+                if spin.value() != size:
+                    spin.blockSignals(True)
+                    try:
+                        spin.setValue(size)
+                    finally:
+                        spin.blockSignals(False)
+            except Exception:
+                pass
+        set_current_ui_scale(self._ui_scale)
+        try:
+            self.refresh_temp_presets()
+        except Exception:
+            logger.debug("change_sidebar_font_size: silo refresh failed")
+        try:
+            self.refresh_snippets_panel()
+        except Exception:
+            logger.debug("change_sidebar_font_size: snippet refresh failed")
+        self.mark_dirty("settings")
+
+    def adjust_sidebar_font_size(self, step):
+        try:
+            current = int(float(self.data.get("sidebar_font_size",
+                                               SIDEBAR_FONT_DEFAULT)))
+        except (TypeError, ValueError):
+            current = SIDEBAR_FONT_DEFAULT
+        new = max(SIDEBAR_FONT_MIN, min(SIDEBAR_FONT_MAX, current + int(step)))
+        if new != current:
+            self.change_sidebar_font_size(new)
 
     def adjust_font_size(self, step):
         """Change the app-wide font size by ``step`` points (Ctrl+/-).
@@ -294,38 +447,37 @@ class ScalingMixin:
     def apply_scaled_ui(self):
         """Apply UI scale to button heights, fonts, and widths."""
         try:
-            scale = self._ui_scale
+            scale = self._effective_scale()
         except Exception:
-            scale = 1.0
+            scale = UI_SCALE_DEFAULT
 
         for name, base in _BTN_BASE_HEIGHTS.items():
             w = getattr(self, name, None)
-            if w is not None:
-                try:
-                    w.setFixedHeight(max(self.MIN_BTN_PX, int(round(base * scale))))
-                except Exception:
-                    logger.debug("apply_scaled_ui: failed to set height on %s", name)
-
-                try:
-                    font = w.font()
-                    font.setPointSizeF(max(self.MIN_FONT_PT, self.BASE_FONT_PT * scale))
-                    w.setFont(font)
-                except Exception:
-                    logger.debug("apply_scaled_ui: failed to set font on %s", name)
+            if w is None or _is_deleted(w):
+                continue
+            try:
+                w.setFixedHeight(legacy_px(base, scale,
+                                           minimum=self.MIN_BTN_PX))
+            except Exception:
+                logger.debug("apply_scaled_ui: failed to set height on %s", name)
+            try:
+                self._scale_button_font(w, scale)
+            except Exception:
+                logger.debug("apply_scaled_ui: failed to set font on %s", name)
 
         if hasattr(self, "btn_sidebar_toggle") and not _is_deleted(self.btn_sidebar_toggle):
-            self.btn_sidebar_toggle.setFixedWidth(max(self.MIN_BTN_PX, int(round(24 * scale))))
+            self.btn_sidebar_toggle.setFixedWidth(
+                legacy_px(24, scale, minimum=self.MIN_BTN_PX))
         for btn_name in _BTN_WIDTH_SCALE_NAMES:
             w = getattr(self, btn_name, None)
-            if w is not None:
+            if w is not None and not _is_deleted(w):
                 try:
-                    w.setFixedWidth(max(self.MIN_BTN_PX, int(round(24 * scale))))
+                    w.setFixedWidth(legacy_px(24, scale,
+                                              minimum=self.MIN_BTN_PX))
                 except Exception:
                     logger.debug("apply_scaled_ui: failed to set width on %s", btn_name)
                 try:
-                    font = w.font()
-                    font.setPointSizeF(max(self.MIN_FONT_PT, self.BASE_FONT_PT * scale))
-                    w.setFont(font)
+                    self._scale_button_font(w, scale)
                 except Exception:
                     logger.debug("apply_scaled_ui: failed to set font on %s", btn_name)
 
@@ -522,20 +674,16 @@ class ScalingMixin:
         return fixed
 
     def refresh_scaled_button_qss(self):
-        """Re-apply the themed button stylesheets at the current scale.
-
-        Changing the scale resizes the boxes but does not re-run apply_theme,
-        so without this the fixed px font and padding in those strings stayed
-        at their 100% values while the box shrank.
-        """
+        """Re-apply the themed button stylesheets at the current scale."""
         theme = getattr(self, "_theme_cache", None)
         if not theme:
             return
+        scale = self._effective_scale()
         for name, key in (("btn_new", "btn_new"), ("btn_save", "btn_save")):
             btn = getattr(self, name, None)
             if btn is None or _is_deleted(btn) or key not in theme:
                 continue
             try:
-                btn.setStyleSheet(self.scale_button_qss(theme[key]))
+                btn.setStyleSheet(scale_qss(theme[key], scale))
             except Exception:
                 logger.debug("failed to rescale the stylesheet on %s", name)

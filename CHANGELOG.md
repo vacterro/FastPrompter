@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.78 - 2026-12-16
+## 0.8.78 - 2026-12-17
 
 - **AI Usage Limits subscription classification is authoritative, not text-matched:**
   an account is omitted from the header gauges, hover card and overview only
@@ -12,6 +12,20 @@
   (missing telemetry is unknown, not proof of absence). Suppressed accounts
   stay discoverable and annotated in the account selector, and gauge, overview,
   tooltip and account selector share the same classification.
+- **Global UI scaling now scales the whole application** (50–175% in 5% steps,
+  default 100%): one canonical `ui_scale` system scales fonts, QSS-defined
+  dimensions, toolbar buttons/geometry, sidebar and snippet rows, settings
+  labels/controls, dialogs, menus/tooltips, icons/indicators, scrollbars,
+  margins/spacing and custom-painted widgets from stored base sizes, so repeated
+  transitions never accumulate drift. The new labelled **UI Scale** spin control
+  replaces the unreadable percentage cycle button; **Editor Font** and
+  **Sidebar Font** remain independent preferences. Ctrl+Plus/Minus adjusts the
+  global scale, Ctrl+Shift+Plus/Minus adjusts only the editor font, and Ctrl+0
+  resets the global scale to 100%.
+- **Silo sidebar feedback:** dragging a silo shows a visible landing band for
+  plain reorder and a highlighted target row for Ctrl-nest (and Shift-swap),
+  painted above the rows; a selected/active silo and its nested descendants
+  share a subtle group tint so the hierarchy reads at a glance.
 
 ## 0.8.77 - 2026-12-16
 - **Sound Settings immediate interactions no longer stall the GUI thread:**

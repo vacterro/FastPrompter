@@ -34,6 +34,7 @@ from fastprompter.core.ctrlw import (
     simulate,
 )
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import scale_qss
 
 KEYS = {
     "bullet_char": ("ctrlw_bullet_char", "•"),
@@ -160,7 +161,7 @@ class CtrlWSettingsDialog(QDialog):
         hint = QLabel(tr(
             "Each card shows what Ctrl+W does to a sample note. "
             "· marks an empty line, │ the caret.", self.lang))
-        hint.setStyleSheet(_DIM)
+        hint.setStyleSheet(scale_qss(_DIM))
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
@@ -280,20 +281,20 @@ class CtrlWSettingsDialog(QDialog):
         grid.setContentsMargins(0, 2, 0, 0)
         grid.setSpacing(4)
         cap_b = QLabel(tr("before", self.lang))
-        cap_b.setStyleSheet(_DIM)
+        cap_b.setStyleSheet(scale_qss(_DIM))
         cap_a = QLabel(tr("after Ctrl+W", self.lang))
-        cap_a.setStyleSheet(_DIM)
+        cap_a.setStyleSheet(scale_qss(_DIM))
         grid.addWidget(cap_b, 0, 0)
         grid.addWidget(cap_a, 0, 2)
 
         pv_b = QLabel()
-        pv_b.setStyleSheet(_PREVIEW_CSS)
+        pv_b.setStyleSheet(scale_qss(_PREVIEW_CSS))
         pv_b.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         pv_b.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         arrow = QLabel("→")
-        arrow.setStyleSheet(_DIM)
+        arrow.setStyleSheet(scale_qss(_DIM))
         pv_a = QLabel()
-        pv_a.setStyleSheet(_PREVIEW_CSS)
+        pv_a.setStyleSheet(scale_qss(_PREVIEW_CSS))
         pv_a.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         pv_a.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         grid.addWidget(pv_b, 1, 0)
@@ -348,18 +349,18 @@ class CtrlWSettingsDialog(QDialog):
         grid.setContentsMargins(0, 2, 0, 0)
         grid.setSpacing(4)
         cap_b = QLabel(tr("before", self.lang))
-        cap_b.setStyleSheet(_DIM)
+        cap_b.setStyleSheet(scale_qss(_DIM))
         cap_a = QLabel(tr("after Ctrl+W", self.lang))
-        cap_a.setStyleSheet(_DIM)
+        cap_a.setStyleSheet(scale_qss(_DIM))
         grid.addWidget(cap_b, 0, 0)
         grid.addWidget(cap_a, 0, 2)
         pv_b = QLabel()
-        pv_b.setStyleSheet(_PREVIEW_CSS)
+        pv_b.setStyleSheet(scale_qss(_PREVIEW_CSS))
         pv_b.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         arrow = QLabel("→")
-        arrow.setStyleSheet(_DIM)
+        arrow.setStyleSheet(scale_qss(_DIM))
         pv_a = QLabel()
-        pv_a.setStyleSheet(_PREVIEW_CSS)
+        pv_a.setStyleSheet(scale_qss(_PREVIEW_CSS))
         pv_a.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         grid.addWidget(pv_b, 1, 0)
         grid.addWidget(arrow, 1, 1)

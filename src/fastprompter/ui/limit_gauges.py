@@ -52,6 +52,7 @@ def sip_deleted(widget) -> bool:
         return False
 
 from fastprompter.core.translations import tr
+from fastprompter.ui.ui_scale import ui_px
 from fastprompter.core.usage_limits.freebuff_format import (
     format_amount,
     format_price,
@@ -128,19 +129,40 @@ class LimitGauges(QWidget):
     # Qt can crash the process during refresh or window teardown.
     _result_ready = pyqtSignal()
 
-    BAR_W = 3
-    DOT_D = 8
+    @property
+    def BAR_W(self):
+        return ui_px(3)
+
+    @property
+    def DOT_D(self):
+        return ui_px(8)
+
     # "stack" style: every window of one account is a HORIZONTAL bar, stacked
     # bottom-up in one column, so a four-window account costs the same width as
     # a one-window account. A single bar is not centred — it sits on the bottom
     # row, so the baseline is shared across accounts (the "L" foot).
-    STACK_BAR_W = 14
+    @property
+    def STACK_BAR_W(self):
+        return ui_px(14)
+
     STACK_GAP = 1
-    GAP_PAIR = 1
-    GAP_ACC = 4
-    PAD = 2
+    @property
+    def GAP_PAIR(self):
+        return ui_px(1)
+
+    @property
+    def GAP_ACC(self):
+        return ui_px(4)
+
+    @property
+    def PAD(self):
+        return ui_px(2)
+
     MAX_WIDGET_W = 220
-    STATUS_W = 8
+    @property
+    def STATUS_W(self):
+        return ui_px(8)
+
     ACCOUNT_LABEL_W = 12
     # A cluster shows one bar per window the provider reported. Most plans
     # report 5h + weekly; a Free Codex plan reports a single 30-day window,
@@ -1134,7 +1156,8 @@ class LimitGauges(QWidget):
                     + tr("no accounts selected") + "</div>")
             parts.append(_resets_section())
             parts.append("</body></html>")
-            return "".join(parts)
+            from fastprompter.ui.ui_scale import scale_html_px
+            return scale_html_px("".join(parts))
 
         parts.append(
             "<table cellspacing='0' cellpadding='1' "
@@ -1394,7 +1417,8 @@ class LimitGauges(QWidget):
             + tr("Click: Settings • Ctrl+Click: Bars / Dots / Stacked")
             + "</div>")
         parts.append("</body></html>")
-        return "".join(parts)
+        from fastprompter.ui.ui_scale import scale_html_px
+        return scale_html_px("".join(parts))
 
     # -- painting ----------------------------------------------------------
     def _palette(self):

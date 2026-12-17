@@ -728,7 +728,7 @@ class SnippetOpsMixin:
                     edit_color = custom_colors["edit_bg"]
 
             self._refresh_theme_cache()
-            base_style = self._theme_cache.get("btn_save", "")
+            base_style = self._scaled_theme_qss("btn_save")
             self.btn_save.setStyleSheet(
                 base_style.replace(
                     "background-color:", f"background-color: {edit_color} !important; /*"
@@ -829,7 +829,7 @@ class SnippetOpsMixin:
         self.editing_snippet = None
         self.btn_save.setText(tr("Save", getattr(self, "_current_lang", "EN")))
         self._refresh_theme_cache()
-        self.btn_save.setStyleSheet(self._theme_cache.get("btn_save", ""))
+        self.btn_save.setStyleSheet(self._scaled_theme_qss("btn_save"))
         if not silent:
             self.refresh_snippets_panel()
             self.refresh_temp_presets()
@@ -1223,7 +1223,7 @@ class SnippetOpsMixin:
             self.editing_snippet = None
             self.btn_save.setText(tr("Save", getattr(self, "_current_lang", "EN")))
             self._refresh_theme_cache()
-            self.btn_save.setStyleSheet(self._theme_cache.get("btn_save", ""))
+            self.btn_save.setStyleSheet(self._scaled_theme_qss("btn_save"))
             # Stop the debounce timer before touching the editor to prevent it from
             # writing "" to temp_presets[active_slot] after _suspend_cache is released
             self._cache_timer.stop()
